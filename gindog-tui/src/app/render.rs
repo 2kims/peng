@@ -2008,48 +2008,41 @@ fn render_query_params(f: &mut Frame, area: Rect, app: &App) {
     let focused = app.focus == Focus::QueryParams;
     let border_color = if focused { Color::Cyan } else { Color::DarkGray };
 
-    // Title: selected query name + status hint.
-    let selected_name = app
+    let selected_query = app
         .named_queries
         .as_ref()
-        .and_then(|l| l.get(app.query_list_cursor))
-        .map(|q| q.name.as_str())
-        .unwrap_or("");
+        .and_then(|l| l.get(app.query_list_cursor));
+
+    let selected_name = selected_query.map(|q| q.name.as_str()).unwrap_or("");
+    let selected_sql = selected_query.map(|q| q.sql.as_str()).unwrap_or("");
+
     let status_hint = if app.named_query_status.is_empty() {
         String::new()
     } else {
         format!(" · {}", app.named_query_status)
     };
-    let run_hint = if focused && !app.query_param_inputs.is_empty() {
-        " · Ctrl+R to run".to_string()
-    } else if focused && selected_name.is_empty() {
+    let run_hint = if focused && selected_name.is_empty() {
         String::new()
     } else if focused {
-        " · Enter/Ctrl+R to run".to_string()
+        " · Ctrl+R to run".to_string()
     } else {
         String::new()
     };
     let title = if selected_name.is_empty() {
-        format!(" Params{status_hint}{run_hint} ")
+        format!(" Query{status_hint}{run_hint} ")
     } else {
-        format!(" {selected_name} params{status_hint}{run_hint} ")
+        format!(" {selected_name}{status_hint}{run_hint} ")
     };
 
-    let block = Block::default()
-        .title(title)
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border_color));
-
-    if app.query_param_inputs.is_empty() {
-        // No params: show run hint or a placeholder.
-        let msg = if selected_name.is_empty() {
-            "(select a query from the list above)"
-        } else {
-            "(no params — press Enter or Ctrl+R to run)"
-        };
+    // Nothing selected yet — single block with placeholder.
+    if selected_name.is_empty() {
+        let block = Block::default()
+            .title(title)
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(border_color));
         let p = Paragraph::new(Line::from(Span::styled(
-            msg,
+            "(select a query from the list →)",
             Style::default().fg(Color::DarkGray),
         )))
         .block(block)
@@ -2058,16 +2051,91 @@ fn render_query_params(f: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    // Split vertically: SQL preview on top, param form on bottom.
+    // Param form height: 2 border lines + 1 per param (min 4, max 40% of area).
+    let param_rows = app.query_param_inputs.len() as u16;
+    let form_height = (param_rows + 2).clamp(3, area.height * 2 / 5);
+    let split = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(4), Constraint::Length(form_height)])
+        .split(area);
 
-    // One row per param.
+    // ── SQL preview pane ──────────────────────────────────────────
+    let sql_block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_color));
+    let sql_lines: Vec<Line<'static>> = selected_sql
+        .lines()
+        .map(|l| {
+            let trimmed = l.to_string();
+            // Highlight @param references in the SQL.
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            let mut rest = trimmed.as_str();
+            while let Some(at) = rest.find('@') {
+                if at > 0 {
+                    spans.push(Span::raw(rest[..at].to_string()));
+                }
+                let word_end = rest[at + 1..]
+                    .find(|c: char| !c.is_alphanumeric() && c != '_')
+                    .map(|i| at + 1 + i)
+                    .unwrap_or(rest.len());
+                spans.push(Span::styled(
+                    rest[at..word_end].to_string(),
+                    Style::default().fg(Color::Yellow),
+                ));
+                rest = &rest[word_end..];
+            }
+            if !rest.is_empty() {
+                spans.push(Span::raw(rest.to_string()));
+            }
+            Line::from(spans)
+        })
+        .collect();
+    let sql_para = Paragraph::new(sql_lines)
+        .block(sql_block)
+        .wrap(Wrap { trim: false });
+    f.render_widget(sql_para, split[0]);
+
+    // ── Param form pane ───────────────────────────────────────────
+    let form_focused = focused;
+    let form_border = if form_focused {
+        Color::Cyan
+    } else {
+        Color::DarkGray
+    };
+    let form_title = if app.query_param_inputs.is_empty() {
+        " (no params) ".to_string()
+    } else {
+        " Params ".to_string()
+    };
+    let form_block = Block::default()
+        .title(form_title)
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(form_border));
+
+    if app.query_param_inputs.is_empty() {
+        let p = Paragraph::new(Line::from(Span::styled(
+            "press Enter or Ctrl+R to run",
+            Style::default().fg(Color::DarkGray),
+        )))
+        .block(form_block)
+        .wrap(Wrap { trim: false });
+        f.render_widget(p, split[1]);
+        return;
+    }
+
+    let form_inner = form_block.inner(split[1]);
+    f.render_widget(form_block, split[1]);
+
     let rows: Vec<Line<'static>> = app
         .query_param_inputs
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let is_active = focused && i == app.query_params_cursor;
+            let is_active = form_focused && i == app.query_params_cursor;
             let label_style = if is_active {
                 Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
             } else {
@@ -2083,21 +2151,14 @@ fn render_query_params(f: &mut Frame, area: Rect, app: &App) {
             let type_hint = if p.type_hint.is_empty() {
                 String::new()
             } else {
-                format!(" ({})", p.type_hint)
-            };
-            let desc = if p.description.is_empty() {
-                String::new()
-            } else {
-                format!(" — {}", p.description)
+                format!("({})", p.type_hint)
             };
             Line::from(vec![
                 Span::styled(format!("{} ", cursor), Style::default().fg(Color::Cyan)),
-                Span::styled(format!("@{}", p.name), label_style),
+                Span::styled(format!("@{} ", p.name), label_style),
                 Span::styled(type_hint, hint_style),
-                Span::styled(desc, hint_style),
                 Span::styled(": ".to_string(), hint_style),
                 Span::styled(p.value.clone(), value_style),
-                // Blinking cursor indicator for the active field.
                 if is_active {
                     Span::styled("█", Style::default().fg(Color::Cyan))
                 } else {
@@ -2107,8 +2168,7 @@ fn render_query_params(f: &mut Frame, area: Rect, app: &App) {
         })
         .collect();
 
-    let para = Paragraph::new(rows).wrap(Wrap { trim: false });
-    f.render_widget(para, inner);
+    f.render_widget(Paragraph::new(rows), form_inner);
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
