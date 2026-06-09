@@ -1039,6 +1039,22 @@ impl App {
     /// and (on a hit) switches to Explorer with the matching table
     /// selected. No-op everywhere else.
     pub fn handle_click(&mut self, col: u16, row: u16) {
+        // Row 0 is the tab bar — clicking a tab switches to it.
+        if row == 0 {
+            let mut x: usize = 0;
+            for (i, tab) in self.tabs.iter().enumerate() {
+                if i > 0 {
+                    x += 1; // "│" separator
+                }
+                let label_len = tab.name.len() + 2; // " Name "
+                if (col as usize) < x + label_len {
+                    self.switch_tab(i);
+                    return;
+                }
+                x += label_len;
+            }
+            return;
+        }
         if self.view != View::Diagram {
             return;
         }

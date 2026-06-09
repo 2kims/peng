@@ -161,7 +161,7 @@ fn render_tab_bar(f: &mut Frame, area: Rect, app: &App) {
             spans.push(Span::styled(label, Style::default().fg(Color::DarkGray)));
         }
     }
-    let hint = "^T new  ^W close  Alt+[/] switch ";
+    let hint = "^T new  ^W close  { } / F2 F3 switch ";
     let content_len: usize = spans.iter().map(|s| s.content.len()).sum();
     let pad = (area.width as usize).saturating_sub(content_len + hint.len());
     spans.push(Span::raw(" ".repeat(pad)));

@@ -2,9 +2,14 @@
         test test-integration test-viz lint lint-viz fmt fmt-viz \
         tidy generate clean
 
-# Override with `make install PREFIX=$HOME/.local` for a no-sudo install.
-PREFIX ?= /usr/local
-BINDIR  = $(PREFIX)/bin
+# Auto-detect install dir: check known locations for an existing `gindog`
+# binary (in priority order) so reinstalls always land next to the active
+# binary. Both binaries MUST be in the same directory — gindog uses a
+# sibling lookup to find gindog-tui.
+# Override: make install BINDIR=$HOME/.local/bin
+_CANDIDATES := $(HOME)/.local/bin $(HOME)/bin /usr/local/bin
+_LIVE_DIR   := $(firstword $(foreach d,$(_CANDIDATES),$(if $(wildcard $(d)/gindog),$(d),)))
+BINDIR      ?= $(if $(_LIVE_DIR),$(_LIVE_DIR),/usr/local/bin)
 
 build: build-gindog build-tui
 

@@ -54,6 +54,32 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> Action {
             _ => {}
         }
     }
+    // { / } — switch tabs from any pane or mode.
+    // macOS + kitty keyboard protocol may report { as Char('[') + SHIFT
+    // (base key + modifier) rather than Char('{'). Match both forms.
+    // F2 / F3 are reliable fallbacks that no terminal intercepts.
+    if !tab_ctrl && !tab_alt {
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        match key.code {
+            KeyCode::Char('{') | KeyCode::Char('[') if shift => {
+                app.prev_tab();
+                return Action::None;
+            }
+            KeyCode::Char('}') | KeyCode::Char(']') if shift => {
+                app.next_tab();
+                return Action::None;
+            }
+            KeyCode::F(2) => {
+                app.prev_tab();
+                return Action::None;
+            }
+            KeyCode::F(3) => {
+                app.next_tab();
+                return Action::None;
+            }
+            _ => {}
+        }
+    }
 
     match app.mode {
         Mode::Help => handle_help(app, key),
@@ -366,6 +392,15 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
         }
         KeyCode::Char('R') => {
             app.toggle_pane_results();
+            return Action::None;
+        }
+        // `{` / `}` (Shift+[/]) switch workspace tabs.
+        KeyCode::Char('{') => {
+            app.prev_tab();
+            return Action::None;
+        }
+        KeyCode::Char('}') => {
+            app.next_tab();
             return Action::None;
         }
         // `[` / `]` cycle tabs in the right panel.
