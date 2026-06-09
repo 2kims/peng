@@ -1,0 +1,44 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gocheckcompilerdirectives
+    - copyloopvar
+
+  settings:
+    errcheck:
+      # `defer tx.Rollback(ctx)` is the standard pgx idiom: the rollback
+      # is a no-op if the transaction already committed. Ignoring the
+      # error there is the canonical safe pattern, but the std-error-
+      # handling preset doesn't know about pgx-shaped Tx interfaces.
+      exclude-functions:
+        - (github.com/jackc/pgx/v5.Tx).Rollback
+
+  exclusions:
+    # v2 made `errcheck` strict by default — v1 silently ignored
+    # fmt.Fprint*, defer Close, defer Rollback, etc. The
+    # `std-error-handling` preset restores those exclusions (it's the
+    # official "carry the v1 muscle memory forward" knob).
+    presets:
+      - std-error-handling
+    paths:
+      - goose                            # untracked vendored reference
+      - examples
+      - internal/queries/postgres        # sqlc-generated
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck    # tests often ignore the second return of os.Setenv etc.
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

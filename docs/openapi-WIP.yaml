@@ -1,0 +1,1594 @@
+openapi: 3.1.0
+
+info:
+  title: Gindog API
+  version: 0.1.0-draft
+  summary: |
+    Transport-agnostic handler catalog for gindog. The same operations are
+    exposed over three transports: IPC (framed JSON-RPC over stdio for
+    embedding hosts like gindog-viz), HTTP (this REST surface for remote
+    clients), and MCP (a subset of mutating handlers as tool calls).
+  description: |
+    See docs/rest-api-design-WIP.md for the design background. This spec
+    is the v1 draft and is incomplete in places (schema-model JSON shape,
+    event payload precision); fill in as the implementation lands.
+
+    **Transports**
+    - IPC: each method+path is wrapped in an envelope frame; events stream
+      on the same channel. The "/sessions" paths collapse to a single
+      implicit session per connection.
+    - HTTP: this spec. Bearer token auth optional via `Authorization`.
+    - MCP: handlers annotated with `x-mcp` are exposed as tool calls;
+      mutating ones may require `confirm: true`.
+
+servers:
+  - url: http://127.0.0.1:0
+    description: ephemeral localhost binding (default for `gindog serve --http`)
+
+security:
+  - bearerAuth: []
+  - {}
+
+tags:
+  - name: schema
+    description: Live schema introspection, dump/apply, diff/preview.
+  - name: migrations
+    description: Direct migration ops (non-session). Used by single-client IPC.
+  - name: query
+    description: Arbitrary SQL against the configured live DSN.
+  - name: seeds
+    description: Seed registry + apply operations.
+  - name: codegen
+    description: sqlc regeneration + validation.
+  - name: bootstrap
+    description: Project scaffolding (gindog init).
+  - name: sessions
+    description: v2 staging workspaces (per-user / per-client).
+  - name: jobs
+    description: v2 two-phase apply with verify tokens.
+  - name: events
+    description: Server-pushed change notifications (SSE on HTTP, frames on IPC).
+  - name: meta
+    description: Health, version, server info.
+
+paths:
+  # ─── schema ────────────────────────────────────────────────────────────
+
+  /schema/model:
+    get:
+      tags: [schema]
+      summary: Live schema as typed JSON
+      description: |
+        Tables, views, functions, enums, foreign keys. Wire contract shared
+        with gindog-viz.
+      operationId: getSchemaModel
+      x-mcp: { name: schema_model, confirm: false }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SchemaModel' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /schema/dump:
+    post:
+      tags: [schema]
+      summary: Snapshot live schema via pg_dump
+      operationId: dumpSchema
+      x-mcp: { name: schema_dump, confirm: false }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dsn: { type: string, description: "Override live DSN; omit to use configured." }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Snapshot' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /schema/apply:
+    post:
+      tags: [schema]
+      summary: Apply a snapshot to a fresh DB (DESTRUCTIVE)
+      description: |
+        Loads a snapshot into the live DSN and backfills gindog_migrations
+        rows for every version ≤ head_version. Refuses non-empty target.
+      operationId: applySchema
+      x-mcp: { name: schema_apply, confirm: true }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { $ref: '#/components/schemas/SchemaApplyInline' }
+                - { $ref: '#/components/schemas/SchemaApplyPath' }
+      responses:
+        '204': { description: applied }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /schema/diff:
+    post:
+      tags: [schema]
+      summary: Diff live schema vs cumulative migrations
+      operationId: diffSchema
+      x-mcp: { name: schema_diff, confirm: false }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScratchRequest' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiffResult' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /schema/preview:
+    post:
+      tags: [schema]
+      summary: Preview pending migrations' effect on the live schema
+      operationId: previewSchema
+      x-mcp: { name: schema_preview, confirm: false }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScratchRequest' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiffResult' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ─── migrations (direct, non-session) ──────────────────────────────────
+
+  /migrations:
+    get:
+      tags: [migrations]
+      summary: List migrations with applied state
+      operationId: listMigrations
+      x-mcp: { name: migrate_status, confirm: false }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [migrations]
+                properties:
+                  migrations:
+                    type: array
+                    items: { $ref: '#/components/schemas/MigrationStatus' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [migrations]
+      summary: Create a migration (with or without SQL body)
+      description: |
+        Allocates a 14-digit UTC-timestamp version. `up_sql` / `down_sql`
+        are optional; omitted means empty template files. Mapped to a
+        hoisted `gindog.CreateMigration` library helper.
+      operationId: createMigration
+      x-mcp: { name: migrate_create, confirm: false }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MigrationCreate' }
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MigrationContent' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /migrations/{version}:
+    parameters:
+      - $ref: '#/components/parameters/Version'
+    get:
+      tags: [migrations]
+      summary: Get a migration's bodies + paths
+      operationId: getMigration
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MigrationContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      tags: [migrations]
+      summary: Update migration bodies (drift-guarded)
+      description: |
+        Refuses with 409 when the migration is already applied AND the
+        stored checksum doesn't match the current file's hash, to prevent
+        silent drift from edits over the API.
+      operationId: updateMigration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MigrationUpdate' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, current_checksum]
+                properties:
+                  version: { type: string }
+                  current_checksum: { type: string }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [migrations]
+      summary: Delete an unrun migration
+      description: Refuses with 409 if the migration is applied.
+      operationId: deleteMigration
+      responses:
+        '204': { description: deleted }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /migrations/up:
+    post:
+      tags: [migrations]
+      summary: Apply all pending migrations
+      operationId: migrateUp
+      x-mcp: { name: migrate_up, confirm: false }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dry_run:
+                  type: boolean
+                  default: false
+                  description: When true, compute the diff but don't apply.
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applied]
+                properties:
+                  applied:
+                    type: array
+                    items: { $ref: '#/components/schemas/MigrationRef' }
+                  diff:
+                    type: string
+                    description: Present only when dry_run=true.
+        default: { $ref: '#/components/responses/Problem' }
+
+  /migrations/down:
+    post:
+      tags: [migrations]
+      summary: Revert the latest applied migration (DESTRUCTIVE)
+      operationId: migrateDown
+      x-mcp: { name: migrate_down, confirm: true }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reverted:
+                    oneOf:
+                      - { $ref: '#/components/schemas/MigrationRef' }
+                      - { type: 'null' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /migrations/redo:
+    post:
+      tags: [migrations]
+      summary: Revert + reapply the latest migration (DESTRUCTIVE)
+      operationId: migrateRedo
+      x-mcp: { name: migrate_redo, confirm: true }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reverted, reapplied]
+                properties:
+                  reverted: { $ref: '#/components/schemas/MigrationRef' }
+                  reapplied:
+                    type: array
+                    items: { $ref: '#/components/schemas/MigrationRef' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /migrations/reset:
+    post:
+      tags: [migrations]
+      summary: Revert every applied migration (DESTRUCTIVE)
+      operationId: migrateReset
+      x-mcp: { name: migrate_reset, confirm: true }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reverted]
+                properties:
+                  reverted:
+                    type: array
+                    items: { $ref: '#/components/schemas/MigrationRef' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /migrations/drift:
+    get:
+      tags: [migrations]
+      summary: Detect drift (checksum / orphan / out-of-order)
+      operationId: getDrift
+      x-mcp: { name: drift_check, confirm: false }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DriftReport' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /migrations/head:
+    get:
+      tags: [migrations]
+      summary: Current head version
+      operationId: getHead
+      x-mcp: { name: migrate_version, confirm: false }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version:
+                    oneOf:
+                      - { type: string }
+                      - { type: 'null' }
+                  name: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ─── query (new — gindog today doesn't proxy SQL) ──────────────────────
+
+  /query:
+    post:
+      tags: [query]
+      summary: Run arbitrary SQL against the configured live DSN
+      description: |
+        Backs gindog-viz's editor pane. Not exposed as an MCP tool by
+        default (LLM-issued arbitrary SQL is a footgun even with confirm:).
+        Streamed chunked NDJSON when row_limit exceeds 5000.
+      operationId: runQuery
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QueryRequest' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResponse' }
+            application/x-ndjson:
+              schema: { $ref: '#/components/schemas/QueryResponse' }
+              description: One row object per line for streamed results.
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ─── seeds ─────────────────────────────────────────────────────────────
+
+  /seeds:
+    get:
+      tags: [seeds]
+      summary: List registered seeds with applied state
+      operationId: listSeeds
+      x-mcp: { name: seed_status, confirm: false }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [seeds]
+                properties:
+                  seeds:
+                    type: array
+                    items: { $ref: '#/components/schemas/SeedStatus' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [seeds]
+      summary: Create a seed package
+      operationId: createSeed
+      x-mcp: { name: seed_create, confirm: false }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SeedCreate' }
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SeedCreated' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /seeds/{name}:
+    parameters:
+      - $ref: '#/components/parameters/SeedName'
+    get:
+      tags: [seeds]
+      summary: Get a seed's files
+      operationId: getSeed
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SeedContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      tags: [seeds]
+      summary: Update a seed's files (refused if applied)
+      operationId: updateSeed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SeedUpdate' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, rebuild_required]
+                properties:
+                  name: { type: string }
+                  rebuild_required: { type: boolean }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [seeds]
+      summary: Delete an unrun seed
+      operationId: deleteSeed
+      responses:
+        '204': { description: deleted }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /seeds/{name}/apply:
+    parameters:
+      - $ref: '#/components/parameters/SeedName'
+    post:
+      tags: [seeds]
+      summary: Apply a single seed
+      operationId: applySeed
+      x-mcp: { name: seed_apply, confirm: false }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force: { type: boolean, default: false }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result: { $ref: '#/components/schemas/SeedRunResult' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /seeds/apply-all:
+    post:
+      tags: [seeds]
+      summary: Apply every registered seed in version order
+      operationId: applyAllSeeds
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force: { type: boolean, default: false }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: '#/components/schemas/SeedRunResult' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ─── codegen + validation ──────────────────────────────────────────────
+
+  /generate:
+    post:
+      tags: [codegen]
+      summary: Regenerate sqlc.yaml + seed registry + run sqlc
+      operationId: generate
+      x-mcp: { name: generate, confirm: false }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GenerateResult' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /validate/sqlc:
+    post:
+      tags: [codegen]
+      summary: Run sqlc compile against the live schema
+      operationId: validateSqlc
+      x-mcp: { name: migrate_validate, confirm: false }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sqlc_config:
+                  type: string
+                  default: gindog/sqlc.yaml
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidateResult' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ─── bootstrap ─────────────────────────────────────────────────────────
+
+  /init:
+    post:
+      tags: [bootstrap]
+      summary: Scaffold a gindog project
+      description: |
+        Writes gindog.yaml + cmd/gindog/main.go + gindog/migrations/ +
+        gindog/seeds/registry.go. Hoisted from the cli/init.go scaffolder.
+      operationId: initProject
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InitRequest' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InitResult' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ─── sessions (v2) ─────────────────────────────────────────────────────
+
+  /sessions:
+    get:
+      tags: [sessions]
+      summary: List sessions
+      operationId: listSessions
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    items: { $ref: '#/components/schemas/Session' }
+    post:
+      tags: [sessions]
+      summary: Create a session (staging workspace)
+      operationId: createSession
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                author: { type: string }
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionCreated' }
+
+  /sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [sessions]
+      summary: Get session detail (staged set + baseline)
+      operationId: getSession
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [sessions]
+      summary: Drop session + staged state
+      operationId: deleteSession
+      responses:
+        '204': { description: deleted }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /sessions/{sessionId}/migrations:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [sessions]
+      summary: Reserve a migration slot in the session ("add init")
+      operationId: stageMigration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+      responses:
+        '201':
+          description: slot reserved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StagedSlot' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /sessions/{sessionId}/migrations/{version}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/Version'
+    put:
+      tags: [sessions]
+      summary: Commit a staged migration's bodies ("add commit" / "edit commit")
+      operationId: commitStagedMigration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MigrationUpdate' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, current_checksum]
+                properties:
+                  version: { type: string }
+                  current_checksum: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [sessions]
+      summary: Drop a staged migration from the session
+      operationId: discardStagedMigration
+      responses:
+        '204': { description: dropped }
+
+  /sessions/{sessionId}/preview:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [sessions]
+      summary: Diff the session's staged set against live (no commit yet)
+      operationId: previewSession
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DiffResult' }
+
+  /sessions/{sessionId}/commit:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [sessions]
+      summary: Promote the session's staged set into the durable migration set
+      operationId: commitSession
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [migrations_promoted]
+                properties:
+                  migrations_promoted:
+                    type: array
+                    items: { $ref: '#/components/schemas/MigrationRef' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ─── jobs (v2) ─────────────────────────────────────────────────────────
+
+  /sessions/{sessionId}/jobs:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [jobs]
+      summary: Create a job (returns diff + verify_token)
+      description: |
+        First phase of the two-phase apply. Computes the diff for the
+        requested op and returns a `verify_token` that hashes
+        (job_id, diff). Apply will fail if the diff has drifted.
+      operationId: createJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobCreate' }
+      responses:
+        '201':
+          description: created (awaiting confirm)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobAwaitingConfirm' }
+
+  /sessions/{sessionId}/jobs/{jobId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/JobId'
+    post:
+      tags: [jobs]
+      summary: Confirm a job after reviewing the diff
+      operationId: confirmJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verify_token]
+              properties:
+                verify_token: { type: string }
+      responses:
+        '200':
+          description: confirmed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id, state]
+                properties:
+                  job_id: { type: string }
+                  state: { type: string, enum: [confirmed] }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /sessions/{sessionId}/jobs/{jobId}/apply:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - $ref: '#/components/parameters/JobId'
+    post:
+      tags: [jobs]
+      summary: Kick off the job (DESTRUCTIVE when op != "preview")
+      description: |
+        Idempotent on job_id — retrying with the same token after a
+        running job is in flight returns the current state, not a 409.
+      operationId: applyJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verify_token]
+              properties:
+                verify_token: { type: string }
+      responses:
+        '202':
+          description: accepted, running
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id, state]
+                properties:
+                  job_id: { type: string }
+                  state: { type: string, enum: [running, succeeded] }
+
+  /jobs:
+    get:
+      tags: [jobs]
+      summary: List jobs (paginated)
+      operationId: listJobs
+      parameters:
+        - in: query
+          name: state
+          schema:
+            type: string
+            enum: [awaiting_confirm, confirmed, running, succeeded, failed, rolled_back]
+        - in: query
+          name: limit
+          schema: { type: integer, default: 50, maximum: 200 }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs:
+                    type: array
+                    items: { $ref: '#/components/schemas/Job' }
+
+  /jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      tags: [jobs]
+      summary: Job detail + applied/reverted results
+      operationId: getJob
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /jobs/{jobId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    post:
+      tags: [jobs]
+      summary: Best-effort cancel (in-flight tx may not honor)
+      operationId: cancelJob
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id, state]
+                properties:
+                  job_id: { type: string }
+                  state: { type: string }
+
+  # ─── events ────────────────────────────────────────────────────────────
+
+  /events:
+    get:
+      tags: [events]
+      summary: Subscribe to server-pushed change events
+      description: |
+        HTTP: SSE (`text/event-stream`) with one envelope per `data:` line.
+        IPC: events flow as `{type: "event", ...}` frames on the same
+        channel as request/response.
+      operationId: subscribeEvents
+      parameters:
+        - in: query
+          name: since
+          schema: { type: string }
+          description: Resume after this event_id (server-monotonic).
+        - in: query
+          name: kinds
+          schema:
+            type: array
+            items: { type: string }
+            uniqueItems: true
+          style: form
+          explode: false
+          description: Comma-separated kinds to filter to; omit for all.
+      responses:
+        '200':
+          description: stream open
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/Event' }
+
+  # ─── meta ──────────────────────────────────────────────────────────────
+
+  /healthz:
+    get:
+      tags: [meta]
+      summary: Liveness
+      operationId: getHealth
+      responses:
+        '200': { description: ok }
+
+  /readyz:
+    get:
+      tags: [meta]
+      summary: Readiness (pool reachable, scratch DB allocable)
+      operationId: getReady
+      responses:
+        '200':
+          description: ready
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ready, checks]
+                properties:
+                  ready: { type: boolean }
+                  checks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        ok: { type: boolean }
+                        detail: { type: string }
+        '503':
+          description: not ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ready: { type: boolean, enum: [false] }
+                  checks: { type: array, items: { type: object } }
+
+  /version:
+    get:
+      tags: [meta]
+      summary: Server + API versions
+      operationId: getVersion
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [gindog_version, api_version]
+                properties:
+                  gindog_version: { type: string, example: "0.2.0" }
+                  api_version: { type: integer, example: 1 }
+
+  /info:
+    get:
+      tags: [meta]
+      summary: Effective configuration summary
+      operationId: getInfo
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InfoResponse' }
+
+# ─── components ──────────────────────────────────────────────────────────
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: |
+        Token written to `~/.gindog/server.json` by `gindog serve --http`.
+        IPC and MCP transports inherit the parent process's permission
+        and do not use this scheme.
+
+  parameters:
+    Version:
+      in: path
+      name: version
+      required: true
+      schema: { type: string, pattern: '^[0-9]+$' }
+      description: 14-digit UTC timestamp.
+    SeedName:
+      in: path
+      name: name
+      required: true
+      schema: { type: string, pattern: '^[a-zA-Z][a-zA-Z0-9_]*$' }
+    SessionId:
+      in: path
+      name: sessionId
+      required: true
+      schema: { type: string }
+    JobId:
+      in: path
+      name: jobId
+      required: true
+      schema: { type: string }
+
+  responses:
+    Problem:
+      description: error
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: not found
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: conflict (e.g. applied migration, drift, overlapping versions)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      description: RFC 7807 problem+json envelope.
+      required: [title, status]
+      properties:
+        type: { type: string, default: about:blank }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+
+    MigrationRef:
+      type: object
+      required: [version, name]
+      properties:
+        version: { type: string }
+        name: { type: string }
+
+    MigrationStatus:
+      type: object
+      required: [version, name, applied]
+      properties:
+        version: { type: string }
+        name: { type: string }
+        applied: { type: boolean }
+        applied_at: { type: string, format: date-time, nullable: true }
+        duration_ms: { type: integer, nullable: true }
+        current_checksum: { type: string }
+        applied_checksum: { type: string, nullable: true }
+        checksum_changed: { type: boolean }
+        out_of_order: { type: boolean }
+
+    MigrationContent:
+      type: object
+      required: [version, name, up_sql, down_sql, up_path, down_path]
+      properties:
+        version: { type: string }
+        name: { type: string }
+        up_sql: { type: string }
+        down_sql: { type: string }
+        up_path: { type: string }
+        down_path: { type: string }
+        applied: { type: boolean }
+
+    MigrationCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, pattern: '^[a-z][a-z0-9_]*$' }
+        up_sql: { type: string }
+        down_sql: { type: string }
+
+    MigrationUpdate:
+      type: object
+      properties:
+        up_sql: { type: string }
+        down_sql: { type: string }
+      anyOf:
+        - { required: [up_sql] }
+        - { required: [down_sql] }
+
+    DriftReport:
+      type: object
+      required: [issues]
+      properties:
+        issues:
+          type: array
+          items: { $ref: '#/components/schemas/DriftIssue' }
+
+    DriftIssue:
+      type: object
+      required: [kind, version]
+      properties:
+        kind:
+          type: string
+          enum: [checksum_changed, orphaned, out_of_order]
+        version: { type: string }
+        name: { type: string }
+        detail: { type: string }
+
+    Snapshot:
+      type: object
+      required: [dialect, head_version, dumped_at, sql]
+      properties:
+        dialect: { type: string, example: postgres }
+        head_version: { type: string }
+        dumped_at: { type: string, format: date-time }
+        db_version: { type: string }
+        sql: { type: string }
+
+    SchemaApplyInline:
+      type: object
+      required: [dialect, head_version, sql]
+      properties:
+        dialect: { type: string }
+        head_version: { type: string }
+        sql: { type: string }
+
+    SchemaApplyPath:
+      type: object
+      required: [path]
+      properties:
+        path: { type: string }
+
+    ScratchRequest:
+      type: object
+      properties:
+        scratch_dsn: { type: string }
+        live_dsn: { type: string }
+
+    DiffResult:
+      type: object
+      required: [diff]
+      properties:
+        diff: { type: string, description: Unified diff; empty when no changes. }
+        summary: { $ref: '#/components/schemas/DiffSummary' }
+
+    DiffSummary:
+      type: object
+      properties:
+        tables_added: { type: integer }
+        tables_dropped: { type: integer }
+        columns_added: { type: integer }
+        columns_dropped: { type: integer }
+        has_destructive: { type: boolean }
+
+    SchemaModel:
+      type: object
+      description: |
+        Typed schema model returned by p.SchemaModel(ctx). Wire contract
+        shared with gindog-viz (src/wire.rs). Detailed fields to be filled
+        in once the wire shape is locked.
+      properties:
+        tables: { type: array, items: { type: object } }
+        views: { type: array, items: { type: object } }
+        functions: { type: array, items: { type: object } }
+        enums: { type: array, items: { type: object } }
+        foreign_keys: { type: array, items: { type: object } }
+      additionalProperties: true
+
+    QueryRequest:
+      type: object
+      required: [sql]
+      properties:
+        sql: { type: string }
+        params:
+          type: array
+          items: {}
+          description: Positional parameters; Postgres `$1`, `$2`, …
+        row_limit: { type: integer, default: 1000, maximum: 100000 }
+        timeout_ms: { type: integer, default: 30000 }
+
+    QueryResponse:
+      type: object
+      required: [columns, rows, duration_ms]
+      properties:
+        columns:
+          type: array
+          items:
+            type: object
+            required: [name, db_type]
+            properties:
+              name: { type: string }
+              db_type: { type: string }
+        rows:
+          type: array
+          items:
+            type: array
+            items: {}
+        rows_affected: { type: integer }
+        duration_ms: { type: integer }
+        truncated: { type: boolean }
+
+    SeedStatus:
+      type: object
+      required: [version, name, applied]
+      properties:
+        version: { type: string }
+        name: { type: string }
+        applied: { type: boolean }
+        applied_at: { type: string, format: date-time, nullable: true }
+        duration_ms: { type: integer, nullable: true }
+
+    SeedContent:
+      type: object
+      required: [version, name, package_name, files]
+      properties:
+        version: { type: string }
+        name: { type: string }
+        package_name: { type: string }
+        files:
+          type: object
+          additionalProperties: { type: string }
+          description: filename → contents.
+
+    SeedCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, pattern: '^[a-zA-Z][a-zA-Z0-9_]*$' }
+        query_sql: { type: string }
+        runner_go: { type: string }
+        skip_generate: { type: boolean, default: false }
+
+    SeedUpdate:
+      type: object
+      properties:
+        query_sql: { type: string }
+        runner_go: { type: string }
+      anyOf:
+        - { required: [query_sql] }
+        - { required: [runner_go] }
+
+    SeedCreated:
+      type: object
+      required: [version, name, package_name, dir, files, rebuild_required]
+      properties:
+        version: { type: string }
+        name: { type: string }
+        package_name: { type: string }
+        dir: { type: string }
+        files:
+          type: array
+          items: { type: string }
+        rebuild_required: { type: boolean }
+
+    SeedRunResult:
+      type: object
+      required: [version, name, applied, duration_ms]
+      properties:
+        version: { type: string }
+        name: { type: string }
+        applied: { type: boolean }
+        duration_ms: { type: integer }
+
+    GenerateResult:
+      type: object
+      required: [sqlc_generate_ran]
+      properties:
+        sqlc_config_written: { type: string }
+        registry_written: { type: string }
+        seeds_discovered: { type: integer }
+        sqlc_generate_ran: { type: boolean }
+
+    ValidateResult:
+      type: object
+      required: [ok, errors]
+      properties:
+        ok: { type: boolean }
+        errors:
+          type: array
+          items: { type: string }
+
+    InitRequest:
+      type: object
+      properties:
+        root: { type: string, default: . }
+        force: { type: boolean, default: false }
+        dialect: { type: string, default: postgres }
+
+    InitResult:
+      type: object
+      properties:
+        files_written:
+          type: array
+          items: { type: string }
+        already_existed:
+          type: array
+          items: { type: string }
+
+    Session:
+      type: object
+      required: [session_id, created_at]
+      properties:
+        session_id: { type: string }
+        author: { type: string }
+        created_at: { type: string, format: date-time }
+        staged_count: { type: integer }
+
+    SessionCreated:
+      allOf:
+        - { $ref: '#/components/schemas/Session' }
+        - type: object
+          properties:
+            migrations_baseline:
+              type: array
+              items: { $ref: '#/components/schemas/MigrationRef' }
+
+    SessionDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Session' }
+        - type: object
+          required: [staged, migrations_baseline]
+          properties:
+            staged:
+              type: array
+              items: { $ref: '#/components/schemas/StagedMigration' }
+            migrations_baseline:
+              type: array
+              items: { $ref: '#/components/schemas/MigrationRef' }
+
+    StagedMigration:
+      type: object
+      required: [version, name, action, dirty]
+      properties:
+        version: { type: string }
+        name: { type: string }
+        action: { type: string, enum: [add, edit, delete] }
+        up_sql: { type: string }
+        down_sql: { type: string }
+        dirty: { type: boolean, description: "True until bodies are PUT." }
+
+    StagedSlot:
+      type: object
+      required: [version, name, up_path_template, down_path_template]
+      properties:
+        version: { type: string }
+        name: { type: string }
+        up_path_template: { type: string }
+        down_path_template: { type: string }
+        up_sql: { type: string, default: "" }
+        down_sql: { type: string, default: "" }
+
+    JobCreate:
+      type: object
+      required: [op]
+      properties:
+        op:
+          type: string
+          enum: [up, down, redo, reset, commit_and_up]
+
+    JobAwaitingConfirm:
+      type: object
+      required: [job_id, op, state, diff, verify_token, expires_at]
+      properties:
+        job_id: { type: string }
+        op:
+          type: string
+          enum: [up, down, redo, reset, commit_and_up]
+        state: { type: string, enum: [awaiting_confirm] }
+        diff: { type: string }
+        summary: { $ref: '#/components/schemas/DiffSummary' }
+        verify_token: { type: string }
+        expires_at: { type: string, format: date-time }
+
+    Job:
+      type: object
+      required: [job_id, op, state, created_at]
+      properties:
+        job_id: { type: string }
+        op: { type: string }
+        session_id: { type: string }
+        state:
+          type: string
+          enum: [awaiting_confirm, confirmed, running, succeeded, failed, rolled_back]
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time, nullable: true }
+        finished_at: { type: string, format: date-time, nullable: true }
+        error: { type: string, nullable: true }
+
+    JobDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Job' }
+        - type: object
+          properties:
+            applied:
+              type: array
+              items: { $ref: '#/components/schemas/MigrationRef' }
+            reverted:
+              type: array
+              items: { $ref: '#/components/schemas/MigrationRef' }
+            diff: { type: string }
+            verify_token: { type: string }
+            expires_at: { type: string, format: date-time }
+
+    Event:
+      oneOf:
+        - $ref: '#/components/schemas/EventMigrationAdded'
+        - $ref: '#/components/schemas/EventMigrationModified'
+        - $ref: '#/components/schemas/EventMigrationApplied'
+        - $ref: '#/components/schemas/EventMigrationReverted'
+        - $ref: '#/components/schemas/EventSchemaChanged'
+        - $ref: '#/components/schemas/EventDriftDetected'
+        - $ref: '#/components/schemas/EventJobStateChanged'
+        - $ref: '#/components/schemas/EventJobProgress'
+        - $ref: '#/components/schemas/EventSessionCommitted'
+      discriminator:
+        propertyName: kind
+
+    EventBase:
+      type: object
+      required: [event_id, kind, at]
+      properties:
+        event_id: { type: string }
+        kind: { type: string }
+        at: { type: string, format: date-time }
+
+    EventMigrationAdded:
+      allOf:
+        - { $ref: '#/components/schemas/EventBase' }
+        - type: object
+          required: [payload]
+          properties:
+            kind: { type: string, enum: [migration_added] }
+            payload:
+              type: object
+              required: [version, name, source]
+              properties:
+                version: { type: string }
+                name: { type: string }
+                source: { type: string, enum: [fs, api] }
+
+    EventMigrationModified:
+      allOf:
+        - { $ref: '#/components/schemas/EventBase' }
+        - type: object
+          required: [payload]
+          properties:
+            kind: { type: string, enum: [migration_modified] }
+            payload:
+              type: object
+              properties:
+                version: { type: string }
+                name: { type: string }
+                source: { type: string, enum: [fs, api] }
+
+    EventMigrationApplied:
+      allOf:
+        - { $ref: '#/components/schemas/EventBase' }
+        - type: object
+          required: [payload]
+          properties:
+            kind: { type: string, enum: [migration_applied] }
+            payload:
+              type: object
+              properties:
+                version: { type: string }
+                name: { type: string }
+                job_id: { type: string }
+
+    EventMigrationReverted:
+      allOf:
+        - { $ref: '#/components/schemas/EventBase' }
+        - type: object
+          required: [payload]
+          properties:
+            kind: { type: string, enum: [migration_reverted] }
+            payload:
+              type: object
+              properties:
+                version: { type: string }
+                name: { type: string }
+                job_id: { type: string }
+
+    EventSchemaChanged:
+      allOf:
+        - { $ref: '#/components/schemas/EventBase' }
+        - type: object
+          properties:
+            kind: { type: string, enum: [schema_changed] }
+            payload:
+              type: object
+              properties: {}
+
+    EventDriftDetected:
+      allOf:
+        - { $ref: '#/components/schemas/EventBase' }
+        - type: object
+          required: [payload]
+          properties:
+            kind: { type: string, enum: [drift_detected] }
+            payload: { $ref: '#/components/schemas/DriftIssue' }
+
+    EventJobStateChanged:
+      allOf:
+        - { $ref: '#/components/schemas/EventBase' }
+        - type: object
+          required: [payload]
+          properties:
+            kind: { type: string, enum: [job_state_changed] }
+            payload:
+              type: object
+              required: [job_id, state]
+              properties:
+                job_id: { type: string }
+                state: { type: string }
+                error: { type: string }
+
+    EventJobProgress:
+      allOf:
+        - { $ref: '#/components/schemas/EventBase' }
+        - type: object
+          required: [payload]
+          properties:
+            kind: { type: string, enum: [job_progress] }
+            payload:
+              type: object
+              required: [job_id]
+              properties:
+                job_id: { type: string }
+                step: { type: string }
+                message: { type: string }
+
+    EventSessionCommitted:
+      allOf:
+        - { $ref: '#/components/schemas/EventBase' }
+        - type: object
+          required: [payload]
+          properties:
+            kind: { type: string, enum: [session_committed] }
+            payload:
+              type: object
+              required: [session_id, count]
+              properties:
+                session_id: { type: string }
+                count: { type: integer }
+
+    InfoResponse:
+      type: object
+      required: [dialect, migrations_dir, seeds_dir]
+      properties:
+        dialect: { type: string }
+        migrations_dir: { type: string }
+        seeds_dir: { type: string }
+        live_dsn_summary:
+          type: string
+          description: "Host/port/db summary; credentials elided."
+        has_scratch: { type: boolean }
+        locker: { type: string, enum: [advisory, none] }

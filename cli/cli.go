@@ -1,0 +1,155 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"runtime/debug"
+)
+
+// Version is the gindog release version.
+//
+// Priority for the resolved value:
+//  1. goreleaser-baked value via `-ldflags -X .../cli.Version=...`
+//     (set for release binaries built by .github/workflows/release.yml)
+//  2. Module version from runtime/debug.ReadBuildInfo (set for users
+//     who installed via `go install github.com/2kims/gindog/cmd/gindog@vX.Y.Z`)
+//  3. The default "0.1.0-dev" fallback (local builds from source)
+//
+// var rather than const because Go's -X ldflag only overrides variables.
+var Version = "0.1.0-dev"
+
+func init() {
+	// Only consult build info if ldflags didn't already set a real version.
+	if Version == "0.1.0-dev" {
+		if info, ok := debug.ReadBuildInfo(); ok {
+			v := info.Main.Version
+			if v != "" && v != "(devel)" {
+				Version = v
+			}
+		}
+	}
+}
+
+// Run is the entrypoint for the gindog CLI. The upstream `gindog`
+// binary and each project's cmd/gindog/main.go both call it. On
+// error, the message is written to stderr and the process exits 1.
+//
+// Before dispatching, Run extracts a global --env / GINDOG_ENV value
+// and loads .env files in priority order (.env.local > .env.<env> >
+// .env), without overwriting any variables already in the process
+// environment. The subcommand dispatcher never sees --env.
+func Run() {
+	args, env := extractEnvFlag(os.Args[1:], os.Getenv(EnvVar))
+	loadDotenvFiles(env)
+	if err := Dispatch(context.Background(), args); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(1)
+	}
+}
+
+// Dispatch parses subcommand args and routes to the matching handler.
+// Exported so tests can drive it without going through os.Args /
+// os.Exit.
+func Dispatch(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		printHelp()
+		return nil
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "help", "--help", "-h":
+		printHelp()
+		return nil
+	case "version", "--version":
+		fmt.Println("gindog", Version)
+		return nil
+	case "init":
+		return runInit(ctx, rest)
+	case "create":
+		return runCreate(ctx, rest)
+	case "up":
+		return runUp(ctx, rest)
+	case "down":
+		return runDown(ctx, rest)
+	case "redo":
+		return runRedo(ctx, rest)
+	case "reset":
+		return runReset(ctx, rest)
+	case "status":
+		return runStatus(ctx, rest)
+	case "drift":
+		return runDrift(ctx, rest)
+	case "schema":
+		return runSchema(ctx, rest)
+	case "seed":
+		return runSeed(ctx, rest)
+	case "build":
+		return runBuild(ctx, rest)
+	case "generate":
+		return runGenerate(ctx, rest)
+	case "watch":
+		return runWatch(ctx, rest)
+	case "validate":
+		return runValidate(ctx, rest)
+	case "mcp":
+		return runMCP(ctx, rest)
+	case "serve":
+		return runServe(ctx, rest)
+	default:
+		return fmt.Errorf("unknown command %q (run `gindog help` for the list)", sub)
+	}
+}
+
+func printHelp() {
+	const helpText = `gindog — sqlc-powered database migrations and seeds
+
+Usage:
+  gindog <command> [arguments]
+
+Commands:
+  init                 Bootstrap gindog in the current directory
+  create <name>        Create a new migration (.up.sql + .down.sql)
+  up                   Preview pending migrations + confirm + apply (use --no-preview to skip)
+  down                 Revert the most recently applied migration
+  status               Show migration status
+  drift                Detect checksum / orphan / out-of-order drift
+  schema dump          Snapshot the current schema to gindog/schema.sql
+  schema apply         Apply a snapshot to a fresh database (then 'up')
+  schema diff          Diff the live database against cumulative migrations
+  schema preview       Show what pending migrations would change (live before/after)
+  schema viz           Visualize the schema (TUI if gindog-viz installed, else ASCII)
+  seed create <name>   Scaffold a new seed (--go for a Go seed; default SQL)
+  seed apply <name>    Run a discovered seed (use --force to re-run)
+  seed apply --all     Run every discovered seed
+  seed status          Show seed status
+  build                Compile the seed-runner binary used by Go seeds (--target os/arch)
+  generate             Regenerate sqlc code from seed query.sql files
+  watch                Regenerate on file change
+  validate             Verify user sqlc queries against migrated schema
+  version              Print gindog version
+  mcp                  Run the MCP stdio server
+
+Run "gindog <command> --help" for command-specific options.
+
+Environment files:
+  Before running any command, gindog loads (highest priority first):
+    .env.local              local overrides — gitignore this file
+    .gindog/.env.local      gindog-only local overrides — gitignore this file
+    .env.<env>              env-specific, selected by --env=<env> or GINDOG_ENV
+    .gindog/.env.<env>      gindog-only env-specific
+    .env                    base, committed
+    .gindog/.env            gindog-only base, committed
+  Project-root .env wins over .gindog/.env when both set the same var.
+  Existing process environment variables are never overwritten.
+
+  Examples:
+    gindog --env=staging up
+    GINDOG_ENV=prod gindog status
+`
+	fmt.Print(helpText)
+}
+
+// Command stubs — replaced by later milestones. Each is intentionally
+// reachable so the dispatcher's routing can be exercised in tests
+// before the real implementations land.

@@ -1,0 +1,22 @@
+version: "2"
+sql:
+  - schema: internal/queries/postgres/schema.sql
+    queries: internal/queries/postgres/queries.sql
+    engine: postgresql
+    gen:
+      go:
+        out: internal/queries/postgres
+        package: postgres
+        sql_package: pgx/v5
+        emit_prepared_queries: false
+        emit_interface: false
+        emit_exact_table_names: false
+        emit_empty_slices: true
+        emit_json_tags: false
+        overrides:
+          # pgx mode would otherwise pick pgtype.Timestamptz; gindog
+          # carries plain time.Time across its public API.
+          - column: "gindog_migrations.applied_at"
+            go_type: "time.Time"
+          - column: "gindog_seeds.applied_at"
+            go_type: "time.Time"

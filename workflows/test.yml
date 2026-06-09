@@ -1,0 +1,132 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          # 1.25.11+ patches the crypto/x509 CVE govulncheck flags. The
+          # full patch version (not just "1.25") avoids drift when the
+          # setup-go action's "latest 1.25.x" pointer changes.
+          go-version: '1.25.11'
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.11'
+      # @v7 of the action is required to install golangci-lint v2;
+      # @v6 hard-rejects "v2.*" version strings.
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          # `latest` (with @v6) resolved to v1.64.8, which was built
+          # with go1.24 and refuses to lint code targeting go1.25.
+          # v2.x is built with go1.25 AND matches our `.golangci.yml`
+          # `version: "2"` schema.
+          version: v2.12
+
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.11'
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: Run govulncheck
+        run: govulncheck ./...
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.11'
+      # The runner image ships pg_dump 16, but the testcontainers Postgres
+      # image is 17.x — pg_dump refuses to dump cross-major. Install the
+      # matching pg_dump 17 from the official PostgreSQL apt repo, then
+      # prepend its bindir to PATH so it wins over the preinstalled 16.
+      # (apt-installing 17 alongside 16 doesn't change which pg_dump
+      # answers to a bare `pg_dump` invocation — the path bits matter.)
+      - name: Install pg_dump 17 (matches the testcontainers image)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          # GITHUB_PATH is processed AFTER this step finishes, so the
+          # version check below uses an absolute path to verify the install.
+          /usr/lib/postgresql/17/bin/pg_dump --version
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - name: Verify pg_dump 17 is on PATH
+        run: |
+          which pg_dump
+          pg_dump --version
+      - name: Run integration tests
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
+        run: go test -race -tags=integration ./...
+
+  example:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.11'
+      - name: Build SaaS example
+        working-directory: examples/saas
+        run: |
+          go mod tidy
+          go build ./...
+      - name: Build library-usage example
+        working-directory: examples/library-usage
+        run: |
+          go mod tidy
+          go build ./...
+      - name: Build embed-server example
+        working-directory: examples/embed-server
+        run: |
+          go mod tidy
+          go build ./...
+
+  # Separate job (not part of the Go matrix) so a Rust failure can't
+  # mask a Go failure and vice-versa, and so contributors who only
+  # touch the Go side can quickly tell which half is red.
+  rust-viz:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gindog-viz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gindog-viz
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release

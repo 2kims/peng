@@ -1,0 +1,8 @@
+# Compiled seed-runner binary (cross-arch outputs land here too).
+bin/
+# Generated dispatcher main rewritten on every `gindog build`.
+cmd/seed-runner/
+# Resolved by `gindog build` via go mod tidy.
+go.sum
+# Local-only env overrides — credentials, DSNs, etc. Don't commit.
+.env.local

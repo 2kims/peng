@@ -1,0 +1,168 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # goreleaser publishes the release
+
+jobs:
+  # Statically-build Graphviz `dot` on each target's native runner so
+  # we don't have to fight autotools cross-compilation. Each runner
+  # uploads its dist-dot/<arch>/ as an artifact; the release job below
+  # pulls all four back together before goreleaser bundles them into
+  # the per-arch archives.
+  #
+  # Why native runners instead of one runner with cross-build: graphviz
+  # is autotools + plugin registration, which expects to introspect the
+  # host's compiler and library setup. For Rust we used to use
+  # cargo-zigbuild as one Linux runner, but pulling in tokio-postgres
+  # (transitively SystemConfiguration.framework) made the macOS link
+  # step require Apple SDKs that zigbuild can't supply — so gindog-viz
+  # is now on the same native-runners pattern (see build-viz below).
+  build-dot:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest,    arch: linux_amd64,  prefix: '' }
+          - { runner: ubuntu-24.04-arm, arch: linux_arm64,  prefix: '' }
+          # darwin_amd64 builds on the arm64 macos-14 runner under Rosetta
+          # (macos-13 was retired by GitHub end of 2025). `arch -x86_64`
+          # makes the whole build run as x86_64 — uname reports x86_64,
+          # clang emits x86_64, no autotools cross-compile fragility.
+          # Slower than native (~2-3×) but reliable.
+          - { runner: macos-14,         arch: darwin_amd64, prefix: 'arch -x86_64' }
+          - { runner: macos-14,         arch: darwin_arm64, prefix: '' }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build deps (Linux)
+        if: startsWith(matrix.runner, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bison flex autoconf automake libtool pkg-config m4
+      # macOS runners ship a universal /usr/bin toolchain (clang, make, ar,
+      # ranlib, bison, flex, libtool) — release-tarball graphviz builds
+      # don't need to bootstrap so we don't `brew install autoconf` etc.
+      # Verified locally: same script works under arch -x86_64 with just
+      # /usr/bin tools on PATH.
+      - name: Build dot
+        env:
+          # Strip /opt/homebrew/bin so the arm64 brew autoconf doesn't get
+          # picked up when running under Rosetta (it'd fail with the
+          # wrong arch).
+          PATH: /usr/bin:/bin:/usr/sbin:/sbin
+        run: ${{ matrix.prefix }} scripts/build-dot.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dot-${{ matrix.arch }}
+          path: dist-dot/${{ matrix.arch }}/
+          # Fail loudly if the build produced nothing — better than a
+          # silent missing-file error in the release job below.
+          if-no-files-found: error
+          retention-days: 1   # only needed for this workflow run
+
+  # gindog-viz used to cross-build all four targets from one Linux
+  # runner via cargo-zigbuild. That worked until tokio-postgres entered
+  # the dep graph in v0.2.0 — its macOS variant link-needs
+  # SystemConfiguration / CoreFoundation, which zigbuild can't resolve
+  # without an Apple SDK on the runner. Native runners side-step the
+  # whole SDK question. Linux targets build natively on Linux; macOS
+  # targets build on macos-14 (arm64 native + x86_64 via Rust cross-
+  # compile, which Xcode supplies the SDK for locally — no zigbuild,
+  # no SDKROOT dance).
+  build-viz:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest,    arch: linux_amd64,  target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, arch: linux_arm64,  target: aarch64-unknown-linux-gnu }
+          - { runner: macos-14,         arch: darwin_amd64, target: x86_64-apple-darwin }
+          - { runner: macos-14,         arch: darwin_arm64, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gindog-viz
+          key: ${{ matrix.target }}
+      - name: Build gindog-viz
+        run: |
+          cd gindog-viz
+          cargo build --release --locked --target ${{ matrix.target }}
+          mkdir -p "../dist-viz/${{ matrix.arch }}"
+          cp "target/${{ matrix.target }}/release/gindog-viz" "../dist-viz/${{ matrix.arch }}/gindog-viz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: viz-${{ matrix.arch }}
+          path: dist-viz/${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    runs-on: ubuntu-latest
+    needs: [build-dot, build-viz]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # goreleaser needs full history for changelog
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.11'
+
+      # Pull the per-arch dot binaries from the matrix above. upload-artifact
+      # zips the files, and unzip doesn't preserve executable bits — chmod +x
+      # after reassembly so goreleaser bundles them executable.
+      #
+      # Staging under build/ (already gitignored) instead of a top-level
+      # dist-dot-staging — goreleaser's release mode runs a dirty-tree check
+      # and would otherwise fail on the untracked staging directory.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dot-*
+          path: build/dot-staging
+      - name: Reassemble dist-dot/
+        run: |
+          mkdir -p dist-dot
+          for d in build/dot-staging/dot-*; do
+            arch=$(basename "$d" | sed 's/^dot-//')
+            mkdir -p "dist-dot/$arch"
+            cp -r "$d"/. "dist-dot/$arch/"
+            chmod +x "dist-dot/$arch/dot"
+          done
+          echo "Reassembled:"
+          ls -la dist-dot/*/
+
+      # Same pattern for gindog-viz: download all four per-arch
+      # artifacts and reassemble into dist-viz/<arch>/gindog-viz where
+      # .goreleaser.yaml expects it.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: viz-*
+          path: build/viz-staging
+      - name: Reassemble dist-viz/
+        run: |
+          mkdir -p dist-viz
+          for d in build/viz-staging/viz-*; do
+            arch=$(basename "$d" | sed 's/^viz-//')
+            mkdir -p "dist-viz/$arch"
+            cp -r "$d"/. "dist-viz/$arch/"
+            chmod +x "dist-viz/$arch/gindog-viz"
+          done
+          echo "Reassembled:"
+          ls -la dist-viz/*/
+
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

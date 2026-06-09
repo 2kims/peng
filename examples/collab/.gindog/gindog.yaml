@@ -1,0 +1,12 @@
+# Gindog configuration.
+
+dialect: postgres
+
+# GINDOG_DATABASE_URL is intentionally namespaced — a global
+# DATABASE_URL set by a different project's direnv won't hijack gindog
+# when you `cd` into this example.
+database_url: ${GINDOG_DATABASE_URL}
+
+# Defaults shown; uncomment to override:
+# migrations_dir: .gindog/migrations
+# seeds_dir: .gindog/seeds
