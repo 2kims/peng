@@ -6,7 +6,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Tabs, Wrap},
     Frame,
 };
 
@@ -25,13 +25,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     match app.view {
         View::Explorer => {
-            // When migration or query panel is on, split 50:50 between
-            // the schema half (tree + workspace) and the right panel.
+            // When the right panel is open, split 50:50 between the
+            // schema half (tree + workspace) and the right panel.
             // Within the schema half, tree stays a fixed 32 cols.
-            let right_panel_open =
-                app.pane_migration_visible || app.pane_query_panel_visible;
-            let (tree_area, workspace_area, migration_area, query_panel_area) =
-                if right_panel_open {
+            let (tree_area, workspace_area, right_panel_area) =
+                if app.right_panel_visible {
                     let halves = Layout::default()
                         .direction(Direction::Horizontal)
                         .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
@@ -40,23 +38,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                         .direction(Direction::Horizontal)
                         .constraints([Constraint::Length(32), Constraint::Min(10)])
                         .split(halves[0]);
-                    let mig = if app.pane_migration_visible {
-                        Some(halves[1])
-                    } else {
-                        None
-                    };
-                    let qp = if app.pane_query_panel_visible {
-                        Some(halves[1])
-                    } else {
-                        None
-                    };
-                    (schema_inner[0], schema_inner[1], mig, qp)
+                    (schema_inner[0], schema_inner[1], Some(halves[1]))
                 } else {
                     let cols = Layout::default()
                         .direction(Direction::Horizontal)
                         .constraints([Constraint::Length(32), Constraint::Min(20)])
                         .split(chunks[0]);
-                    (cols[0], cols[1], None, None)
+                    (cols[0], cols[1], None)
                 };
 
             // Workspace stack: Detail is always shown. Editor +
@@ -89,11 +77,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 render_results(f, workspace[idx], app);
             }
 
-            if let Some(area) = migration_area {
-                render_migration_panel(f, area, app);
-            }
-            if let Some(area) = query_panel_area {
-                render_query_panel(f, area, app);
+            if let Some(area) = right_panel_area {
+                render_right_panel(f, area, app);
             }
         }
         View::Diagram => {
@@ -1434,6 +1419,41 @@ fn build_side_by_side_lines(rows: &[DiffRow]) -> (Vec<Line<'static>>, Vec<Line<'
     (left, right)
 }
 
+// ─── Right panel (tabbed: Migrations | Queries) ─────────────────────────────
+
+fn render_right_panel(f: &mut Frame, area: Rect, app: &mut App) {
+    use crate::app::state::RightPanelTab;
+
+    // Reserve 1 row for the tab bar, give the rest to the active panel.
+    let split = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Min(0)])
+        .split(area);
+
+    // Tab bar.
+    let tab_titles = vec!["  Migrations  ", "  Queries  "];
+    let selected = match app.right_panel_tab {
+        RightPanelTab::Migrations => 0,
+        RightPanelTab::Queries => 1,
+    };
+    let tabs = Tabs::new(tab_titles)
+        .select(selected)
+        .style(Style::default().fg(Color::DarkGray))
+        .highlight_style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )
+        .divider(Span::styled("│", Style::default().fg(Color::DarkGray)));
+    f.render_widget(tabs, split[0]);
+
+    // Active panel content.
+    match app.right_panel_tab {
+        RightPanelTab::Migrations => render_migration_panel(f, split[1], app),
+        RightPanelTab::Queries => render_query_panel(f, split[1], app),
+    }
+}
+
 // ─── Migration panel ────────────────────────────────────────────────────────
 
 /// Right-side migration panel: file tree (top) + selected file's SQL
@@ -1857,25 +1877,26 @@ fn render_help_overlay(f: &mut Frame, area: Rect) {
         Line::from("    Alt/Opt+Enter terminal-config-dependent"),
         Line::from("    Ctrl+Enter    terminal-config-dependent"),
         Line::from("  d         toggle Explorer ↔ Diagram"),
-        Line::from("  m         toggle migration panel (right side)"),
-        Line::from("  Shift+Q   toggle named-query runner panel (right side)"),
+        Line::from("  m         open right panel → Migrations tab (close if already there)"),
+        Line::from("  Shift+Q   open right panel → Queries tab (close if already there)"),
+        Line::from("  [ / ]     cycle tabs in the right panel"),
         Line::from("  Shift+E   toggle editor pane visibility"),
         Line::from("  Shift+R   toggle results pane visibility"),
-        Line::from("  Ctrl+P    open schema diff modal (when migration panel is open)"),
+        Line::from("  Ctrl+P    open schema diff modal (Migrations tab)"),
         Line::from("  Esc       close diff modal"),
-        Line::from("  r         (migration/query panel open) refresh"),
+        Line::from("  r         refresh active right-panel tab"),
         Line::from("  Ctrl+N    (migration tree focused) create new migration"),
         Line::from("  Delete    (migration tree focused) delete selected (refuses if applied)"),
         Line::from(""),
         Line::from(Span::styled(
-            "Named-query panel (Shift+Q)",
+            "Queries tab",
             Style::default()
                 .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
         )),
         Line::from("  j/k / arrows   navigate query list"),
         Line::from("  Enter          select query → fill params (or run if no params)"),
-        Line::from("  Ctrl+R / F5    run selected query (from either sub-pane)"),
+        Line::from("  Ctrl+R / F5    run selected query"),
         Line::from("  Tab            cycle focus: list → params → …"),
         Line::from("  Esc            back to query list (from params)"),
         Line::from("  r              refresh query list from disk"),

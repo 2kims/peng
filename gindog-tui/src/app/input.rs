@@ -5,7 +5,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tui_textarea::Input;
 
-use super::state::{App, Focus, Mode, SpatialDirection, View};
+use super::state::{App, Focus, Mode, RightPanelTab, SpatialDirection, View};
 
 pub enum Action {
     Quit,
@@ -154,7 +154,10 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
     // migrations would do to the live schema. Otherwise a no-op so
     // users don't get a confusing modal in a query workflow.
     if matches!(key.code, KeyCode::Char('p')) && ctrl && !alt {
-        if app.view == View::Explorer && app.pane_migration_visible {
+        if app.view == View::Explorer
+            && app.right_panel_visible
+            && app.right_panel_tab == RightPanelTab::Migrations
+        {
             app.open_diff_modal();
         }
         return Action::None;
@@ -330,26 +333,45 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
             app.toggle_pane_results();
             return Action::None;
         }
-        // `r` refreshes the migrations list (rescan dir + re-query DB).
-        // Only meaningful while the migration panel is open.
-        KeyCode::Char('r') if app.pane_migration_visible => {
+        // `[` / `]` cycle tabs in the right panel.
+        KeyCode::Char('[') if app.right_panel_visible => {
+            app.cycle_right_panel_tab_back();
+            return Action::None;
+        }
+        KeyCode::Char(']') if app.right_panel_visible => {
+            app.cycle_right_panel_tab();
+            return Action::None;
+        }
+        // `r` refreshes the active right-panel tab.
+        KeyCode::Char('r')
+            if app.right_panel_visible
+                && app.right_panel_tab == RightPanelTab::Migrations =>
+        {
             app.reload_migrations();
             return Action::None;
         }
-        // `r` refreshes the named-query list when query panel is open.
-        KeyCode::Char('r') if app.pane_query_panel_visible => {
+        KeyCode::Char('r')
+            if app.right_panel_visible
+                && app.right_panel_tab == RightPanelTab::Queries =>
+        {
             app.reload_named_queries();
             return Action::None;
         }
-        // Migration tree actions — only fire when the tree pane is
-        // focused so they don't surprise users in other panes.
+        // Migration tree actions — only fire when the tree pane is focused.
         KeyCode::Char('n')
-            if ctrl && app.pane_migration_visible && app.focus == Focus::MigrationTree =>
+            if ctrl
+                && app.right_panel_visible
+                && app.right_panel_tab == RightPanelTab::Migrations
+                && app.focus == Focus::MigrationTree =>
         {
             app.enter_create_migration();
             return Action::None;
         }
-        KeyCode::Delete if app.pane_migration_visible && app.focus == Focus::MigrationTree => {
+        KeyCode::Delete
+            if app.right_panel_visible
+                && app.right_panel_tab == RightPanelTab::Migrations
+                && app.focus == Focus::MigrationTree =>
+        {
             app.enter_confirm_delete_migration();
             return Action::None;
         }

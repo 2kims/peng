@@ -20,11 +20,18 @@ pub enum View {
     Diagram,
 }
 
+/// Which tab is active in the right panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RightPanelTab {
+    Migrations,
+    Queries,
+}
+
 /// Which pane has focus in the Explorer view. Tab cycles through
 /// VISIBLE panes only:
 ///   Tree → Detail → Editor → Results → MigrationTree → MigrationContent
 ///   → QueryList → QueryParams → Tree
-/// (skipping any that the user has toggled off via `E`/`R`/`m`/`q`).
+/// (skipping any that the user has toggled off via `E`/`R`/`m`/`Q`).
 /// The focused pane gets a cyan border; others go dim gray.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -256,15 +263,11 @@ pub struct App {
     /// Show the results pane in the right-side workspace stack.
     /// Toggled by Shift+R. Default true.
     pub pane_results_visible: bool,
-    /// Show the migration panel (two stacked sub-panes: file tree on
-    /// top, selected file's SQL content below) as additional columns
-    /// on the far right of the Explorer. Toggled by `m`. Default false.
-    pub pane_migration_visible: bool,
-    /// Show the named-query runner panel (query list on top, param
-    /// form below) in the right half of the Explorer. Toggled by `q`.
-    /// Mutually exclusive with the migration panel — opening one closes
-    /// the other.
-    pub pane_query_panel_visible: bool,
+    /// Whether the right panel is open. `m` / `Q` toggle it; `[`/`]`
+    /// switch tabs while it is open.
+    pub right_panel_visible: bool,
+    /// Which tab is active inside the right panel.
+    pub right_panel_tab: RightPanelTab,
     // ── Named-query panel state ────────────────────────────────────
     /// Named queries fetched from the server. None until the panel is
     /// first opened (lazy); reloaded with `r`.
@@ -464,8 +467,8 @@ impl App {
             query_receiver: None,
             pane_editor_visible: true,
             pane_results_visible: true,
-            pane_migration_visible: false,
-            pane_query_panel_visible: false,
+            right_panel_visible: false,
+            right_panel_tab: RightPanelTab::Migrations,
             named_queries: None,
             query_list_cursor: 0,
             query_param_inputs: Vec::new(),
@@ -1130,13 +1133,17 @@ impl App {
         if self.pane_results_visible {
             order.push(Focus::Results);
         }
-        if self.pane_migration_visible {
-            order.push(Focus::MigrationTree);
-            order.push(Focus::MigrationContent);
-        }
-        if self.pane_query_panel_visible {
-            order.push(Focus::QueryList);
-            order.push(Focus::QueryParams);
+        if self.right_panel_visible {
+            match self.right_panel_tab {
+                RightPanelTab::Migrations => {
+                    order.push(Focus::MigrationTree);
+                    order.push(Focus::MigrationContent);
+                }
+                RightPanelTab::Queries => {
+                    order.push(Focus::QueryList);
+                    order.push(Focus::QueryParams);
+                }
+            }
         }
         order
     }
@@ -1160,7 +1167,7 @@ impl App {
 
     /// Open the schema-diff modal. Lazily kicks off a diff run if
     /// nothing's been computed yet. Caller is expected to gate on
-    /// `pane_migration_visible` (the modal is only meaningful when
+    /// `right_panel_visible` (the modal is only meaningful when
     /// migrations are visible).
     pub fn open_diff_modal(&mut self) {
         self.diff_modal_open = true;
@@ -1498,49 +1505,69 @@ impl App {
         }
     }
 
-    /// Toggle the migration panel (file tree + selected file content
-    /// columns on the far right). Lazy-loads migrations on first open.
-    /// Auto-focuses MigrationTree when opening so the user can start
-    /// navigating the file list immediately without a Tab.
+    /// Open the right panel on the Migrations tab, or close it if
+    /// it is already open on that tab.
     pub fn toggle_pane_migration(&mut self) {
-        self.pane_migration_visible = !self.pane_migration_visible;
-        if self.pane_migration_visible {
-            // Mutually exclusive with query panel.
-            self.pane_query_panel_visible = false;
-            if matches!(self.focus, Focus::QueryList | Focus::QueryParams) {
+        if self.right_panel_visible && self.right_panel_tab == RightPanelTab::Migrations {
+            self.right_panel_visible = false;
+            if matches!(self.focus, Focus::MigrationTree | Focus::MigrationContent) {
                 self.focus = Focus::Detail;
             }
+        } else {
+            self.right_panel_visible = true;
+            self.right_panel_tab = RightPanelTab::Migrations;
             if self.migrations.is_none() {
                 self.reload_migrations();
             }
             self.focus = Focus::MigrationTree;
-        } else {
-            // Bring focus back to Detail if we were on a migration pane.
-            if matches!(self.focus, Focus::MigrationTree | Focus::MigrationContent) {
-                self.focus = Focus::Detail;
-            }
         }
     }
 
-    /// Toggle the named-query runner panel. Lazy-loads query list on
-    /// first open. Mutually exclusive with migration panel.
+    /// Open the right panel on the Queries tab, or close it if it is
+    /// already open on that tab.
     pub fn toggle_pane_query_panel(&mut self) {
-        self.pane_query_panel_visible = !self.pane_query_panel_visible;
-        if self.pane_query_panel_visible {
-            // Mutually exclusive with migration panel.
-            self.pane_migration_visible = false;
-            if matches!(self.focus, Focus::MigrationTree | Focus::MigrationContent) {
+        if self.right_panel_visible && self.right_panel_tab == RightPanelTab::Queries {
+            self.right_panel_visible = false;
+            if matches!(self.focus, Focus::QueryList | Focus::QueryParams) {
                 self.focus = Focus::Detail;
             }
+        } else {
+            self.right_panel_visible = true;
+            self.right_panel_tab = RightPanelTab::Queries;
             if self.named_queries.is_none() {
                 self.reload_named_queries();
             }
             self.focus = Focus::QueryList;
-        } else {
-            if matches!(self.focus, Focus::QueryList | Focus::QueryParams) {
-                self.focus = Focus::Detail;
+        }
+    }
+
+    /// Switch to the next tab in the right panel. No-op when the panel
+    /// is closed. Lazy-loads the target tab's data on first visit.
+    pub fn cycle_right_panel_tab(&mut self) {
+        if !self.right_panel_visible {
+            return;
+        }
+        match self.right_panel_tab {
+            RightPanelTab::Migrations => {
+                self.right_panel_tab = RightPanelTab::Queries;
+                if self.named_queries.is_none() {
+                    self.reload_named_queries();
+                }
+                self.focus = Focus::QueryList;
+            }
+            RightPanelTab::Queries => {
+                self.right_panel_tab = RightPanelTab::Migrations;
+                if self.migrations.is_none() {
+                    self.reload_migrations();
+                }
+                self.focus = Focus::MigrationTree;
             }
         }
+    }
+
+    /// Switch to the previous tab (same as next when there are two tabs).
+    pub fn cycle_right_panel_tab_back(&mut self) {
+        self.cycle_right_panel_tab();
     }
 
     /// (Re-)fetch the named query list via IPC. Called on first open
