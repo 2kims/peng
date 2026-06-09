@@ -29,7 +29,7 @@ new collab example. No breaking changes.
   (orgs, users, teams, projects, issues with threaded comments, chat
   with threaded messages + reactions, audit log) plus a Go seed using
   [gofakeit](https://github.com/brianvoe/gofakeit) that populates
-  ~8000 rows. Designed to give `gindog schema viz` rich material —
+  ~8000 rows. Designed to give `gindog tui` rich material —
   multiple M:N joins, two self-referencing FKs. Includes a
   one-shot-Makefile so `make demo` brings up everything end-to-end.
 

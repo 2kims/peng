@@ -6,10 +6,10 @@ project_name: gindog
 before:
   hooks:
     - go mod tidy
-    # gindog-viz is now built per-target on native runners (see
-    # build-viz matrix in .github/workflows/release.yml) and dropped
-    # into dist-viz/<os>_<arch>/ before goreleaser runs. Local
-    # development can still cross-build via `scripts/build-viz.sh`,
+    # gindog-tui is now built per-target on native runners (see
+    # build-tui matrix in .github/workflows/release.yml) and dropped
+    # into dist-tui/<os>_<arch>/ before goreleaser runs. Local
+    # development can still cross-build via `scripts/build-tui.sh`,
     # but the release path no longer relies on cross-compilation —
     # tokio-postgres needs Apple frameworks that zigbuild can't
     # source without an Xcode SDK on the Linux runner.
@@ -37,17 +37,17 @@ archives:
       - README.md
       - LICENSE*
       - docs/**
-      # gindog-viz lands next to gindog inside the archive so the Go
-      # side's sibling-binary lookup (see cli/schema_viz.go) finds it
-      # without any PATH manipulation by the user. scripts/build-viz.sh
-      # stages each per-arch binary under dist-viz/<os>_<arch>/gindog-viz;
+      # gindog-tui lands next to gindog inside the archive so the Go
+      # side's sibling-binary lookup (see cli/tui.go) finds it
+      # without any PATH manipulation by the user. scripts/build-tui.sh
+      # stages each per-arch binary under dist-tui/<os>_<arch>/gindog-tui;
       # strip_parent drops the per-arch directory so the file lands at
-      # the archive root as plain `gindog-viz`.
-      - src: 'dist-viz/{{ .Os }}_{{ .Arch }}/gindog-viz'
+      # the archive root as plain `gindog-tui`.
+      - src: 'dist-tui/{{ .Os }}_{{ .Arch }}/gindog-tui'
         dst: '.'
         strip_parent: true
       # Statically-built Graphviz `dot` for Diagram-mode rendering.
-      # gindog-viz's locate_dot() prefers a sibling binary over PATH,
+      # gindog-tui's locate_dot() prefers a sibling binary over PATH,
       # so dropping it here makes Diagram mode work without a separate
       # `brew install graphviz` step. Built per-arch by the build-dot
       # matrix in release.yml; LICENSE-graphviz.txt rides along.

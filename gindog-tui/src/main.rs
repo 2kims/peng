@@ -1,8 +1,8 @@
-//! gindog-viz — terminal UI companion for gindog.
+//! gindog-tui — terminal UI companion for gindog.
 //!
 //! Reads a `gindog.Schema` JSON document from stdin, then opens an
 //! interactive TUI rendered with ratatui. gindog invokes this binary
-//! when the user runs `gindog schema viz` and gindog-viz is found on
+//! when the user runs `gindog tui` and gindog-tui is found on
 //! PATH (or next to the gindog binary). See gindog's docs for the
 //! wire-protocol contract.
 
@@ -34,8 +34,8 @@ use std::{
 
 fn load_schema() -> Result<wire::Schema> {
     // Parse args ourselves — no clap dep, two recognized forms:
-    //   gindog-viz --schema PATH      read JSON from PATH
-    //   gindog-viz                    read JSON from stdin (must not be a TTY)
+    //   gindog-tui --schema PATH      read JSON from PATH
+    //   gindog-tui                    read JSON from stdin (must not be a TTY)
     let mut args = std::env::args().skip(1);
     if let Some(a) = args.next() {
         match a.as_str() {
@@ -51,16 +51,16 @@ fn load_schema() -> Result<wire::Schema> {
             }
             "-h" | "--help" => {
                 println!(
-                    "gindog-viz — terminal schema explorer (companion to `gindog`)\n\n\
+                    "gindog-tui — terminal schema explorer (companion to `gindog`)\n\n\
                      Usage:\n  \
-                     gindog-viz --schema PATH    read schema JSON from PATH\n  \
-                     gindog-viz                  read schema JSON from stdin (must be piped)\n\n\
-                     Normally invoked indirectly via `gindog schema viz`."
+                     gindog-tui --schema PATH    read schema JSON from PATH\n  \
+                     gindog-tui                  read schema JSON from stdin (must be piped)\n\n\
+                     Normally invoked indirectly via `gindog tui`."
                 );
                 process::exit(0);
             }
             other => {
-                eprintln!("gindog-viz: unknown argument {other}");
+                eprintln!("gindog-tui: unknown argument {other}");
                 process::exit(2);
             }
         }
@@ -69,9 +69,9 @@ fn load_schema() -> Result<wire::Schema> {
     let stdin = io::stdin();
     if stdin.is_terminal() {
         eprintln!(
-            "gindog-viz expects a gindog.Schema JSON document on stdin,\n\
+            "gindog-tui expects a gindog.Schema JSON document on stdin,\n\
              or a path via `--schema PATH`.\n\
-             Usage: gindog schema viz   (which sets up the schema for you)"
+             Usage: gindog tui   (which sets up the schema for you)"
         );
         process::exit(2);
     }
@@ -85,7 +85,7 @@ fn check_version(schema: &wire::Schema) -> Result<()> {
     if schema.version > wire::SUPPORTED_VERSION {
         anyhow::bail!(
             "schema wire version {} is newer than supported version {}; \
-             upgrade gindog-viz to match your gindog installation",
+             upgrade gindog-tui to match your gindog installation",
             schema.version,
             wire::SUPPORTED_VERSION
         );
@@ -95,7 +95,7 @@ fn check_version(schema: &wire::Schema) -> Result<()> {
 
 fn main() {
     if let Err(err) = run() {
-        eprintln!("gindog-viz: {err:#}");
+        eprintln!("gindog-tui: {err:#}");
         process::exit(1);
     }
 }
@@ -121,7 +121,7 @@ fn enter_tui() -> Result<Terminal<CrosstermBackend<io::Stdout>>> {
     // EnableMouseCapture lets us click nodes in Diagram view to jump
     // back to Explorer with that table selected. Side-effect: most
     // terminals stop letting you mouse-select text for copy while
-    // gindog-viz is running — hold Shift to bypass capture and select.
+    // gindog-tui is running — hold Shift to bypass capture and select.
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture).context("enter alternate screen")?;
     // Opt into the kitty keyboard protocol so we can distinguish
     // Shift+Enter (run query) from plain Enter (newline in editor).

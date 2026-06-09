@@ -2,7 +2,7 @@
 //! the connection layer.
 //!
 //! Locates the gindog binary the same way diff.rs used to: sibling to
-//! the gindog-viz binary first (release archives put them together),
+//! the gindog-tui binary first (release archives put them together),
 //! then PATH. Honors `GINDOG_DATABASE_URL` (passed through as
 //! `--live-dsn`) and an optional `GINDOG_MIGRATIONS_DIR` so the server
 //! can come up without a gindog.yaml.
@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use super::conn::Conn;
 
-/// Locate the gindog executable. Prefers a sibling to gindog-viz,
+/// Locate the gindog executable. Prefers a sibling to gindog-tui,
 /// falls back to PATH. Mirrors the prior locate_gindog() in diff.rs.
 fn locate_gindog() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
@@ -47,7 +47,7 @@ fn which(name: &str) -> Option<PathBuf> {
 /// Spawn a gindog server child and return a wired Conn.
 pub fn spawn() -> Result<Arc<Conn>> {
     let bin = locate_gindog().ok_or_else(|| {
-        anyhow!("gindog binary not found (looked next to gindog-viz and on $PATH)")
+        anyhow!("gindog binary not found (looked next to gindog-tui and on $PATH)")
     })?;
     let mut cmd = Command::new(&bin);
     cmd.arg("serve").arg("--ipc");

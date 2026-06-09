@@ -1,5 +1,5 @@
 // Package ipc implements gindog's framed JSON-RPC transport for
-// embedding hosts like gindog-viz.
+// embedding hosts like gindog-tui.
 //
 // Frames are LSP-style: a sequence of `Header: Value\r\n` lines (only
 // `Content-Length` is interpreted), an empty `\r\n`, then exactly

@@ -92,6 +92,8 @@ func Dispatch(ctx context.Context, args []string) error {
 		return runWatch(ctx, rest)
 	case "validate":
 		return runValidate(ctx, rest)
+	case "tui":
+		return runTUI(ctx, rest)
 	case "mcp":
 		return runMCP(ctx, rest)
 	case "serve":
@@ -118,7 +120,7 @@ Commands:
   schema apply         Apply a snapshot to a fresh database (then 'up')
   schema diff          Diff the live database against cumulative migrations
   schema preview       Show what pending migrations would change (live before/after)
-  schema viz           Visualize the schema (TUI if gindog-viz installed, else ASCII)
+  tui                  Launch the interactive TUI (gindog-tui if installed, else ASCII)
   seed create <name>   Scaffold a new seed (--go for a Go seed; default SQL)
   seed apply <name>    Run a discovered seed (use --force to re-run)
   seed apply --all     Run every discovered seed

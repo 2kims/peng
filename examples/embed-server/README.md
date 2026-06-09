@@ -1,6 +1,6 @@
 # embed-server — gindog mux + handlers inside your Go binary
 
-Demonstrates how to build a gindog-viz-style application directly in
+Demonstrates how to build a gindog-tui-style application directly in
 your own Go program, without shelling out to the `gindog` CLI.
 
 Specifically:
@@ -35,7 +35,7 @@ curl http://127.0.0.1:8080/my/about        # your custom route
 curl -N http://127.0.0.1:8080/events       # SSE stream of bus events
 ```
 
-Or run both IPC and HTTP at once and have gindog-viz attach via IPC
+Or run both IPC and HTTP at once and have gindog-tui attach via IPC
 while you poke the same handlers from curl:
 
 ```

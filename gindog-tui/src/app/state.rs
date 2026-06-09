@@ -228,8 +228,8 @@ pub struct App {
     pub results_row_cursor: usize,
     /// What the results pane is showing.
     pub query_state: QueryState,
-    /// Postgres connection string. None when gindog-viz was invoked
-    /// without a DB context (e.g. manual `gindog-viz --schema PATH`
+    /// Postgres connection string. None when gindog-tui was invoked
+    /// without a DB context (e.g. manual `gindog-tui --schema PATH`
     /// without GINDOG_DATABASE_URL set) — query execution then errors
     /// politely instead of crashing.
     pub db_url: Option<String>,
@@ -297,9 +297,9 @@ pub struct App {
     pub diff_diagram_tentative_cursor: Option<String>,
     // ── Migration panel state ──────────────────────────────────────
     /// Absolute path to the migrations directory; populated from
-    /// GINDOG_MIGRATIONS_DIR at startup. None when gindog-viz was
-    /// launched without the env var (e.g. manual gindog-viz --schema
-    /// invocation outside of `gindog schema viz`).
+    /// GINDOG_MIGRATIONS_DIR at startup. None when gindog-tui was
+    /// launched without the env var (e.g. manual gindog-tui --schema
+    /// invocation outside of `gindog tui`).
     pub migrations_dir: Option<PathBuf>,
     /// Migrations loaded from disk + cross-referenced against the DB.
     /// None until the first time the panel is opened (lazy); reloaded
@@ -457,8 +457,8 @@ impl App {
         }
         if self.db_url.is_none() {
             self.query_state = QueryState::Error(
-                "GINDOG_DATABASE_URL not set — gindog-viz can't execute queries when launched \
-                 without a database context. Run via `gindog schema viz` to get one."
+                "GINDOG_DATABASE_URL not set — gindog-tui can't execute queries when launched \
+                 without a database context. Run via `gindog tui` to get one."
                     .into(),
             );
             return;
@@ -1358,8 +1358,8 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         self.diff_receiver = Some(rx);
         // Working dir matters: gindog resolves gindog.yaml relative to
-        // wherever it runs. gindog-viz inherits its parent's cwd, which
-        // is wherever the user ran `gindog schema viz` from — exactly
+        // wherever it runs. gindog-tui inherits its parent's cwd, which
+        // is wherever the user ran `gindog tui` from — exactly
         // the dir gindog cares about.
         std::thread::spawn(move || {
             let _ = tx.send(diff::run_gindog_schema_preview());

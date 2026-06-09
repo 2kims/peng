@@ -13,7 +13,7 @@ import (
 )
 
 // RegisterQuery installs POST /query — arbitrary SQL execution against
-// the configured live pool. Backs gindog-viz's editor pane.
+// the configured live pool. Backs gindog-tui's editor pane.
 //
 // Not exposed as an MCP tool by default: arbitrary SQL from an LLM with
 // `confirm: true` gating is still a footgun (read-only constraint is

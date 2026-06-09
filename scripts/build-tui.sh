@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Cross-build gindog-viz for all release targets and stage the binaries
-# under dist-viz/ where .goreleaser.yaml can pull them into the matching
+# Cross-build gindog-tui for all release targets and stage the binaries
+# under dist-tui/ where .goreleaser.yaml can pull them into the matching
 # gindog archive.
 #
 # Uses cargo-zigbuild: a cargo wrapper that uses zig as the linker,
@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 # Map: rust-target -> goreleaser os_arch suffix (matches {{ .Os }}_{{ .Arch }}).
 # Each binary lands in its own per-arch subdirectory so goreleaser's
 # archives.files block can `strip_parent` and drop the binary into the
-# archive root as plain `gindog-viz`, sibling to the `gindog` binary.
+# archive root as plain `gindog-tui`, sibling to the `gindog` binary.
 TARGETS=(
   "x86_64-unknown-linux-gnu:linux_amd64"
   "aarch64-unknown-linux-gnu:linux_arm64"
@@ -27,20 +27,20 @@ TARGETS=(
   "aarch64-apple-darwin:darwin_arm64"
 )
 
-mkdir -p dist-viz
+mkdir -p dist-tui
 
 (
-  cd gindog-viz
+  cd gindog-tui
   for entry in "${TARGETS[@]}"; do
     target="${entry%%:*}"
     suffix="${entry##*:}"
-    echo "==> building gindog-viz for $target"
+    echo "==> building gindog-tui for $target"
     cargo zigbuild --release --target "$target"
-    mkdir -p "../dist-viz/${suffix}"
-    cp "target/$target/release/gindog-viz" "../dist-viz/${suffix}/gindog-viz"
+    mkdir -p "../dist-tui/${suffix}"
+    cp "target/$target/release/gindog-tui" "../dist-tui/${suffix}/gindog-tui"
   done
 )
 
 echo
 echo "==> staged binaries:"
-ls -lh dist-viz/
+ls -lh dist-tui/

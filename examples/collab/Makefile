@@ -2,7 +2,7 @@
 #
 # Common workflows:
 #   make demo        # one-shot: start pg, migrate, build, seed
-#   make viz         # open gindog schema viz against the running db
+#   make viz         # open gindog tui against the running db
 #   make reset       # truncate everything; re-apply demo_content
 #   make psql        # interactive psql shell
 #   make clean       # stop and remove the demo container
@@ -129,16 +129,16 @@ status: ## Show migration + seed state.
 	@gindog seed status
 
 .PHONY: viz
-viz: ## Launch gindog schema viz (TUI if gindog-viz is installed, else ASCII).
-	gindog schema viz
+viz: ## Launch gindog tui (TUI if gindog-tui is installed, else ASCII).
+	gindog tui
 
 .PHONY: viz-ascii
 viz-ascii: ## Force the ASCII viz output (pipeable; great for snapshots).
-	gindog schema viz --format=ascii
+	gindog tui --format=ascii
 
 .PHONY: viz-json
 viz-json: ## Print the schema wire payload as JSON.
-	gindog schema viz --format=json
+	gindog tui --format=json
 
 ## ── inspection ──────────────────────────────────────────────────
 

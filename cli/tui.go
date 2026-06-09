@@ -15,27 +15,27 @@ import (
 	"github.com/2kims/gindog"
 )
 
-// schemaModelProvider is the cli.Provider subset needed by `gindog
-// schema viz`. Postgres satisfies it via pg.Provider.SchemaModel.
+// schemaModelProvider is the cli.Provider subset needed by `gindog tui`.
+// Postgres satisfies it via pg.Provider.SchemaModel.
 type schemaModelProvider interface {
 	Provider
 	SchemaModel(ctx context.Context) (*gindog.Schema, error)
 }
 
-func runSchemaViz(ctx context.Context, args []string) error {
-	return runSchemaVizTo(ctx, os.Stdout, args)
+func runTUI(ctx context.Context, args []string) error {
+	return runTUITo(ctx, os.Stdout, args)
 }
 
-func runSchemaVizTo(ctx context.Context, w io.Writer, args []string) error {
-	fs := flag.NewFlagSet("schema viz", flag.ContinueOnError)
+func runTUITo(ctx context.Context, w io.Writer, args []string) error {
+	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(w)
-	format := fs.String("format", "auto", "output format: auto | ascii | json | tui (auto = tui if gindog-viz is installed, else ascii)")
+	format := fs.String("format", "auto", "output format: auto | ascii | json | tui (auto = tui if gindog-tui is installed, else ascii)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
 	// Re-load the config here (in addition to withProvider's internal
-	// load) so we can pass the resolved DSN to gindog-viz for its
+	// load) so we can pass the resolved DSN to gindog-tui for its
 	// query-execution pane. The loadFileConfig call is cheap (just a
 	// YAML parse) so the duplicate isn't worth refactoring around.
 	cfg, err := loadFileConfig(defaultConfigPath)
@@ -46,7 +46,7 @@ func runSchemaVizTo(ctx context.Context, w io.Writer, args []string) error {
 	return withProvider(ctx, func(p Provider) error {
 		mp, ok := p.(schemaModelProvider)
 		if !ok {
-			return fmt.Errorf("schema viz: this dialect's Provider does not implement SchemaModel")
+			return fmt.Errorf("tui: this dialect's Provider does not implement SchemaModel")
 		}
 		schema, err := mp.SchemaModel(ctx)
 		if err != nil {
@@ -55,7 +55,7 @@ func runSchemaVizTo(ctx context.Context, w io.Writer, args []string) error {
 
 		chosen := *format
 		if chosen == "auto" {
-			if _, err := findGindogViz(); err == nil {
+			if _, err := findGindogTUI(); err == nil {
 				chosen = "tui"
 			} else {
 				chosen = "ascii"
@@ -68,9 +68,9 @@ func runSchemaVizTo(ctx context.Context, w io.Writer, args []string) error {
 		case "ascii":
 			return writeSchemaASCII(w, schema)
 		case "tui":
-			return runGindogVizTUI(ctx, w, schema, cfg.DatabaseURL)
+			return runGindogTUIBinary(ctx, w, schema, cfg.DatabaseURL)
 		default:
-			return fmt.Errorf("schema viz: unknown format %q (expected auto | ascii | json | tui)", chosen)
+			return fmt.Errorf("tui: unknown format %q (expected auto | ascii | json | tui)", chosen)
 		}
 	})
 }
@@ -81,17 +81,17 @@ func writeSchemaJSON(w io.Writer, s *gindog.Schema) error {
 	return enc.Encode(s)
 }
 
-// runGindogVizTUI invokes the bundled gindog-viz binary, passing the
+// runGindogTUIBinary invokes the bundled gindog-tui binary, passing the
 // schema via a temp-file `--schema` flag (see below for why) and the
-// connection string via the GINDOG_DATABASE_URL env var (gindog-viz
-// uses this to execute queries from its editor pane). If gindog-viz
+// connection string via the GINDOG_DATABASE_URL env var (gindog-tui
+// uses this to execute queries from its editor pane). If gindog-tui
 // is not on PATH (or next to the gindog binary), prints a hint and
 // falls back to ASCII output.
-func runGindogVizTUI(ctx context.Context, w io.Writer, schema *gindog.Schema, dbURL string) error {
-	vizPath, err := findGindogViz()
+func runGindogTUIBinary(ctx context.Context, w io.Writer, schema *gindog.Schema, dbURL string) error {
+	tuiPath, err := findGindogTUI()
 	if err != nil {
-		fmt.Fprintln(w, "gindog-viz (the TUI companion) was not found.")
-		fmt.Fprintln(w, "Install via the bundled release archive or `cargo install gindog-viz`.")
+		fmt.Fprintln(w, "gindog-tui (the TUI companion) was not found.")
+		fmt.Fprintln(w, "Install via the bundled release archive or `cargo install gindog-tui`.")
 		fmt.Fprintln(w, "Falling back to static ASCII output:")
 		fmt.Fprintln(w)
 		return writeSchemaASCII(w, schema)
@@ -104,7 +104,7 @@ func runGindogVizTUI(ctx context.Context, w io.Writer, schema *gindog.Schema, db
 	// free as a TTY is the structural fix.
 	schemaFile, err := os.CreateTemp("", "gindog-schema-*.json")
 	if err != nil {
-		return fmt.Errorf("gindog-viz schema tempfile: %w", err)
+		return fmt.Errorf("gindog-tui schema tempfile: %w", err)
 	}
 	defer os.Remove(schemaFile.Name())
 	if err := json.NewEncoder(schemaFile).Encode(schema); err != nil {
@@ -115,21 +115,21 @@ func runGindogVizTUI(ctx context.Context, w io.Writer, schema *gindog.Schema, db
 		return fmt.Errorf("close schema tempfile: %w", err)
 	}
 
-	cmd := exec.CommandContext(ctx, vizPath, "--schema", schemaFile.Name())
-	// Inherit ALL three std streams so gindog-viz has a real TTY for
+	cmd := exec.CommandContext(ctx, tuiPath, "--schema", schemaFile.Name())
+	// Inherit ALL three std streams so gindog-tui has a real TTY for
 	// crossterm's input reader.
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	// Pass the resolved DB URL via a dedicated env var so gindog-viz's
+	// Pass the resolved DB URL via a dedicated env var so gindog-tui's
 	// query editor knows where to connect. Using GINDOG_DATABASE_URL
 	// instead of inheriting the user's DATABASE_URL avoids "I have
-	// multiple Postgres URLs in my env and gindog-viz connected to
+	// multiple Postgres URLs in my env and gindog-tui connected to
 	// the wrong one" surprises.
 	//
 	// Also pass GINDOG_MIGRATIONS_DIR (resolved to an absolute path)
-	// so gindog-viz's migration panel can read the local migration
-	// files. Absolute path because gindog-viz inherits our cwd but
+	// so gindog-tui's migration panel can read the local migration
+	// files. Absolute path because gindog-tui inherits our cwd but
 	// we shouldn't depend on that staying constant.
 	env := os.Environ()
 	if dbURL != "" {
@@ -146,20 +146,20 @@ func runGindogVizTUI(ctx context.Context, w io.Writer, schema *gindog.Schema, db
 	return cmd.Run()
 }
 
-// findGindogViz returns the path to the gindog-viz executable.
+// findGindogTUI returns the path to the gindog-tui executable.
 // Checks (1) sibling to the running gindog binary, then (2) $PATH.
 // The sibling check matters because release archives extract both
 // binaries to the same directory; users may add the archive dir to
 // PATH or not.
-func findGindogViz() (string, error) {
+func findGindogTUI() (string, error) {
 	exe, err := os.Executable()
 	if err == nil {
-		sibling := filepath.Join(filepath.Dir(exe), "gindog-viz")
+		sibling := filepath.Join(filepath.Dir(exe), "gindog-tui")
 		if info, err := os.Stat(sibling); err == nil && !info.IsDir() {
 			return sibling, nil
 		}
 	}
-	return exec.LookPath("gindog-viz")
+	return exec.LookPath("gindog-tui")
 }
 
 // writeSchemaASCII renders the schema as labeled boxes with FKs

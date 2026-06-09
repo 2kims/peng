@@ -150,7 +150,7 @@ your-project/
 | `gindog watch` | Regenerate on file change |
 | `gindog validate` | Run `sqlc compile` against `.gindog/sqlc.yaml` |
 | `gindog mcp` | Serve the MCP stdio protocol |
-| `gindog schema viz` | Visualize the schema (TUI if gindog-viz installed) |
+| `gindog tui` | Visualize the schema (TUI if gindog-tui installed) |
 | `gindog version` | Print version |
 
 ## MCP

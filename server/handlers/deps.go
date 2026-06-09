@@ -18,7 +18,7 @@ type Provider interface {
 	SchemaModel(ctx context.Context) (*gindog.Schema, error)
 	SchemaPreview(ctx context.Context, liveDSN, scratchDSN string) (string, error)
 	// SchemaPreviewModels returns the same diff text as SchemaPreview plus
-	// typed before/after schema models. Used by gindog-viz's diagram-diff
+	// typed before/after schema models. Used by gindog-tui's diagram-diff
 	// modal (Phase 4); other consumers can keep using SchemaPreview.
 	SchemaPreviewModels(ctx context.Context, liveDSN, scratchDSN string) (diff string, before, after *gindog.Schema, err error)
 	Pool() *pgxpool.Pool

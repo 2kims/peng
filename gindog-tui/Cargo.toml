@@ -1,5 +1,5 @@
 [package]
-name = "gindog-viz"
+name = "gindog-tui"
 version = "0.1.0"
 edition = "2021"
 description = "Terminal UI companion for gindog — interactive schema explorer + (planned) live query editor"
@@ -7,7 +7,7 @@ license = "MIT"
 repository = "https://github.com/2kims/gindog"
 readme = "README.md"
 
-# Single binary; defaults from [package].name produce `gindog-viz`.
+# Single binary; defaults from [package].name produce `gindog-tui`.
 
 [dependencies]
 ratatui = "0.29"

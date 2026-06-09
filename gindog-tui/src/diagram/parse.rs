@@ -30,7 +30,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 /// Find the `dot` binary to run. Prefers a `dot` (or `dot.exe`) sitting
-/// in the same directory as the gindog-viz executable — that's where
+/// in the same directory as the gindog-tui executable — that's where
 /// release archives bundle a statically-linked Graphviz so users don't
 /// need to install one separately. Falls back to bare `"dot"`, which
 /// `Command::new` will resolve via PATH (and turn into DotNotFound if

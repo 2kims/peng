@@ -149,7 +149,7 @@ func (p *Provider) SchemaPreview(ctx context.Context, liveDSN, scratchDSN string
 }
 
 // SchemaPreviewModels is [SchemaPreview] plus the typed schema models
-// from both sides. Used by gindog-viz's diagram-diff modal so the
+// from both sides. Used by gindog-tui's diagram-diff modal so the
 // client can render a colored "after" diagram + per-table delta drawer
 // without re-issuing introspection requests.
 //

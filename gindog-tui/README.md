@@ -1,4 +1,4 @@
-# gindog-viz
+# gindog-tui
 
 Terminal UI companion for [gindog](https://github.com/2kims/gindog) —
 an interactive schema explorer (and planned live query editor) built
@@ -8,20 +8,20 @@ Distributed alongside `gindog` in release archives. Standalone use
 is possible but the intended workflow is:
 
 ```sh
-gindog schema viz
-# gindog queries the schema, pipes the JSON to gindog-viz on stdin
+gindog tui
+# gindog queries the schema, pipes the JSON to gindog-tui on stdin
 ```
 
 ## Build
 
 ```sh
 cargo build --release
-# target/release/gindog-viz
+# target/release/gindog-tui
 ```
 
 ## Wire protocol
 
-gindog-viz reads a `gindog.Schema` JSON document from stdin. The Go
+gindog-tui reads a `gindog.Schema` JSON document from stdin. The Go
 side definition is in `gindog/schema.go`; the Rust mirror is in
 `src/wire.rs`. Both pin to `SchemaWireVersion = 1` / `SUPPORTED_VERSION = 1`
 today. Additive changes within a version stay back-compatible; breaking
@@ -36,4 +36,4 @@ shape changes bump the version on both sides.
 - Phase 2: diagram canvas (boxes + arrows via Graphviz layout).
 - Phase 3: live query editor against the database.
 
-See `docs/gindog-viz.md` in the gindog repo for the full design.
+See `docs/gindog-tui.md` in the gindog repo for the full design.

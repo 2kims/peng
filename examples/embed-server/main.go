@@ -1,4 +1,4 @@
-// Command embed-server shows how to build a gindog-viz-style application
+// Command embed-server shows how to build a gindog-tui-style application
 // from inside a Go binary, without shelling out to the gindog CLI.
 //
 // What it demonstrates:
@@ -10,7 +10,7 @@
 //   - Subscribing to the in-process event bus to observe migration
 //     events without going through HTTP/IPC.
 //   - Wiring two transports (IPC over stdio + HTTP) against the same
-//     mux so the same handlers serve embedded clients (gindog-viz),
+//     mux so the same handlers serve embedded clients (gindog-tui),
 //     curl, and your own browser dashboard.
 //
 // Run with:
@@ -135,7 +135,7 @@ func run() error {
 		server.WithOpID("myAbout"))
 
 	// 6. Pick transports. Both can run concurrently — useful for
-	// letting gindog-viz attach via IPC while you simultaneously
+	// letting gindog-tui attach via IPC while you simultaneously
 	// poke the same handlers via curl/browser over HTTP.
 	errCh := make(chan error, 2)
 	transports := 0

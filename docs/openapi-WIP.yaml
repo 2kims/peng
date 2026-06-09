@@ -6,7 +6,7 @@ info:
   summary: |
     Transport-agnostic handler catalog for gindog. The same operations are
     exposed over three transports: IPC (framed JSON-RPC over stdio for
-    embedding hosts like gindog-viz), HTTP (this REST surface for remote
+    embedding hosts like gindog-tui), HTTP (this REST surface for remote
     clients), and MCP (a subset of mutating handlers as tool calls).
   description: |
     See docs/rest-api-design-WIP.md for the design background. This spec
@@ -60,7 +60,7 @@ paths:
       summary: Live schema as typed JSON
       description: |
         Tables, views, functions, enums, foreign keys. Wire contract shared
-        with gindog-viz.
+        with gindog-tui.
       operationId: getSchemaModel
       x-mcp: { name: schema_model, confirm: false }
       responses:
@@ -383,7 +383,7 @@ paths:
       tags: [query]
       summary: Run arbitrary SQL against the configured live DSN
       description: |
-        Backs gindog-viz's editor pane. Not exposed as an MCP tool by
+        Backs gindog-tui's editor pane. Not exposed as an MCP tool by
         default (LLM-issued arbitrary SQL is a footgun even with confirm:).
         Streamed chunked NDJSON when row_limit exceeds 5000.
       operationId: runQuery
@@ -1193,7 +1193,7 @@ components:
       type: object
       description: |
         Typed schema model returned by p.SchemaModel(ctx). Wire contract
-        shared with gindog-viz (src/wire.rs). Detailed fields to be filled
+        shared with gindog-tui (src/wire.rs). Detailed fields to be filled
         in once the wire shape is locked.
       properties:
         tables: { type: array, items: { type: object } }

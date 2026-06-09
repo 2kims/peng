@@ -16,7 +16,7 @@ import (
 //
 // Per-Index details still aren't populated (the basic INDEX list is
 // available via pg_index but adding it inflates the model with
-// noise for small schemas; deferred until gindog-viz has somewhere
+// noise for small schemas; deferred until gindog-tui has somewhere
 // useful to render them).
 func (p *Provider) SchemaModel(ctx context.Context) (*gindog.Schema, error) {
 	p.mu.Lock()
@@ -313,7 +313,7 @@ func loadViews(ctx context.Context, conn pgxConn) ([]gindog.View, error) {
 // Args parsing is deferred (Postgres' argument grammar has enough
 // edge cases — composite types with commas, DEFAULT exprs — that a
 // naive split is wrong); for now the raw signature string from
-// pg_get_function_arguments goes into Function.Signature and gindog-viz
+// pg_get_function_arguments goes into Function.Signature and gindog-tui
 // renders it verbatim.
 func loadFunctions(ctx context.Context, conn pgxConn) ([]gindog.Function, error) {
 	rows, err := conn.Query(ctx, `

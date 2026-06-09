@@ -25,7 +25,7 @@ set -euo pipefail
 GRAPHVIZ_VERSION="${GRAPHVIZ_VERSION:-12.2.1}"
 TARBALL_URL="https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/${GRAPHVIZ_VERSION}/graphviz-${GRAPHVIZ_VERSION}.tar.gz"
 
-# Detect host OS/arch in the same goos_goarch form gindog-viz / goreleaser use.
+# Detect host OS/arch in the same goos_goarch form gindog-tui / goreleaser use.
 # Note: this script is "native build only" — it builds for whatever arch the
 # process is running as. CI handles darwin/amd64 by wrapping this script with
 # `arch -x86_64`, which makes the process run under Rosetta on an arm64

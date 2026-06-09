@@ -1,8 +1,8 @@
 //! Wire-protocol types that mirror `gindog.Schema` on the Go side.
 //!
-//! gindog-viz reads a JSON document from stdin matching this shape.
+//! gindog-tui reads a JSON document from stdin matching this shape.
 //! When gindog adds a field, add it here as `#[serde(default)]` so old
-//! gindog-viz binaries don't break against newer gindog outputs.
+//! gindog-tui binaries don't break against newer gindog outputs.
 //! When the shape changes in a breaking way, bump `SUPPORTED_VERSION`
 //! AND `gindog.SchemaWireVersion` in the Go side.
 
@@ -12,8 +12,8 @@
 
 use serde::Deserialize;
 
-/// The maximum wire-protocol version this gindog-viz understands.
-/// gindog-viz refuses to render a schema with `version > SUPPORTED_VERSION`
+/// The maximum wire-protocol version this gindog-tui understands.
+/// gindog-tui refuses to render a schema with `version > SUPPORTED_VERSION`
 /// and asks the user to upgrade.
 pub const SUPPORTED_VERSION: i32 = 1;
 

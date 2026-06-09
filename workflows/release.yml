@@ -19,8 +19,8 @@ jobs:
   # host's compiler and library setup. For Rust we used to use
   # cargo-zigbuild as one Linux runner, but pulling in tokio-postgres
   # (transitively SystemConfiguration.framework) made the macOS link
-  # step require Apple SDKs that zigbuild can't supply — so gindog-viz
-  # is now on the same native-runners pattern (see build-viz below).
+  # step require Apple SDKs that zigbuild can't supply — so gindog-tui
+  # is now on the same native-runners pattern (see build-tui below).
   build-dot:
     strategy:
       fail-fast: false
@@ -65,7 +65,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1   # only needed for this workflow run
 
-  # gindog-viz used to cross-build all four targets from one Linux
+  # gindog-tui used to cross-build all four targets from one Linux
   # runner via cargo-zigbuild. That worked until tokio-postgres entered
   # the dep graph in v0.2.0 — its macOS variant link-needs
   # SystemConfiguration / CoreFoundation, which zigbuild can't resolve
@@ -74,7 +74,7 @@ jobs:
   # targets build on macos-14 (arm64 native + x86_64 via Rust cross-
   # compile, which Xcode supplies the SDK for locally — no zigbuild,
   # no SDKROOT dance).
-  build-viz:
+  build-tui:
     strategy:
       fail-fast: false
       matrix:
@@ -91,24 +91,24 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: gindog-viz
+          workspaces: gindog-tui
           key: ${{ matrix.target }}
-      - name: Build gindog-viz
+      - name: Build gindog-tui
         run: |
-          cd gindog-viz
+          cd gindog-tui
           cargo build --release --locked --target ${{ matrix.target }}
-          mkdir -p "../dist-viz/${{ matrix.arch }}"
-          cp "target/${{ matrix.target }}/release/gindog-viz" "../dist-viz/${{ matrix.arch }}/gindog-viz"
+          mkdir -p "../dist-tui/${{ matrix.arch }}"
+          cp "target/${{ matrix.target }}/release/gindog-tui" "../dist-tui/${{ matrix.arch }}/gindog-tui"
       - uses: actions/upload-artifact@v4
         with:
           name: viz-${{ matrix.arch }}
-          path: dist-viz/${{ matrix.arch }}/
+          path: dist-tui/${{ matrix.arch }}/
           if-no-files-found: error
           retention-days: 1
 
   release:
     runs-on: ubuntu-latest
-    needs: [build-dot, build-viz]
+    needs: [build-dot, build-tui]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,24 +140,24 @@ jobs:
           echo "Reassembled:"
           ls -la dist-dot/*/
 
-      # Same pattern for gindog-viz: download all four per-arch
-      # artifacts and reassemble into dist-viz/<arch>/gindog-viz where
+      # Same pattern for gindog-tui: download all four per-arch
+      # artifacts and reassemble into dist-tui/<arch>/gindog-tui where
       # .goreleaser.yaml expects it.
       - uses: actions/download-artifact@v4
         with:
           pattern: viz-*
           path: build/viz-staging
-      - name: Reassemble dist-viz/
+      - name: Reassemble dist-tui/
         run: |
-          mkdir -p dist-viz
+          mkdir -p dist-tui
           for d in build/viz-staging/viz-*; do
             arch=$(basename "$d" | sed 's/^viz-//')
-            mkdir -p "dist-viz/$arch"
-            cp -r "$d"/. "dist-viz/$arch/"
-            chmod +x "dist-viz/$arch/gindog-viz"
+            mkdir -p "dist-tui/$arch"
+            cp -r "$d"/. "dist-tui/$arch/"
+            chmod +x "dist-tui/$arch/gindog-tui"
           done
           echo "Reassembled:"
-          ls -la dist-viz/*/
+          ls -la dist-tui/*/
 
       - uses: goreleaser/goreleaser-action@v6
         with:

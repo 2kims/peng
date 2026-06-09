@@ -41,7 +41,7 @@ type schemaPreviewReq struct {
 	LiveDSN    string `json:"live_dsn"`
 	ScratchDSN string `json:"scratch_dsn"`
 	// IncludeModels asks the server to return typed before/after
-	// schema models alongside the textual diff. Used by gindog-viz's
+	// schema models alongside the textual diff. Used by gindog-tui's
 	// diagram-diff modal; default false so existing callers don't pay
 	// the extra introspection cost.
 	IncludeModels bool `json:"include_models"`

@@ -47,7 +47,7 @@ package and are not exposed as public library functions. Options to handle:
   no global state" design.
 
 **Explicitly excluded from the REST example** (don't fit HTTP req/res):
-`watch` (long-running fsnotify loop), `schema viz` (TUI), `mcp` (separate
+`watch` (long-running fsnotify loop), `tui` (TUI), `mcp` (separate
 transport).
 
 ## How `up` and `down` decide what to run

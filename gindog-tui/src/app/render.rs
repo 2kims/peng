@@ -1453,7 +1453,7 @@ fn render_migration_tree(f: &mut Frame, area: Rect, app: &App) {
             let msg = if app.migrations_dir.is_some() {
                 "(no .up.sql files in migrations dir)"
             } else {
-                "(GINDOG_MIGRATIONS_DIR not set — launch via `gindog schema viz`)"
+                "(GINDOG_MIGRATIONS_DIR not set — launch via `gindog tui`)"
             };
             (
                 " Migrations ".to_string(),
@@ -1818,7 +1818,7 @@ fn render_search_bar(f: &mut Frame, area: Rect, app: &App) {
 fn render_help_overlay(f: &mut Frame, area: Rect) {
     let lines: Vec<Line> = [
         Line::from(Span::styled(
-            "gindog-viz keymap",
+            "gindog-tui keymap",
             Style::default()
                 .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),

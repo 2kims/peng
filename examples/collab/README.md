@@ -3,7 +3,7 @@
 A team-collaboration platform schema (orgs, users, teams, projects,
 issue tracking, chat, audit log) that exercises every gindog v1
 surface: migrations, both seed shapes (SQL + Go), `gindog build`, and
-`gindog schema viz`.
+`gindog tui`.
 
 Designed to give the viz TUI something interesting to draw — multiple
 M:N joins, self-referencing FKs (comment and message threading), and
@@ -22,7 +22,7 @@ a hub-and-spoke shape around `organizations` and `users`.
 | `create_chat` | `channels`, `channel_members`, `messages` (self-ref), `message_reactions` |
 | `create_auth_audit` | `api_tokens`, `audit_logs` |
 
-The relationships you'll see in `gindog schema viz`:
+The relationships you'll see in `gindog tui`:
 
 - **Hub-and-spoke**: nearly every table FKs back to `organizations` or
   `users`, so those two cards are the visual anchors.
@@ -38,7 +38,7 @@ The relationships you'll see in `gindog schema viz`:
 
 ```sh
 make demo            # start pg, migrate, build, seed (~10s including first go build)
-make viz             # open gindog schema viz against the running db
+make viz             # open gindog tui against the running db
 make reset           # truncate everything; re-apply demo_content
 make psql            # interactive shell
 make clean           # tear down the container
@@ -78,8 +78,8 @@ gindog build
 # 3. Populate ~8000 rows of fake data
 gindog seed apply demo_content
 
-# 4. Visualize the schema (TUI if gindog-viz is installed; ASCII fallback otherwise)
-gindog schema viz
+# 4. Visualize the schema (TUI if gindog-tui is installed; ASCII fallback otherwise)
+gindog tui
 
 # Re-running: reset_demo TRUNCATEs every table, then demo_content re-seeds.
 gindog seed apply reset_demo --force
@@ -143,7 +143,7 @@ is *just* the gindog parts. In a real project you'd have your app
 sitting next to `.gindog/` and pointing `sqlc.yaml` at
 `.gindog/migrations` for shared schema definitions.
 
-## Things to try in `gindog schema viz`
+## Things to try in `gindog tui`
 
 - **Pan around** with the arrow keys (no selection change).
 - **Select** a card and watch its outgoing FKs highlight in yellow.
@@ -152,7 +152,7 @@ sitting next to `.gindog/` and pointing `sqlc.yaml` at
 - **Find the `issue_comments` self-ref** — same shape, different table.
 - **Trace a path**: `users → org_members → organizations` vs.
   `users → issues.author_id → projects → organizations`.
-- **Change a migration** and run `gindog schema viz` again to see the
+- **Change a migration** and run `gindog tui` again to see the
   diff modal (`d` from inside the TUI) light up the changed tables.
 
 ## Cleanup

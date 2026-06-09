@@ -32,7 +32,7 @@ import (
 //	--config <path> Override gindog.yaml location.
 //
 // At least one transport must be enabled. Both can run concurrently in
-// one process — useful for letting gindog-viz attach via IPC while a
+// one process — useful for letting gindog-tui attach via IPC while a
 // developer pokes the same server with curl.
 func runServe(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)

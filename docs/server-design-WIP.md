@@ -11,7 +11,7 @@ wrap it without knowing each other exists:
 
 ```
                        ┌─────────────────────────┐
-  gindog-viz (Rust)  ──┤ IPC (framed JSON-RPC)   │──┐
+  gindog-tui (Rust)  ──┤ IPC (framed JSON-RPC)   │──┐
                        └─────────────────────────┘  │
                        ┌─────────────────────────┐  │       ┌──────────────┐
   curl / browser    ───┤ HTTP (net/http handler) │──┼──>  *server.Mux  ──> handlers

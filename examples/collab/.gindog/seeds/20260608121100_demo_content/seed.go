@@ -5,7 +5,7 @@
 // Determinism: the gofakeit RNG is seeded with a fixed value so
 // repeated runs of `gindog seed apply demo_content --force` produce
 // identical data — handy for taking comparable screenshots of
-// `gindog schema viz`, or for snapshot-testing queries against the
+// `gindog tui`, or for snapshot-testing queries against the
 // seeded shape.
 package demo_content
 

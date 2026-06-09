@@ -41,7 +41,7 @@ type schemaPreviewProvider interface {
 
 func runSchema(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("schema: subcommand required (dump | apply | diff | preview | viz)")
+		return fmt.Errorf("schema: subcommand required (dump | apply | diff | preview)")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -53,10 +53,8 @@ func runSchema(ctx context.Context, args []string) error {
 		return runSchemaDiff(ctx, rest)
 	case "preview":
 		return runSchemaPreview(ctx, rest)
-	case "viz":
-		return runSchemaViz(ctx, rest)
 	default:
-		return fmt.Errorf("schema: unknown subcommand %q (expected dump | apply | diff | preview | viz)", sub)
+		return fmt.Errorf("schema: unknown subcommand %q (expected dump | apply | diff | preview)", sub)
 	}
 }
 
@@ -206,7 +204,7 @@ func runSchemaPreviewTo(ctx context.Context, w io.Writer, args []string) error {
 	}
 	// Auto-create scratch on the same server as live. Matches what
 	// `gindog up --diff` does when --scratch-dsn is omitted; this lets
-	// `gindog-viz`'s Diff Preview pane work without the user having to
+	// `gindog-tui`'s Diff Preview pane work without the user having to
 	// configure a scratch DSN up front.
 	return pg.WithAutoScratch(ctx, cfg.DatabaseURL, func(scratch string) error {
 		return render(scratch)
