@@ -13,12 +13,12 @@ bin/
 /examples/*/*.exe
 
 # Rust build artifacts
-/gindog-viz/target/
+/gindog-tui/target/
 
 # Local bundling work-dirs (graphviz source + build, staged dot binary).
 # Release pipelines re-produce these from scratch.
 /build/
-/dist-viz/
+/dist-tui/
 /dist-dot/
 
 # Test coverage

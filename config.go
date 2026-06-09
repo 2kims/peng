@@ -17,6 +17,7 @@ const (
 const (
 	DefaultMigrationsDir = ".gindog/migrations"
 	DefaultSeedsDir      = ".gindog/seeds"
+	DefaultQueriesDir    = ".gindog/queries"
 	// DefaultBinDir is where `gindog build` writes the compiled
 	// seed-runner binary that `gindog seed apply` exec()s.
 	DefaultBinDir = ".gindog/bin"
@@ -39,6 +40,7 @@ type Config struct {
 	Dialect       string
 	MigrationsDir string
 	SeedsDir      string
+	QueriesDir    string
 }
 
 // ApplyDefaults fills in default values for unset Config fields.
@@ -49,6 +51,9 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.SeedsDir == "" {
 		c.SeedsDir = DefaultSeedsDir
+	}
+	if c.QueriesDir == "" {
+		c.QueriesDir = DefaultQueriesDir
 	}
 }
 

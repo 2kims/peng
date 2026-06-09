@@ -1,4 +1,4 @@
-.PHONY: build build-gindog build-viz build-dot install install-gindog install-viz install-dot \
+.PHONY: build build-gindog build-tui build-dot install install-gindog install-tui install-dot \
         test test-integration test-viz lint lint-viz fmt fmt-viz \
         tidy generate clean
 
@@ -6,13 +6,13 @@
 PREFIX ?= /usr/local
 BINDIR  = $(PREFIX)/bin
 
-build: build-gindog build-viz
+build: build-gindog build-tui
 
 build-gindog:
 	go build -o bin/gindog ./cmd/gindog
 
-build-viz:
-	cd gindog-viz && cargo build --release
+build-tui:
+	cd gindog-tui && cargo build --release
 
 # Static graphviz `dot` for Diagram mode. Slow (2-5 min) — only run
 # when you actually want the bundle. Output: dist-dot/<host>/dot.
@@ -21,19 +21,19 @@ build-dot:
 	scripts/build-dot.sh
 
 # `make install` ships both binaries — they're a bundle. gindog's
-# sibling-binary lookup expects gindog-viz next to gindog, so they
+# sibling-binary lookup expects gindog-tui next to gindog, so they
 # MUST land in the same directory.
-install: install-gindog install-viz
+install: install-gindog install-tui
 
 install-gindog: build-gindog
 	install -d $(BINDIR)
 	install bin/gindog $(BINDIR)/gindog
 
-install-viz: build-viz
+install-tui: build-tui
 	install -d $(BINDIR)
-	install gindog-viz/target/release/gindog-viz $(BINDIR)/gindog-viz
+	install gindog-tui/target/release/gindog-tui $(BINDIR)/gindog-tui
 
-# Drops the bundled dot next to gindog-viz; sibling-binary lookup will
+# Drops the bundled dot next to gindog-tui; sibling-binary lookup will
 # pick it up over anything on PATH. Run `make build-dot` first.
 install-dot:
 	install -d $(BINDIR)
@@ -49,19 +49,19 @@ test-integration:
 	TESTCONTAINERS_RYUK_DISABLED=true go test -race -tags=integration ./...
 
 test-viz:
-	cd gindog-viz && cargo test
+	cd gindog-tui && cargo test
 
 lint:
 	golangci-lint run
 
 lint-viz:
-	cd gindog-viz && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+	cd gindog-tui && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 
 fmt:
 	gofmt -w -s .
 
 fmt-viz:
-	cd gindog-viz && cargo fmt
+	cd gindog-tui && cargo fmt
 
 tidy:
 	go mod tidy
@@ -70,5 +70,5 @@ generate:
 	sqlc generate
 
 clean:
-	rm -rf bin/ coverage.* dist-viz/ dist-dot/ build/
-	cd gindog-viz && cargo clean
+	rm -rf bin/ coverage.* dist-tui/ dist-dot/ build/
+	cd gindog-tui && cargo clean

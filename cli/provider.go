@@ -23,3 +23,9 @@ type Provider interface {
 	SeedStatus(ctx context.Context) ([]gindog.SeedStatus, error)
 	Close()
 }
+
+// queryRunProvider is the Provider subset needed by `gindog query run`.
+type queryRunProvider interface {
+	Provider
+	RunQuery(ctx context.Context, sql string, args []any) (*gindog.QueryResult, error)
+}

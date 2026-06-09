@@ -24,6 +24,7 @@ type fileConfig struct {
 	DatabaseURL   string `yaml:"database_url"`
 	MigrationsDir string `yaml:"migrations_dir,omitempty"`
 	SeedsDir      string `yaml:"seeds_dir,omitempty"`
+	QueriesDir    string `yaml:"queries_dir,omitempty"`
 }
 
 func loadFileConfig(path string) (*fileConfig, error) {
@@ -89,6 +90,7 @@ func openProvider(ctx context.Context, cfg *fileConfig) (Provider, error) {
 			Dialect:       cfg.Dialect,
 			MigrationsDir: cfg.MigrationsDir,
 			SeedsDir:      cfg.SeedsDir,
+			QueriesDir:    cfg.QueriesDir,
 		}, pool, opts...)
 		if err != nil {
 			pool.Close()
