@@ -61,6 +61,9 @@ pub fn spawn() -> Result<Arc<Conn>> {
     if let Ok(dir) = std::env::var("GINDOG_MIGRATIONS_DIR") {
         cmd.arg("--migrations-dir").arg(dir);
     }
+    if let Ok(dir) = std::env::var("GINDOG_QUERIES_DIR") {
+        cmd.arg("--queries-dir").arg(dir);
+    }
 
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())

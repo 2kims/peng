@@ -142,6 +142,11 @@ func runGindogTUIBinary(ctx context.Context, w io.Writer, schema *gindog.Schema,
 			env = append(env, "GINDOG_MIGRATIONS_DIR="+abs)
 		}
 	}
+	if dir := resolveQueriesDir(); dir != "" {
+		if abs, absErr := filepath.Abs(dir); absErr == nil {
+			env = append(env, "GINDOG_QUERIES_DIR="+abs)
+		}
+	}
 	cmd.Env = env
 	return cmd.Run()
 }
