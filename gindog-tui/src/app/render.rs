@@ -1442,12 +1442,12 @@ fn build_side_by_side_lines(rows: &[DiffRow]) -> (Vec<Line<'static>>, Vec<Line<'
 /// scroll. Read-only in this commit (edit + save in the follow-up).
 fn render_migration_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let split = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(40), Constraint::Min(5)])
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Min(10), Constraint::Length(36)])
         .split(area);
 
-    render_migration_tree(f, split[0], app);
-    render_migration_content(f, split[1], app);
+    render_migration_content(f, split[0], app);
+    render_migration_tree(f, split[1], app);
 }
 
 fn render_migration_tree(f: &mut Frame, area: Rect, app: &App) {
