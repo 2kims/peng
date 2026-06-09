@@ -53,8 +53,7 @@ func Run() {
 // os.Exit.
 func Dispatch(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		printHelp()
-		return nil
+		return runTUI(ctx, nil)
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -109,6 +108,7 @@ func printHelp() {
 	const helpText = `gindog — sqlc-powered database migrations and seeds
 
 Usage:
+  gindog                       Launch the TUI (default)
   gindog <command> [arguments]
 
 Commands:
