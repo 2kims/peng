@@ -236,11 +236,11 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
                 app.focus = Focus::QueryList;
                 return Action::None;
             }
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Up => {
                 app.query_params_cursor_move(-1);
                 return Action::None;
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            KeyCode::Down => {
                 app.query_params_cursor_move(1);
                 return Action::None;
             }
