@@ -1922,12 +1922,12 @@ fn render_help_overlay(f: &mut Frame, area: Rect) {
 
 fn render_query_panel(f: &mut Frame, area: Rect, app: &App) {
     let split = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(40), Constraint::Min(5)])
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Min(10), Constraint::Length(36)])
         .split(area);
 
-    render_query_list(f, split[0], app);
-    render_query_params(f, split[1], app);
+    render_query_params(f, split[0], app);
+    render_query_list(f, split[1], app);
 }
 
 fn render_query_list(f: &mut Frame, area: Rect, app: &App) {
