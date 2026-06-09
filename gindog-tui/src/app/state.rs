@@ -373,6 +373,29 @@ pub struct App {
     pub diff_scroll: u16,
 }
 
+/// Format `value` as a Postgres SQL literal, quoting when the type hint
+/// indicates a text-like type. Numeric/boolean hints are left bare.
+/// Single quotes inside the value are escaped by doubling them (`''`).
+fn sql_literal(value: &str, type_hint: &str) -> String {
+    let hint = type_hint.to_lowercase();
+    let is_numeric = hint.starts_with("int")
+        || hint.starts_with("bigint")
+        || hint.starts_with("smallint")
+        || hint.starts_with("serial")
+        || hint.starts_with("float")
+        || hint.starts_with("numeric")
+        || hint.starts_with("double")
+        || hint.starts_with("real")
+        || hint == "bool"
+        || hint == "boolean";
+    if is_numeric {
+        value.to_string()
+    } else {
+        // Escape embedded single quotes and wrap in single quotes.
+        format!("'{}'", value.replace('\'', "''"))
+    }
+}
+
 impl App {
     pub fn new(schema: Schema) -> Self {
         Self::with_env(
@@ -1579,12 +1602,13 @@ impl App {
         let Some(query) = queries.get(self.query_list_cursor) else {
             return;
         };
-        // Simple string substitution: @name → literal value.
-        // Users include their own quoting (e.g. type 'hello' for text).
+        // Substitute @name → SQL literal, quoting text-like types so the
+        // user never has to type quotes themselves.
         let mut sql = query.sql.clone();
         for input in &self.query_param_inputs {
             let placeholder = format!("@{}", input.name);
-            sql = sql.replace(&placeholder, &input.value);
+            let literal = sql_literal(&input.value, &input.type_hint);
+            sql = sql.replace(&placeholder, &literal);
         }
         self.named_query_status = "Running…".into();
         self.submit_sql(&sql);
