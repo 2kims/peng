@@ -18,10 +18,15 @@ use super::tree::{NodeKind, TreeNode};
 use crate::diagram;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    // chunks[0] = 1-row tab bar at the very top
+    // chunks[1] = main content area
+    // chunks[2] = 1-row status / search bar at the bottom
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Min(1), Constraint::Length(1)])
+        .constraints([Constraint::Length(1), Constraint::Min(1), Constraint::Length(1)])
         .split(f.area());
+
+    render_tab_bar(f, chunks[0], app);
 
     match app.view {
         View::Explorer => {
@@ -33,7 +38,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     let halves = Layout::default()
                         .direction(Direction::Horizontal)
                         .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-                        .split(chunks[0]);
+                        .split(chunks[1]);
                     let schema_inner = Layout::default()
                         .direction(Direction::Horizontal)
                         .constraints([Constraint::Length(32), Constraint::Min(10)])
@@ -43,7 +48,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     let cols = Layout::default()
                         .direction(Direction::Horizontal)
                         .constraints([Constraint::Length(32), Constraint::Min(20)])
-                        .split(chunks[0]);
+                        .split(chunks[1]);
                     (cols[0], cols[1], None)
                 };
 
@@ -87,14 +92,14 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             // wide terminals it doesn't dwarf the diagram). When
             // closed: full pane is the diagram.
             let (diagram_area, drawer_area) = if app.diagram_drawer_open {
-                let drawer_w = (chunks[0].width / 5 * 2).clamp(28, 50);
+                let drawer_w = (chunks[1].width / 5 * 2).clamp(28, 50);
                 let split = Layout::default()
                     .direction(Direction::Horizontal)
                     .constraints([Constraint::Min(20), Constraint::Length(drawer_w)])
-                    .split(chunks[0]);
+                    .split(chunks[1]);
                 (split[0], Some(split[1]))
             } else {
-                (chunks[0], None)
+                (chunks[1], None)
             };
 
             // Stash the rect so the click handler can translate mouse
@@ -119,10 +124,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 
     match app.mode {
-        Mode::Search => render_search_bar(f, chunks[1], app),
-        Mode::CreateMigration => render_create_migration_bar(f, chunks[1], app),
-        Mode::ConfirmDeleteMigration => render_confirm_delete_bar(f, chunks[1], app),
-        _ => render_status(f, chunks[1], app.view),
+        Mode::Search => render_search_bar(f, chunks[2], app),
+        Mode::CreateMigration => render_create_migration_bar(f, chunks[2], app),
+        Mode::ConfirmDeleteMigration => render_confirm_delete_bar(f, chunks[2], app),
+        _ => render_status(f, chunks[2], app.view),
     }
 
     if app.mode == Mode::Help {
@@ -136,6 +141,32 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.view == View::Explorer && app.diff_modal_open && app.mode != Mode::Help {
         render_diff_modal(f, f.area(), app);
     }
+}
+
+fn render_tab_bar(f: &mut Frame, area: Rect, app: &App) {
+    let mut spans: Vec<Span> = Vec::new();
+    for (i, tab) in app.tabs.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled("│", Style::default().fg(Color::DarkGray)));
+        }
+        let label = format!(" {} ", tab.name);
+        if i == app.active_tab {
+            spans.push(Span::styled(
+                label,
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        } else {
+            spans.push(Span::styled(label, Style::default().fg(Color::DarkGray)));
+        }
+    }
+    let hint = "^T new  ^W close  Alt+[/] switch ";
+    let content_len: usize = spans.iter().map(|s| s.content.len()).sum();
+    let pad = (area.width as usize).saturating_sub(content_len + hint.len());
+    spans.push(Span::raw(" ".repeat(pad)));
+    spans.push(Span::styled(hint, Style::default().fg(Color::DarkGray)));
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 fn render_tree(f: &mut Frame, area: Rect, app: &mut App) {

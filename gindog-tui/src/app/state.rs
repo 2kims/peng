@@ -151,6 +151,61 @@ pub enum Mode {
     ConfirmDeleteMigration,
 }
 
+/// Per-tab workspace state snapshot. Captured when switching away from a
+/// tab; restored when switching back. DB connection, schema, migrations
+/// list, and named queries are shared across all tabs.
+#[derive(Clone)]
+pub struct WorkspaceTab {
+    pub name: String,
+    // ── Tree ──────────────────────────────────────────────────────────
+    pub cursor: usize,
+    pub node_expanded: Vec<bool>,
+    pub detail_scroll: u16,
+    // ── Search ────────────────────────────────────────────────────────
+    pub search_query: String,
+    pub search_matches: Vec<usize>,
+    pub search_saved_cursor: usize,
+    // ── Editor & results ──────────────────────────────────────────────
+    pub editor_lines: Vec<String>,
+    pub results_scroll: u16,
+    pub results_col_offset: usize,
+    pub results_row_cursor: usize,
+    pub query_state: QueryState,
+    // ── Focus / mode / view ───────────────────────────────────────────
+    pub focus: Focus,
+    pub mode: Mode,
+    pub view: View,
+    // ── Pane visibility ───────────────────────────────────────────────
+    pub pane_editor_visible: bool,
+    pub pane_results_visible: bool,
+    pub right_panel_visible: bool,
+    pub right_panel_tab: RightPanelTab,
+    // ── Migration panel ───────────────────────────────────────────────
+    pub migrations_db_status: Option<MigrationsDbStatus>,
+    pub migration_cursor: usize,
+    pub migration_editor_lines: Vec<String>,
+    pub migration_editor_path: Option<PathBuf>,
+    pub migration_load_error: Option<String>,
+    pub migration_content_scroll: u16,
+    pub new_migration_name: String,
+    pub migration_status: String,
+    // ── Query panel ───────────────────────────────────────────────────
+    pub named_query_status: String,
+    pub query_list_cursor: usize,
+    pub query_param_inputs: Vec<QueryParamInput>,
+    pub query_params_cursor: usize,
+    // ── Diagram ───────────────────────────────────────────────────────
+    pub diagram_level: DetailLevel,
+    pub diagram_level_auto: bool,
+    pub diagram_selected: Option<usize>,
+    pub diagram_drawer_open: bool,
+    pub diagram_drawer_scroll: u16,
+    pub diagram_drawer_focused: bool,
+    pub diagram_pan: (i32, i32),
+    pub diagram_auto_center: bool,
+    pub diagram_tentative_selected: Option<usize>,
+}
+
 pub struct App {
     pub schema: Schema,
     /// All nodes in the tree, indexed by id.
@@ -374,6 +429,14 @@ pub struct App {
     pub diff_receiver: Option<Receiver<diff::DiffResult>>,
     /// Vertical scroll offset for the diff modal body.
     pub diff_scroll: u16,
+    // ── Workspace tabs ─────────────────────────────────────────────
+    /// All open workspace tabs. Always has at least 1 entry. Each tab
+    /// owns its own editor, results, tree cursor, and right-panel state.
+    /// The schema, DB connection, migrations list, and named queries are
+    /// shared. Switching tabs calls save_current_tab + restore_from_tab.
+    pub tabs: Vec<WorkspaceTab>,
+    /// Index into `tabs` of the currently-active workspace.
+    pub active_tab: usize,
 }
 
 /// Format `value` as a Postgres SQL literal, quoting when the type hint
@@ -431,10 +494,55 @@ impl App {
         migrations_dir: Option<PathBuf>,
     ) -> Self {
         let nodes = TreeBuilder::build(&schema);
+        // Capture the initial (default) expansion state so new tabs can
+        // reset the tree without re-running TreeBuilder every time.
+        let initial_expanded: Vec<bool> = nodes.iter().map(|n| n.expanded).collect();
         let mut editor = TextArea::default();
         editor.set_line_number_style(
             ratatui::style::Style::default().fg(ratatui::style::Color::DarkGray),
         );
+        let initial_tab = WorkspaceTab {
+            name: "Tab 1".into(),
+            cursor: 0,
+            node_expanded: initial_expanded,
+            detail_scroll: 0,
+            search_query: String::new(),
+            search_matches: Vec::new(),
+            search_saved_cursor: 0,
+            editor_lines: Vec::new(),
+            results_scroll: 0,
+            results_col_offset: 0,
+            results_row_cursor: 0,
+            query_state: QueryState::Idle,
+            focus: Focus::Tree,
+            mode: Mode::Normal,
+            view: View::Explorer,
+            pane_editor_visible: true,
+            pane_results_visible: true,
+            right_panel_visible: false,
+            right_panel_tab: RightPanelTab::Migrations,
+            migrations_db_status: None,
+            migration_cursor: 0,
+            migration_editor_lines: Vec::new(),
+            migration_editor_path: None,
+            migration_load_error: None,
+            migration_content_scroll: 0,
+            new_migration_name: String::new(),
+            migration_status: String::new(),
+            named_query_status: String::new(),
+            query_list_cursor: 0,
+            query_param_inputs: Vec::new(),
+            query_params_cursor: 0,
+            diagram_level: DetailLevel::Full,
+            diagram_level_auto: true,
+            diagram_selected: None,
+            diagram_drawer_open: false,
+            diagram_drawer_scroll: 0,
+            diagram_drawer_focused: false,
+            diagram_pan: (0, 0),
+            diagram_auto_center: true,
+            diagram_tentative_selected: None,
+        };
         let mut app = Self {
             schema,
             nodes,
@@ -497,6 +605,8 @@ impl App {
             diff_state: DiffState::Idle,
             diff_receiver: None,
             diff_scroll: 0,
+            tabs: vec![initial_tab],
+            active_tab: 0,
         };
         app.recompute_visible();
         app
@@ -2049,6 +2159,236 @@ impl App {
     /// Jump to the previous search match before the cursor's node.
     pub fn prev_match(&mut self) {
         self.cycle_match(false);
+    }
+
+    // ── Workspace tab management ───────────────────────────────────
+
+    /// Snapshot the current live App fields into `tabs[active_tab]`.
+    /// In-flight queries are downgraded to Idle so a stale "Running"
+    /// status doesn't mislead when the tab is restored later.
+    fn save_current_tab(&mut self) {
+        let name = self.tabs[self.active_tab].name.clone();
+        let query_state = match &self.query_state {
+            QueryState::Running => QueryState::Idle,
+            other => other.clone(),
+        };
+        self.tabs[self.active_tab] = WorkspaceTab {
+            name,
+            cursor: self.cursor,
+            node_expanded: self.nodes.iter().map(|n| n.expanded).collect(),
+            detail_scroll: self.detail_scroll,
+            search_query: self.search_query.clone(),
+            search_matches: self.search_matches.clone(),
+            search_saved_cursor: self.search_saved_cursor,
+            editor_lines: self.editor.lines().iter().map(|s| s.to_string()).collect(),
+            results_scroll: self.results_scroll,
+            results_col_offset: self.results_col_offset,
+            results_row_cursor: self.results_row_cursor,
+            query_state,
+            focus: self.focus,
+            mode: self.mode,
+            view: self.view,
+            pane_editor_visible: self.pane_editor_visible,
+            pane_results_visible: self.pane_results_visible,
+            right_panel_visible: self.right_panel_visible,
+            right_panel_tab: self.right_panel_tab,
+            migrations_db_status: self.migrations_db_status.clone(),
+            migration_cursor: self.migration_cursor,
+            migration_editor_lines: self
+                .migration_editor
+                .lines()
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            migration_editor_path: self.migration_editor_path.clone(),
+            migration_load_error: self.migration_load_error.clone(),
+            migration_content_scroll: self.migration_content_scroll,
+            new_migration_name: self.new_migration_name.clone(),
+            migration_status: self.migration_status.clone(),
+            named_query_status: self.named_query_status.clone(),
+            query_list_cursor: self.query_list_cursor,
+            query_param_inputs: self.query_param_inputs.clone(),
+            query_params_cursor: self.query_params_cursor,
+            diagram_level: self.diagram_level,
+            diagram_level_auto: self.diagram_level_auto,
+            diagram_selected: self.diagram_selected,
+            diagram_drawer_open: self.diagram_drawer_open,
+            diagram_drawer_scroll: self.diagram_drawer_scroll,
+            diagram_drawer_focused: self.diagram_drawer_focused,
+            diagram_pan: self.diagram_pan,
+            diagram_auto_center: self.diagram_auto_center,
+            diagram_tentative_selected: self.diagram_tentative_selected,
+        };
+    }
+
+    /// Restore live App fields from a tab snapshot. Drops any in-flight
+    /// query receiver (the worker result would race with the restored
+    /// state). Diagram layouts are shared across tabs and are not reset.
+    fn restore_from_tab(&mut self, tab: WorkspaceTab) {
+        // Tree — apply saved expansion state, then rebuild visible.
+        for (i, expanded) in tab.node_expanded.into_iter().enumerate() {
+            if let Some(n) = self.nodes.get_mut(i) {
+                n.expanded = expanded;
+            }
+        }
+        self.recompute_visible();
+        self.cursor = tab.cursor.min(self.visible.len().saturating_sub(1));
+        self.detail_scroll = tab.detail_scroll;
+        // Search
+        self.search_query = tab.search_query;
+        self.search_matches = tab.search_matches;
+        self.search_saved_cursor = tab.search_saved_cursor;
+        // Editor
+        let mut editor = TextArea::new(tab.editor_lines);
+        editor.set_line_number_style(
+            ratatui::style::Style::default().fg(ratatui::style::Color::DarkGray),
+        );
+        self.editor = editor;
+        // Results
+        self.results_scroll = tab.results_scroll;
+        self.results_col_offset = tab.results_col_offset;
+        self.results_row_cursor = tab.results_row_cursor;
+        self.query_state = tab.query_state;
+        self.query_receiver = None; // cancel any in-flight query
+        // Focus / mode / view
+        self.focus = tab.focus;
+        self.mode = tab.mode;
+        self.view = tab.view;
+        // Pane visibility
+        self.pane_editor_visible = tab.pane_editor_visible;
+        self.pane_results_visible = tab.pane_results_visible;
+        self.right_panel_visible = tab.right_panel_visible;
+        self.right_panel_tab = tab.right_panel_tab;
+        // Migration panel
+        self.migrations_db_status = tab.migrations_db_status;
+        self.migration_cursor = tab.migration_cursor;
+        let mut migration_editor = TextArea::new(tab.migration_editor_lines);
+        style_migration_editor(&mut migration_editor);
+        self.migration_editor = migration_editor;
+        self.migration_editor_path = tab.migration_editor_path;
+        self.migration_load_error = tab.migration_load_error;
+        self.migration_content_scroll = tab.migration_content_scroll;
+        self.new_migration_name = tab.new_migration_name;
+        self.migration_status = tab.migration_status;
+        // Query panel
+        self.named_query_status = tab.named_query_status;
+        self.query_list_cursor = tab.query_list_cursor;
+        self.query_param_inputs = tab.query_param_inputs;
+        self.query_params_cursor = tab.query_params_cursor;
+        // Diagram (layouts are shared/cached — not reset on tab switch)
+        self.diagram_level = tab.diagram_level;
+        self.diagram_level_auto = tab.diagram_level_auto;
+        self.diagram_selected = tab.diagram_selected;
+        self.diagram_drawer_open = tab.diagram_drawer_open;
+        self.diagram_drawer_scroll = tab.diagram_drawer_scroll;
+        self.diagram_drawer_focused = tab.diagram_drawer_focused;
+        self.diagram_pan = tab.diagram_pan;
+        self.diagram_auto_center = tab.diagram_auto_center;
+        self.diagram_tentative_selected = tab.diagram_tentative_selected;
+    }
+
+    /// Build a fresh (default-state) tab snapshot. Rebuilds the tree
+    /// from the schema to get the correct initial expansion state.
+    fn fresh_tab(&self, name: String) -> WorkspaceTab {
+        let fresh_nodes = TreeBuilder::build(&self.schema);
+        WorkspaceTab {
+            name,
+            cursor: 0,
+            node_expanded: fresh_nodes.iter().map(|n| n.expanded).collect(),
+            detail_scroll: 0,
+            search_query: String::new(),
+            search_matches: Vec::new(),
+            search_saved_cursor: 0,
+            editor_lines: Vec::new(),
+            results_scroll: 0,
+            results_col_offset: 0,
+            results_row_cursor: 0,
+            query_state: QueryState::Idle,
+            focus: Focus::Tree,
+            mode: Mode::Normal,
+            view: View::Explorer,
+            pane_editor_visible: true,
+            pane_results_visible: true,
+            right_panel_visible: false,
+            right_panel_tab: RightPanelTab::Migrations,
+            migrations_db_status: None,
+            migration_cursor: 0,
+            migration_editor_lines: Vec::new(),
+            migration_editor_path: None,
+            migration_load_error: None,
+            migration_content_scroll: 0,
+            new_migration_name: String::new(),
+            migration_status: String::new(),
+            named_query_status: String::new(),
+            query_list_cursor: 0,
+            query_param_inputs: Vec::new(),
+            query_params_cursor: 0,
+            diagram_level: DetailLevel::Full,
+            diagram_level_auto: true,
+            diagram_selected: None,
+            diagram_drawer_open: false,
+            diagram_drawer_scroll: 0,
+            diagram_drawer_focused: false,
+            diagram_pan: (0, 0),
+            diagram_auto_center: true,
+            diagram_tentative_selected: None,
+        }
+    }
+
+    /// Open a new blank workspace tab. Saves the current tab's state
+    /// first so switching back restores exactly where you left off.
+    pub fn new_tab(&mut self) {
+        self.save_current_tab();
+        let n = self.tabs.len() + 1;
+        let tab = self.fresh_tab(format!("Tab {n}"));
+        self.tabs.push(tab);
+        self.active_tab = self.tabs.len() - 1;
+        self.query_receiver = None;
+        self.diff_receiver = None;
+        let fresh = self.tabs[self.active_tab].clone();
+        self.restore_from_tab(fresh);
+    }
+
+    /// Close the current tab. No-op when only one tab is open.
+    /// The adjacent tab (preferring left) becomes active.
+    pub fn close_tab(&mut self) {
+        if self.tabs.len() <= 1 {
+            return;
+        }
+        self.tabs.remove(self.active_tab);
+        if self.active_tab >= self.tabs.len() {
+            self.active_tab = self.tabs.len() - 1;
+        }
+        let tab = self.tabs[self.active_tab].clone();
+        self.restore_from_tab(tab);
+    }
+
+    /// Switch to the tab at `idx`. No-op when `idx` is out of range or
+    /// equals the current tab. Saves current state before switching.
+    pub fn switch_tab(&mut self, idx: usize) {
+        if idx >= self.tabs.len() || idx == self.active_tab {
+            return;
+        }
+        self.save_current_tab();
+        self.active_tab = idx;
+        let tab = self.tabs[idx].clone();
+        self.restore_from_tab(tab);
+    }
+
+    /// Cycle to the next tab (wraps around).
+    pub fn next_tab(&mut self) {
+        let next = (self.active_tab + 1) % self.tabs.len();
+        self.switch_tab(next);
+    }
+
+    /// Cycle to the previous tab (wraps around).
+    pub fn prev_tab(&mut self) {
+        let prev = if self.active_tab == 0 {
+            self.tabs.len() - 1
+        } else {
+            self.active_tab - 1
+        };
+        self.switch_tab(prev);
     }
 
     fn cycle_match(&mut self, forward: bool) {

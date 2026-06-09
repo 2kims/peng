@@ -20,6 +20,41 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> Action {
         return Action::Quit;
     }
 
+    // ── Workspace tab management — always active, any mode/pane ──────
+    let tab_ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let tab_alt = key.modifiers.contains(KeyModifiers::ALT);
+    if tab_ctrl && !tab_alt {
+        match key.code {
+            KeyCode::Char('t') => {
+                app.new_tab();
+                return Action::None;
+            }
+            KeyCode::Char('w') => {
+                app.close_tab();
+                return Action::None;
+            }
+            _ => {}
+        }
+    }
+    if tab_alt && !tab_ctrl {
+        match key.code {
+            KeyCode::Char('[') => {
+                app.prev_tab();
+                return Action::None;
+            }
+            KeyCode::Char(']') => {
+                app.next_tab();
+                return Action::None;
+            }
+            KeyCode::Char(c) if c.is_ascii_digit() && c != '0' => {
+                let idx = (c as usize).saturating_sub('1' as usize);
+                app.switch_tab(idx);
+                return Action::None;
+            }
+            _ => {}
+        }
+    }
+
     match app.mode {
         Mode::Help => handle_help(app, key),
         Mode::Search => handle_search(app, key),
