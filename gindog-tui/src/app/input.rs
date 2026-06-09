@@ -115,7 +115,12 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
         || (matches!(key.code, KeyCode::Char('r')) && ctrl && !alt);
     if is_run_key {
         if app.view == View::Explorer {
-            app.run_query();
+            // When the query panel is focused, Ctrl+R runs the named query.
+            if matches!(app.focus, Focus::QueryList | Focus::QueryParams) {
+                app.run_named_query();
+            } else {
+                app.run_query();
+            }
         }
         return Action::None;
     }
@@ -214,6 +219,51 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
         }
     }
 
+    // Named-query param form: when QueryParams has focus, character keys
+    // go into the focused param's value rather than triggering commands.
+    if app.focus == Focus::QueryParams && app.view == View::Explorer {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Tab if !key.modifiers.contains(KeyModifiers::SHIFT) => {
+                app.cycle_focus();
+                return Action::None;
+            }
+            KeyCode::BackTab => {
+                app.cycle_focus_back();
+                return Action::None;
+            }
+            KeyCode::Esc => {
+                app.focus = Focus::QueryList;
+                return Action::None;
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                app.query_params_cursor_move(-1);
+                return Action::None;
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                app.query_params_cursor_move(1);
+                return Action::None;
+            }
+            KeyCode::Enter => {
+                app.run_named_query();
+                return Action::None;
+            }
+            KeyCode::Char('r') if ctrl => {
+                app.run_named_query();
+                return Action::None;
+            }
+            KeyCode::Backspace => {
+                app.query_param_backspace();
+                return Action::None;
+            }
+            KeyCode::Char(c) => {
+                app.query_param_type_char(c);
+                return Action::None;
+            }
+            _ => return Action::None,
+        }
+    }
+
     // Same routing for the migration content editor — but with
     // read-only enforcement when the selected migration is applied
     // (cursor moves still work, edits don't).
@@ -268,6 +318,10 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
             app.toggle_pane_migration();
             return Action::None;
         }
+        KeyCode::Char('Q') => {
+            app.toggle_pane_query_panel();
+            return Action::None;
+        }
         KeyCode::Char('E') => {
             app.toggle_pane_editor();
             return Action::None;
@@ -280,6 +334,11 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
         // Only meaningful while the migration panel is open.
         KeyCode::Char('r') if app.pane_migration_visible => {
             app.reload_migrations();
+            return Action::None;
+        }
+        // `r` refreshes the named-query list when query panel is open.
+        KeyCode::Char('r') if app.pane_query_panel_visible => {
+            app.reload_named_queries();
             return Action::None;
         }
         // Migration tree actions — only fire when the tree pane is
@@ -484,6 +543,8 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
             }
             Focus::MigrationTree => app.migration_cursor_move(-1),
             Focus::MigrationContent => app.migration_content_scroll_by(-1),
+            Focus::QueryList => app.query_list_cursor_move(-1),
+            Focus::QueryParams => app.query_params_cursor_move(-1),
             _ => app.move_cursor(-1),
         },
         KeyCode::Down | KeyCode::Char('j') => match app.focus {
@@ -494,6 +555,8 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
             }
             Focus::MigrationTree => app.migration_cursor_move(1),
             Focus::MigrationContent => app.migration_content_scroll_by(1),
+            Focus::QueryList => app.query_list_cursor_move(1),
+            Focus::QueryParams => app.query_params_cursor_move(1),
             _ => app.move_cursor(1),
         },
         KeyCode::PageUp => match app.focus {
@@ -504,6 +567,7 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
             }
             Focus::MigrationTree => app.migration_cursor_move(-10),
             Focus::MigrationContent => app.migration_content_scroll_by(-10),
+            Focus::QueryList => app.query_list_cursor_move(-10),
             _ => app.move_cursor(-10),
         },
         KeyCode::PageDown => match app.focus {
@@ -514,6 +578,7 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
             }
             Focus::MigrationTree => app.migration_cursor_move(10),
             Focus::MigrationContent => app.migration_content_scroll_by(10),
+            Focus::QueryList => app.query_list_cursor_move(10),
             _ => app.move_cursor(10),
         },
         KeyCode::Home => match app.focus {
@@ -551,6 +616,19 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
             if app.focus == Focus::MigrationTree =>
         {
             app.focus = Focus::MigrationContent;
+            return Action::None;
+        }
+
+        // QueryList: Enter jumps into the param form (or runs directly
+        // if the selected query has no params).
+        KeyCode::Enter | KeyCode::Right | KeyCode::Char('l')
+            if app.focus == Focus::QueryList =>
+        {
+            if app.query_param_inputs.is_empty() {
+                app.run_named_query();
+            } else {
+                app.focus = Focus::QueryParams;
+            }
             return Action::None;
         }
 

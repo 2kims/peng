@@ -63,6 +63,38 @@ pub struct MigrationContent {
     pub applied: bool,
 }
 
+/// One parameter declared in a named query file header.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NamedQueryParam {
+    pub name: String,
+    #[serde(rename = "type", default)]
+    pub type_hint: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// A named query as returned by `GET /queries/{name}` (includes SQL).
+#[derive(Debug, Clone, Deserialize)]
+pub struct NamedQueryContent {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub params: Vec<NamedQueryParam>,
+    #[serde(default)]
+    pub sql: String,
+}
+
+/// A named query as returned by `GET /queries` (no SQL body).
+#[derive(Debug, Clone, Deserialize)]
+pub struct NamedQuerySummary {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub params: Vec<NamedQueryParam>,
+}
+
 /// Body for `POST /query`.
 #[derive(Debug, Clone, Serialize)]
 pub struct RunQueryRequest<'a> {
@@ -214,6 +246,24 @@ impl Client {
         let res = self.0.call("DELETE", &path, None, None)?;
         ok_or_err(&res)?;
         Ok(())
+    }
+
+    pub fn list_queries(&self) -> Result<Vec<NamedQuerySummary>> {
+        let res = self.0.call("GET", "/queries", None, None)?;
+        ok_or_err(&res)?;
+        let v = res
+            .body
+            .get("queries")
+            .cloned()
+            .unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(v).context("decode queries")
+    }
+
+    pub fn get_query(&self, name: &str) -> Result<NamedQueryContent> {
+        let path = format!("/queries/{name}");
+        let res = self.0.call("GET", &path, None, None)?;
+        ok_or_err(&res)?;
+        serde_json::from_value(res.body).context("decode query")
     }
 
     pub fn drift(&self) -> Result<DriftReport> {

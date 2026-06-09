@@ -12,7 +12,7 @@ build-gindog:
 	go build -o bin/gindog ./cmd/gindog
 
 build-tui:
-	cd gindog-tui && cargo build --release
+	cd gindog-tui && /Users/mk/.cargo/bin/cargo build --release
 
 # Static graphviz `dot` for Diagram mode. Slow (2-5 min) — only run
 # when you actually want the bundle. Output: dist-dot/<host>/dot.
@@ -49,19 +49,19 @@ test-integration:
 	TESTCONTAINERS_RYUK_DISABLED=true go test -race -tags=integration ./...
 
 test-viz:
-	cd gindog-tui && cargo test
+	cd gindog-tui && /Users/mk/.cargo/bin/cargo test
 
 lint:
 	golangci-lint run
 
 lint-viz:
-	cd gindog-tui && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+	cd gindog-tui && /Users/mk/.cargo/bin/cargo fmt --check && cargo clippy --all-targets -- -D warnings
 
 fmt:
 	gofmt -w -s .
 
 fmt-viz:
-	cd gindog-tui && cargo fmt
+	cd gindog-tui && /Users/mk/.cargo/bin/cargo fmt
 
 tidy:
 	go mod tidy
@@ -71,4 +71,4 @@ generate:
 
 clean:
 	rm -rf bin/ coverage.* dist-tui/ dist-dot/ build/
-	cd gindog-tui && cargo clean
+	cd gindog-tui && /Users/mk/.cargo/bin/cargo clean

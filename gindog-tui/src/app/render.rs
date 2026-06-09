@@ -25,27 +25,39 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     match app.view {
         View::Explorer => {
-            // When migration panel is on, the top-level pane is split
-            // 50:50 between the Schema Explorer half (tree + workspace
-            // stack) and the Migration half. Within the schema half,
-            // tree stays a fixed 32 cols.
-            let (tree_area, workspace_area, migration_area) = if app.pane_migration_visible {
-                let halves = Layout::default()
-                    .direction(Direction::Horizontal)
-                    .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-                    .split(chunks[0]);
-                let schema_inner = Layout::default()
-                    .direction(Direction::Horizontal)
-                    .constraints([Constraint::Length(32), Constraint::Min(10)])
-                    .split(halves[0]);
-                (schema_inner[0], schema_inner[1], Some(halves[1]))
-            } else {
-                let cols = Layout::default()
-                    .direction(Direction::Horizontal)
-                    .constraints([Constraint::Length(32), Constraint::Min(20)])
-                    .split(chunks[0]);
-                (cols[0], cols[1], None)
-            };
+            // When migration or query panel is on, split 50:50 between
+            // the schema half (tree + workspace) and the right panel.
+            // Within the schema half, tree stays a fixed 32 cols.
+            let right_panel_open =
+                app.pane_migration_visible || app.pane_query_panel_visible;
+            let (tree_area, workspace_area, migration_area, query_panel_area) =
+                if right_panel_open {
+                    let halves = Layout::default()
+                        .direction(Direction::Horizontal)
+                        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+                        .split(chunks[0]);
+                    let schema_inner = Layout::default()
+                        .direction(Direction::Horizontal)
+                        .constraints([Constraint::Length(32), Constraint::Min(10)])
+                        .split(halves[0]);
+                    let mig = if app.pane_migration_visible {
+                        Some(halves[1])
+                    } else {
+                        None
+                    };
+                    let qp = if app.pane_query_panel_visible {
+                        Some(halves[1])
+                    } else {
+                        None
+                    };
+                    (schema_inner[0], schema_inner[1], mig, qp)
+                } else {
+                    let cols = Layout::default()
+                        .direction(Direction::Horizontal)
+                        .constraints([Constraint::Length(32), Constraint::Min(20)])
+                        .split(chunks[0]);
+                    (cols[0], cols[1], None, None)
+                };
 
             // Workspace stack: Detail is always shown. Editor +
             // Results are toggleable (Shift+E / Shift+R). Build the
@@ -79,6 +91,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
             if let Some(area) = migration_area {
                 render_migration_panel(f, area, app);
+            }
+            if let Some(area) = query_panel_area {
+                render_query_panel(f, area, app);
             }
         }
         View::Diagram => {
@@ -1843,13 +1858,27 @@ fn render_help_overlay(f: &mut Frame, area: Rect) {
         Line::from("    Ctrl+Enter    terminal-config-dependent"),
         Line::from("  d         toggle Explorer ↔ Diagram"),
         Line::from("  m         toggle migration panel (right side)"),
+        Line::from("  Shift+Q   toggle named-query runner panel (right side)"),
         Line::from("  Shift+E   toggle editor pane visibility"),
         Line::from("  Shift+R   toggle results pane visibility"),
         Line::from("  Ctrl+P    open schema diff modal (when migration panel is open)"),
         Line::from("  Esc       close diff modal"),
-        Line::from("  r         (migration panel open) refresh from disk + DB"),
+        Line::from("  r         (migration/query panel open) refresh"),
         Line::from("  Ctrl+N    (migration tree focused) create new migration"),
         Line::from("  Delete    (migration tree focused) delete selected (refuses if applied)"),
+        Line::from(""),
+        Line::from(Span::styled(
+            "Named-query panel (Shift+Q)",
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from("  j/k / arrows   navigate query list"),
+        Line::from("  Enter          select query → fill params (or run if no params)"),
+        Line::from("  Ctrl+R / F5    run selected query (from either sub-pane)"),
+        Line::from("  Tab            cycle focus: list → params → …"),
+        Line::from("  Esc            back to query list (from params)"),
+        Line::from("  r              refresh query list from disk"),
         Line::from("  /         search (Enter: keep · Esc: cancel)"),
         Line::from("  n / N     next / previous search match"),
         Line::from(""),
@@ -1887,6 +1916,199 @@ fn render_help_overlay(f: &mut Frame, area: Rect) {
     let inner = centered_rect(60, 60, area);
     f.render_widget(Clear, inner);
     f.render_widget(Paragraph::new(lines).block(block), inner);
+}
+
+// ─── Named-query panel ──────────────────────────────────────────────────────
+
+fn render_query_panel(f: &mut Frame, area: Rect, app: &App) {
+    let split = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(40), Constraint::Min(5)])
+        .split(area);
+
+    render_query_list(f, split[0], app);
+    render_query_params(f, split[1], app);
+}
+
+fn render_query_list(f: &mut Frame, area: Rect, app: &App) {
+    use crate::app::state::Focus;
+    let focused = app.focus == Focus::QueryList;
+    let border_color = if focused { Color::Cyan } else { Color::DarkGray };
+
+    let (title, items): (String, Vec<ListItem<'static>>) = match app.named_queries.as_ref() {
+        None => (
+            " Queries · loading… ".to_string(),
+            vec![ListItem::new("(scanning)")],
+        ),
+        Some(list) if list.is_empty() => {
+            let msg = if app.named_query_status.is_empty() {
+                "(no .sql files in .gindog/queries/)".to_string()
+            } else {
+                app.named_query_status.clone()
+            };
+            (
+                " Queries ".to_string(),
+                vec![ListItem::new(Line::from(Span::styled(
+                    msg,
+                    Style::default().fg(Color::DarkGray),
+                )))],
+            )
+        }
+        Some(list) => {
+            let title = format!(" Queries · {} · `r` refresh ", list.len());
+            let items = list
+                .iter()
+                .map(|q| {
+                    let param_hint = if q.params.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", q.params.len())
+                    };
+                    let desc = if q.description.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  {}", q.description)
+                    };
+                    ListItem::new(Line::from(vec![
+                        Span::styled(q.name.clone(), Style::default().fg(Color::White)),
+                        Span::styled(param_hint, Style::default().fg(Color::DarkGray)),
+                        Span::styled(desc, Style::default().fg(Color::DarkGray)),
+                    ]))
+                })
+                .collect();
+            (title, items)
+        }
+    };
+
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_color));
+
+    let list = List::new(items).block(block).highlight_style(
+        Style::default()
+            .bg(Color::DarkGray)
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD),
+    );
+    let mut state = ListState::default();
+    if let Some(queries) = app.named_queries.as_ref() {
+        if !queries.is_empty() {
+            state.select(Some(
+                app.query_list_cursor.min(queries.len() - 1),
+            ));
+        }
+    }
+    f.render_stateful_widget(list, area, &mut state);
+}
+
+fn render_query_params(f: &mut Frame, area: Rect, app: &App) {
+    use crate::app::state::Focus;
+    let focused = app.focus == Focus::QueryParams;
+    let border_color = if focused { Color::Cyan } else { Color::DarkGray };
+
+    // Title: selected query name + status hint.
+    let selected_name = app
+        .named_queries
+        .as_ref()
+        .and_then(|l| l.get(app.query_list_cursor))
+        .map(|q| q.name.as_str())
+        .unwrap_or("");
+    let status_hint = if app.named_query_status.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", app.named_query_status)
+    };
+    let run_hint = if focused && !app.query_param_inputs.is_empty() {
+        " · Ctrl+R to run".to_string()
+    } else if focused && selected_name.is_empty() {
+        String::new()
+    } else if focused {
+        " · Enter/Ctrl+R to run".to_string()
+    } else {
+        String::new()
+    };
+    let title = if selected_name.is_empty() {
+        format!(" Params{status_hint}{run_hint} ")
+    } else {
+        format!(" {selected_name} params{status_hint}{run_hint} ")
+    };
+
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_color));
+
+    if app.query_param_inputs.is_empty() {
+        // No params: show run hint or a placeholder.
+        let msg = if selected_name.is_empty() {
+            "(select a query from the list above)"
+        } else {
+            "(no params — press Enter or Ctrl+R to run)"
+        };
+        let p = Paragraph::new(Line::from(Span::styled(
+            msg,
+            Style::default().fg(Color::DarkGray),
+        )))
+        .block(block)
+        .wrap(Wrap { trim: false });
+        f.render_widget(p, area);
+        return;
+    }
+
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    // One row per param.
+    let rows: Vec<Line<'static>> = app
+        .query_param_inputs
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let is_active = focused && i == app.query_params_cursor;
+            let label_style = if is_active {
+                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::White)
+            };
+            let hint_style = Style::default().fg(Color::DarkGray);
+            let value_style = if is_active {
+                Style::default().fg(Color::Yellow)
+            } else {
+                Style::default().fg(Color::White)
+            };
+            let cursor = if is_active { "▌" } else { " " };
+            let type_hint = if p.type_hint.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", p.type_hint)
+            };
+            let desc = if p.description.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", p.description)
+            };
+            Line::from(vec![
+                Span::styled(format!("{} ", cursor), Style::default().fg(Color::Cyan)),
+                Span::styled(format!("@{}", p.name), label_style),
+                Span::styled(type_hint, hint_style),
+                Span::styled(desc, hint_style),
+                Span::styled(": ".to_string(), hint_style),
+                Span::styled(p.value.clone(), value_style),
+                // Blinking cursor indicator for the active field.
+                if is_active {
+                    Span::styled("█", Style::default().fg(Color::Cyan))
+                } else {
+                    Span::styled("", Style::default())
+                },
+            ])
+        })
+        .collect();
+
+    let para = Paragraph::new(rows).wrap(Wrap { trim: false });
+    f.render_widget(para, inner);
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {

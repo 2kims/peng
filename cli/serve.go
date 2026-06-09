@@ -52,6 +52,9 @@ func runServe(ctx context.Context, args []string) error {
 		"`dsn` overriding gindog.yaml's database_url; lets the server start without a config file")
 	fs.StringVar(&migrationsDir, "migrations-dir", "",
 		"override the migrations directory path (used with --live-dsn for yaml-less startup)")
+	var queriesDir string
+	fs.StringVar(&queriesDir, "queries-dir", "",
+		"override the queries directory path")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -76,6 +79,9 @@ func runServe(ctx context.Context, args []string) error {
 	)
 	if migrationsDir == "" {
 		migrationsDir = gindog.DefaultMigrationsDir
+	}
+	if queriesDir == "" {
+		queriesDir = gindog.DefaultQueriesDir
 	}
 	switch {
 	case noDB:
@@ -109,6 +115,9 @@ func runServe(ctx context.Context, args []string) error {
 		if cfg.MigrationsDir != "" {
 			migrationsDir = cfg.MigrationsDir
 		}
+		if cfg.QueriesDir != "" {
+			queriesDir = cfg.QueriesDir
+		}
 		liveDSN = cfg.DatabaseURL
 		pool, err := openPool(ctx, cfg)
 		if err != nil {
@@ -131,6 +140,7 @@ func runServe(ctx context.Context, args []string) error {
 	deps := &handlers.Deps{
 		Provider:      provider,
 		MigrationsDir: migrationsDir,
+		QueriesDir:    queriesDir,
 		LiveDSN:       liveDSN,
 		Version:       Version,
 		Bus:           bus,
@@ -141,6 +151,7 @@ func runServe(ctx context.Context, args []string) error {
 	handlers.RegisterMigrations(mux, deps)
 	handlers.RegisterSchema(mux, deps)
 	handlers.RegisterQuery(mux, deps)
+	handlers.RegisterQueries(mux, deps)
 
 	// fsnotify watcher publishes migration_added / migration_modified
 	// events when the migrations dir changes on disk (external edits,

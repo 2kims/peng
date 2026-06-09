@@ -12,6 +12,7 @@ mod db;
 mod diagram;
 mod diff;
 mod migrations;
+mod queries;
 mod schema_diff;
 mod wire;
 

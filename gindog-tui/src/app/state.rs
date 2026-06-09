@@ -22,8 +22,9 @@ pub enum View {
 
 /// Which pane has focus in the Explorer view. Tab cycles through
 /// VISIBLE panes only:
-///   Tree → Detail → Editor → Results → Diff → MigrationTree → MigrationContent → Tree
-/// (skipping any that the user has toggled off via `E`/`R`/`D`/`m`).
+///   Tree → Detail → Editor → Results → MigrationTree → MigrationContent
+///   → QueryList → QueryParams → Tree
+/// (skipping any that the user has toggled off via `E`/`R`/`m`/`q`).
 /// The focused pane gets a cyan border; others go dim gray.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -33,6 +34,17 @@ pub enum Focus {
     Results,
     MigrationTree,
     MigrationContent,
+    QueryList,
+    QueryParams,
+}
+
+/// One named-query parameter slot in the interactive form.
+#[derive(Debug, Clone)]
+pub struct QueryParamInput {
+    pub name: String,
+    pub type_hint: String,
+    pub description: String,
+    pub value: String,
 }
 
 /// One row in the results pane. Columns are aligned in a header above.
@@ -248,6 +260,25 @@ pub struct App {
     /// top, selected file's SQL content below) as additional columns
     /// on the far right of the Explorer. Toggled by `m`. Default false.
     pub pane_migration_visible: bool,
+    /// Show the named-query runner panel (query list on top, param
+    /// form below) in the right half of the Explorer. Toggled by `q`.
+    /// Mutually exclusive with the migration panel — opening one closes
+    /// the other.
+    pub pane_query_panel_visible: bool,
+    // ── Named-query panel state ────────────────────────────────────
+    /// Named queries fetched from the server. None until the panel is
+    /// first opened (lazy); reloaded with `r`.
+    pub named_queries: Option<Vec<crate::queries::NamedQuery>>,
+    /// Cursor row in the query list pane.
+    pub query_list_cursor: usize,
+    /// Editable parameter slots for the currently-selected query.
+    /// Rebuilt when the cursor moves in the query list.
+    pub query_param_inputs: Vec<QueryParamInput>,
+    /// Which param slot (by index) is focused in the param form.
+    pub query_params_cursor: usize,
+    /// Last feedback line from the named-query panel
+    /// ("Running…", "3 rows", "Error: …").
+    pub named_query_status: String,
     /// True when the schema-diff modal overlay is open. Triggered by
     /// Ctrl+P (only while the migration pane is open); Esc closes.
     /// Side-by-side before/after rendering of pending migrations'
@@ -411,6 +442,12 @@ impl App {
             pane_editor_visible: true,
             pane_results_visible: true,
             pane_migration_visible: false,
+            pane_query_panel_visible: false,
+            named_queries: None,
+            query_list_cursor: 0,
+            query_param_inputs: Vec::new(),
+            query_params_cursor: 0,
+            named_query_status: String::new(),
             diff_modal_open: false,
             diff_modal_mode: DiffModalMode::Text,
             diff_text_scroll_saved: 0,
@@ -516,26 +553,39 @@ impl App {
         };
         match rx.try_recv() {
             Ok(QueryThreadResult::Ok(rows)) => {
+                let row_count = rows.rows.len();
+                let duration = rows.duration;
                 self.query_state = QueryState::Done(QueryResultSet {
                     columns: rows.columns,
                     rows: rows.rows,
-                    duration: rows.duration,
+                    duration,
                 });
                 self.query_receiver = None;
+                // Update named-query panel status if we submitted from there.
+                if !self.named_query_status.is_empty() {
+                    self.named_query_status =
+                        format!("{row_count} rows ({:.0}ms)", duration.as_millis());
+                }
                 true
             }
             Ok(QueryThreadResult::Err(msg)) => {
-                self.query_state = QueryState::Error(msg);
+                self.query_state = QueryState::Error(msg.clone());
                 self.query_receiver = None;
+                if !self.named_query_status.is_empty() {
+                    self.named_query_status = format!("Error: {msg}");
+                }
                 true
             }
             Err(TryRecvError::Empty) => false,
             Err(TryRecvError::Disconnected) => {
                 // Worker thread died without sending — shouldn't
                 // happen, but surface it instead of silently hanging.
-                self.query_state =
-                    QueryState::Error("query worker thread exited unexpectedly".into());
+                let msg = "query worker thread exited unexpectedly";
+                self.query_state = QueryState::Error(msg.into());
                 self.query_receiver = None;
+                if !self.named_query_status.is_empty() {
+                    self.named_query_status = format!("Error: {msg}");
+                }
                 true
             }
         }
@@ -1061,6 +1111,10 @@ impl App {
             order.push(Focus::MigrationTree);
             order.push(Focus::MigrationContent);
         }
+        if self.pane_query_panel_visible {
+            order.push(Focus::QueryList);
+            order.push(Focus::QueryParams);
+        }
         order
     }
 
@@ -1428,6 +1482,11 @@ impl App {
     pub fn toggle_pane_migration(&mut self) {
         self.pane_migration_visible = !self.pane_migration_visible;
         if self.pane_migration_visible {
+            // Mutually exclusive with query panel.
+            self.pane_query_panel_visible = false;
+            if matches!(self.focus, Focus::QueryList | Focus::QueryParams) {
+                self.focus = Focus::Detail;
+            }
             if self.migrations.is_none() {
                 self.reload_migrations();
             }
@@ -1437,6 +1496,166 @@ impl App {
             if matches!(self.focus, Focus::MigrationTree | Focus::MigrationContent) {
                 self.focus = Focus::Detail;
             }
+        }
+    }
+
+    /// Toggle the named-query runner panel. Lazy-loads query list on
+    /// first open. Mutually exclusive with migration panel.
+    pub fn toggle_pane_query_panel(&mut self) {
+        self.pane_query_panel_visible = !self.pane_query_panel_visible;
+        if self.pane_query_panel_visible {
+            // Mutually exclusive with migration panel.
+            self.pane_migration_visible = false;
+            if matches!(self.focus, Focus::MigrationTree | Focus::MigrationContent) {
+                self.focus = Focus::Detail;
+            }
+            if self.named_queries.is_none() {
+                self.reload_named_queries();
+            }
+            self.focus = Focus::QueryList;
+        } else {
+            if matches!(self.focus, Focus::QueryList | Focus::QueryParams) {
+                self.focus = Focus::Detail;
+            }
+        }
+    }
+
+    /// (Re-)fetch the named query list via IPC. Called on first open
+    /// and on `r` refresh while the query panel is open.
+    pub fn reload_named_queries(&mut self) {
+        let client = match crate::client::client() {
+            Ok(c) => c,
+            Err(e) => {
+                self.named_queries = Some(Vec::new());
+                self.named_query_status = format!("Connect failed: {e:#}");
+                return;
+            }
+        };
+        match crate::queries::discover_queries(&client) {
+            Ok(list) => {
+                if self.query_list_cursor >= list.len() && !list.is_empty() {
+                    self.query_list_cursor = list.len() - 1;
+                }
+                self.load_selected_query_params(&list);
+                self.named_queries = Some(list);
+                self.named_query_status = String::new();
+            }
+            Err(e) => {
+                self.named_queries = Some(Vec::new());
+                self.named_query_status = format!("Load failed: {e}");
+            }
+        }
+    }
+
+    /// Populate `query_param_inputs` from the currently-selected query.
+    /// Call after cursor moves in the query list. Resets existing values
+    /// so the form is clean for a new query.
+    fn load_selected_query_params(&mut self, list: &[crate::queries::NamedQuery]) {
+        let Some(q) = list.get(self.query_list_cursor) else {
+            self.query_param_inputs = Vec::new();
+            return;
+        };
+        self.query_param_inputs = q
+            .params
+            .iter()
+            .map(|p| QueryParamInput {
+                name: p.name.clone(),
+                type_hint: p.type_hint.clone(),
+                description: p.description.clone(),
+                value: String::new(),
+            })
+            .collect();
+        self.query_params_cursor = 0;
+    }
+
+    /// Run the currently-selected named query by substituting @param
+    /// placeholders with the user-supplied values, then submitting the
+    /// resulting SQL to the existing query execution pipeline.
+    pub fn run_named_query(&mut self) {
+        let queries = match self.named_queries.as_ref() {
+            Some(q) => q.clone(),
+            None => return,
+        };
+        let Some(query) = queries.get(self.query_list_cursor) else {
+            return;
+        };
+        // Simple string substitution: @name → literal value.
+        // Users include their own quoting (e.g. type 'hello' for text).
+        let mut sql = query.sql.clone();
+        for input in &self.query_param_inputs {
+            let placeholder = format!("@{}", input.name);
+            sql = sql.replace(&placeholder, &input.value);
+        }
+        self.named_query_status = "Running…".into();
+        self.submit_sql(&sql);
+    }
+
+    /// Submit arbitrary SQL to the query execution thread. Mirrors
+    /// `run_query()` but takes the SQL directly instead of reading from
+    /// the editor. Resets the results pane scroll / cursor.
+    pub fn submit_sql(&mut self, sql: &str) {
+        self.query_receiver = None;
+        let sql = sql.trim().to_string();
+        if sql.is_empty() {
+            self.query_state = QueryState::Error("empty query".into());
+            return;
+        }
+        if self.db_url.is_none() {
+            self.query_state = QueryState::Error(
+                "GINDOG_DATABASE_URL not set — run via `gindog tui` to get one.".into(),
+            );
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.query_receiver = Some(rx);
+        self.query_state = QueryState::Running;
+        self.results_scroll = 0;
+        self.results_col_offset = 0;
+        self.results_row_cursor = 0;
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::db::execute(&sql, 0, 0));
+        });
+    }
+
+    /// Move the query list cursor by delta rows; clamps to valid range.
+    pub fn query_list_cursor_move(&mut self, delta: i32) {
+        let Some(list) = self.named_queries.as_ref() else {
+            return;
+        };
+        if list.is_empty() {
+            return;
+        }
+        let max = list.len() - 1;
+        let new = (self.query_list_cursor as i64 + delta as i64).clamp(0, max as i64);
+        let new = new as usize;
+        if new != self.query_list_cursor {
+            self.query_list_cursor = new;
+            let list = list.clone();
+            self.load_selected_query_params(&list);
+        }
+    }
+
+    /// Move the param-form cursor by delta rows; clamps to valid range.
+    pub fn query_params_cursor_move(&mut self, delta: i32) {
+        if self.query_param_inputs.is_empty() {
+            return;
+        }
+        let max = self.query_param_inputs.len() - 1;
+        let new = (self.query_params_cursor as i64 + delta as i64).clamp(0, max as i64);
+        self.query_params_cursor = new as usize;
+    }
+
+    /// Append a character to the focused param's value.
+    pub fn query_param_type_char(&mut self, c: char) {
+        if let Some(p) = self.query_param_inputs.get_mut(self.query_params_cursor) {
+            p.value.push(c);
+        }
+    }
+
+    /// Delete the last character of the focused param's value.
+    pub fn query_param_backspace(&mut self) {
+        if let Some(p) = self.query_param_inputs.get_mut(self.query_params_cursor) {
+            p.value.pop();
         }
     }
 

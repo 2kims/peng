@@ -40,6 +40,7 @@ type Provider interface {
 type Deps struct {
 	Provider      Provider
 	MigrationsDir string
+	QueriesDir    string
 	LiveDSN       string
 	ScratchDSN    string
 	Version       string
