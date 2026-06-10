@@ -15,7 +15,7 @@
 The vast majority of the CLI surface is already implemented as public Go
 methods on `*pg.Provider` (or as free functions in the `gindog` root and
 the `generator` sub-package). The existing example at
-`examples/library-usage/main.go` proves the shape: construct `pgxpool` →
+`examples/01-library-usage/main.go` proves the shape: construct `pgxpool` →
 `pg.NewProvider(...)` → call methods.
 
 | CLI command | Library call |
@@ -449,7 +449,7 @@ the conversation to save context:
 
 ## Reference: files read during the investigation
 
-- `examples/library-usage/main.go`, `examples/library-usage/README.md`
+- `examples/01-library-usage/main.go`, `examples/01-library-usage/README.md`
 - `doc.go`, `migration.go`, `status.go`, `config.go`, `snapshot.go`, `collect.go`
 - `pg/provider.go`, `pg/migrate.go`, `pg/schema.go`, `pg/seed.go`
 - `cli/cli.go`, `cli/create.go`, `cli/migrate.go`, `cli/seed.go`,

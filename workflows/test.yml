@@ -95,17 +95,17 @@ jobs:
         with:
           go-version: '1.25.11'
       - name: Build SaaS example
-        working-directory: examples/saas
+        working-directory: examples/03-saas
         run: |
           go mod tidy
           go build ./...
       - name: Build library-usage example
-        working-directory: examples/library-usage
+        working-directory: examples/01-library-usage
         run: |
           go mod tidy
           go build ./...
       - name: Build embed-server example
-        working-directory: examples/embed-server
+        working-directory: examples/02-embed-server
         run: |
           go mod tidy
           go build ./...

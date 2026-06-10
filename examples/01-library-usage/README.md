@@ -45,4 +45,4 @@ directly against the pool — you already have `pgx` in your hand.
 - Driving gindog from tests (alongside or instead of testcontainers)
 
 If you want the standard CLI surface plus seed support, see
-`examples/saas/` and use the prebuilt `gindog` binary.
+`examples/03-saas/` and use the prebuilt `gindog` binary.

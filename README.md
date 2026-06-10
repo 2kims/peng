@@ -50,7 +50,7 @@ gindog's root package holds dialect-agnostic types (`Config`, `Migration`, `Migr
 
 Seeds are intentionally a CLI-only concept. If you need data fixtures from inside your own Go program, write SQL directly against the pool — there's no library API for seeds.
 
-See [`examples/library-usage/`](examples/library-usage/) and [`examples/embed-server/`](examples/embed-server/).
+See [`examples/01-library-usage/`](examples/01-library-usage/) and [`examples/02-embed-server/`](examples/02-embed-server/).
 
 ## Environment files
 
@@ -103,7 +103,7 @@ gindog status
 gindog seed status
 ```
 
-See `examples/saas/` for a fully working project with a bcrypt-seeded admin user.
+See `examples/03-saas/` for a fully working project with a bcrypt-seeded admin user.
 
 ## Directory layout in your project
 
