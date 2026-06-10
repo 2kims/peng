@@ -37,7 +37,7 @@ jobs:
           - { runner: macos-14,         arch: darwin_arm64, prefix: '' }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install build deps (Linux)
         if: startsWith(matrix.runner, 'ubuntu')
         run: |
@@ -56,7 +56,7 @@ jobs:
           # wrong arch).
           PATH: /usr/bin:/bin:/usr/sbin:/sbin
         run: ${{ matrix.prefix }} scripts/build-dot.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: dot-${{ matrix.arch }}
           path: dist-dot/${{ matrix.arch }}/
@@ -85,7 +85,7 @@ jobs:
           - { runner: macos-14,         arch: darwin_arm64, target: aarch64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -99,7 +99,7 @@ jobs:
           cargo build --release --locked --target ${{ matrix.target }}
           mkdir -p "../dist-tui/${{ matrix.arch }}"
           cp "target/${{ matrix.target }}/release/gindog-tui" "../dist-tui/${{ matrix.arch }}/gindog-tui"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: viz-${{ matrix.arch }}
           path: dist-tui/${{ matrix.arch }}/
@@ -110,10 +110,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-dot, build-tui]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0   # goreleaser needs full history for changelog
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version: '1.25.11'
 
@@ -124,7 +124,7 @@ jobs:
       # Staging under build/ (already gitignored) instead of a top-level
       # dist-dot-staging — goreleaser's release mode runs a dirty-tree check
       # and would otherwise fail on the untracked staging directory.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           pattern: dot-*
           path: build/dot-staging
@@ -143,7 +143,7 @@ jobs:
       # Same pattern for gindog-tui: download all four per-arch
       # artifacts and reassemble into dist-tui/<arch>/gindog-tui where
       # .goreleaser.yaml expects it.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           pattern: viz-*
           path: build/viz-staging
