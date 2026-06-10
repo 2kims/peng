@@ -4,6 +4,33 @@ All notable changes to peng are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] — 2026-06-09
+
+**The project is renamed from `gindog` to `peng`.** Same tool, new name.
+This is the first release published under the `peng` name; the GitHub
+repository moved to <https://github.com/2kims/peng> (old `gindog` URLs
+redirect automatically).
+
+### Changed (breaking — rename)
+
+- **Binaries** `gindog` → `peng` and `gindog-tui` → `peng-tui`.
+- **Go module** `github.com/2kims/gindog` → `github.com/2kims/peng`.
+  Library users update their import paths; `go install
+  github.com/2kims/peng/cmd/peng@latest`.
+- **Config** directory `.gindog/` → `.peng/` and `gindog.yaml` →
+  `peng.yaml`. The scaffolded inner module is now `peng-cli`.
+- **Environment variables** `GINDOG_*` → `PENG_*` (e.g.
+  `GINDOG_DATABASE_URL` → `PENG_DATABASE_URL`, `GINDOG_ENV` →
+  `PENG_ENV`, `GINDOG_DSN` → `PENG_DSN`).
+- **Bookkeeping tables** `gindog_migrations`/`gindog_seeds` →
+  `peng_migrations`/`peng_seeds`, and the advisory-lock key changes
+  with them. A database previously initialized by `gindog` is not
+  recognized by `peng` — rename the tables manually
+  (`ALTER TABLE gindog_migrations RENAME TO peng_migrations;` and the
+  same for `gindog_seeds`) to keep existing state, or re-initialize.
+
+No behavioral changes beyond the rename.
+
 ## [1.0.0] — 2026-06-09
 
 The first tagged release. A complete Postgres migration + seed toolkit:
@@ -375,4 +402,5 @@ docs under `docs/`.
 - No drift detection (no comparison between declared schema and
   live DB).
 
+[1.1.0]: https://github.com/2kims/peng/releases/tag/v1.1.0
 [1.0.0]: https://github.com/2kims/peng/releases/tag/v1.0.0

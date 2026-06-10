@@ -2,7 +2,7 @@
 
 A Postgres migration + seed tool, with sqlc generating the type-safe glue and an MCP server so LLMs can drive the whole thing.
 
-**Status:** v1.0.0, Postgres only.
+**Status:** v1.1.0, Postgres only.
 
 ## Why
 
