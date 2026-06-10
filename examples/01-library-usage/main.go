@@ -1,13 +1,13 @@
-// Command library-usage shows how to drive gindog's MIGRATIONS purely
-// as a Go library — no gindog CLI involved. Useful when you want
+// Command library-usage shows how to drive peng's MIGRATIONS purely
+// as a Go library — no peng CLI involved. Useful when you want
 // migrations to run as part of your own program's startup, or when
 // you want to embed migration management in a custom admin tool.
 //
 // Seeds are intentionally not shown here. As of v1, seeds are a CLI-
-// only concept: SQL seeds and the seed-runner binary that `gindog
+// only concept: SQL seeds and the seed-runner binary that `peng
 // build` compiles. If you need data fixtures from inside your own Go
 // program, write SQL inserts directly against the *pgxpool.Pool — no
-// gindog API is involved.
+// peng API is involved.
 //
 // Run with:
 //
@@ -22,8 +22,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/pg"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/pg"
 )
 
 func main() {
@@ -34,7 +34,7 @@ func main() {
 
 	ctx := context.Background()
 
-	// 1. Open a pgxpool. gindog/pg requires *pgxpool.Pool.
+	// 1. Open a pgxpool. peng/pg requires *pgxpool.Pool.
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		log.Fatal(err)
@@ -43,9 +43,9 @@ func main() {
 
 	// 2. Construct a postgres Provider. The pg package owns the
 	//    pg-specific options (WithIsolationLevel, WithRetry, ...);
-	//    dialect-agnostic types like gindog.Config live in the root.
-	p, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	//    dialect-agnostic types like peng.Config live in the root.
+	p, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: "./migrations",
 	}, pool)
 	if err != nil {

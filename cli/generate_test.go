@@ -23,7 +23,7 @@ func requireSqlc(t *testing.T) {
 func TestRunGenerate_EmptyProject(t *testing.T) {
 	requireSqlc(t)
 	dir := withTempProject(t, "testmod")
-	// init scaffolds .gindog/migrations and .gindog/seeds (both empty)
+	// init scaffolds .peng/migrations and .peng/seeds (both empty)
 	if err := runInitTo(&bytes.Buffer{}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestRunGenerate_EmptyProject(t *testing.T) {
 	if err := runGenerateTo(context.Background(), &buf, nil); err != nil {
 		t.Fatalf("generate against empty project: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".gindog", "sqlc.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, ".peng", "sqlc.yaml")); err != nil {
 		t.Errorf("expected sqlc.yaml to be written: %v", err)
 	}
 	// With no seeds, sqlc is skipped — output should mention the
@@ -50,11 +50,11 @@ func TestRunGenerate_WithSeedSucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Write a minimal migration so sqlc has a schema to validate against.
-	if err := os.WriteFile(filepath.Join(dir, ".gindog", "migrations", "00000000000001_w.up.sql"),
+	if err := os.WriteFile(filepath.Join(dir, ".peng", "migrations", "00000000000001_w.up.sql"),
 		[]byte("CREATE TABLE w (id BIGSERIAL PRIMARY KEY);"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".gindog", "migrations", "00000000000001_w.down.sql"),
+	if err := os.WriteFile(filepath.Join(dir, ".peng", "migrations", "00000000000001_w.down.sql"),
 		[]byte("DROP TABLE w;"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestRunGenerate_WithSeedSucceeds(t *testing.T) {
 	}
 
 	// Verify sqlc produced the expected files
-	matches, _ := filepath.Glob(filepath.Join(dir, ".gindog", "seeds", "*_demo", "query.sql.go"))
+	matches, _ := filepath.Glob(filepath.Join(dir, ".peng", "seeds", "*_demo", "query.sql.go"))
 	if len(matches) != 1 {
 		t.Errorf("expected query.sql.go produced, found %v", matches)
 	}

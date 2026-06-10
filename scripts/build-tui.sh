@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Cross-build gindog-tui for all release targets and stage the binaries
+# Cross-build peng-tui for all release targets and stage the binaries
 # under dist-tui/ where .goreleaser.yaml can pull them into the matching
-# gindog archive.
+# peng archive.
 #
 # Uses cargo-zigbuild: a cargo wrapper that uses zig as the linker,
 # letting us cross-compile to both Linux and macOS from a single Linux
@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 # Map: rust-target -> goreleaser os_arch suffix (matches {{ .Os }}_{{ .Arch }}).
 # Each binary lands in its own per-arch subdirectory so goreleaser's
 # archives.files block can `strip_parent` and drop the binary into the
-# archive root as plain `gindog-tui`, sibling to the `gindog` binary.
+# archive root as plain `peng-tui`, sibling to the `peng` binary.
 TARGETS=(
   "x86_64-unknown-linux-gnu:linux_amd64"
   "aarch64-unknown-linux-gnu:linux_arm64"
@@ -30,14 +30,14 @@ TARGETS=(
 mkdir -p dist-tui
 
 (
-  cd gindog-tui
+  cd peng-tui
   for entry in "${TARGETS[@]}"; do
     target="${entry%%:*}"
     suffix="${entry##*:}"
-    echo "==> building gindog-tui for $target"
+    echo "==> building peng-tui for $target"
     cargo zigbuild --release --target "$target"
     mkdir -p "../dist-tui/${suffix}"
-    cp "target/$target/release/gindog-tui" "../dist-tui/${suffix}/gindog-tui"
+    cp "target/$target/release/peng-tui" "../dist-tui/${suffix}/peng-tui"
   done
 )
 

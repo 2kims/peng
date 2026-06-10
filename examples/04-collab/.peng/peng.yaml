@@ -1,0 +1,12 @@
+# Peng configuration.
+
+dialect: postgres
+
+# PENG_DATABASE_URL is intentionally namespaced — a global
+# DATABASE_URL set by a different project's direnv won't hijack peng
+# when you `cd` into this example.
+database_url: ${PENG_DATABASE_URL}
+
+# Defaults shown; uncomment to override:
+# migrations_dir: .peng/migrations
+# seeds_dir: .peng/seeds

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-type GindogMigration struct {
+type PengMigration struct {
 	Version    string
 	Name       string
 	AppliedAt  time.Time
@@ -16,7 +16,7 @@ type GindogMigration struct {
 	Checksum   string
 }
 
-type GindogSeed struct {
+type PengSeed struct {
 	Version    string
 	Name       string
 	AppliedAt  time.Time

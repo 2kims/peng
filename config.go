@@ -1,4 +1,4 @@
-package gindog
+package peng
 
 import "fmt"
 
@@ -8,29 +8,29 @@ const (
 )
 
 // Default paths used when Config fields are zero. The bookkeeping table
-// names (gindog_migrations, gindog_seeds) are fixed in v1.
+// names (peng_migrations, peng_seeds) are fixed in v1.
 //
-// The .gindog/ directory is dot-prefixed because it is a self-contained
-// Go module (own go.mod) consumed by the gindog CLI, not by the parent
+// The .peng/ directory is dot-prefixed because it is a self-contained
+// Go module (own go.mod) consumed by the peng CLI, not by the parent
 // project. Nothing in the parent module needs to import packages from
-// inside .gindog/, so Go's "skip dot-prefixed dirs" rule does not bite.
+// inside .peng/, so Go's "skip dot-prefixed dirs" rule does not bite.
 const (
-	DefaultMigrationsDir = ".gindog/migrations"
-	DefaultSeedsDir      = ".gindog/seeds"
-	DefaultQueriesDir    = ".gindog/queries"
-	// DefaultBinDir is where `gindog build` writes the compiled
-	// seed-runner binary that `gindog seed apply` exec()s.
-	DefaultBinDir = ".gindog/bin"
+	DefaultMigrationsDir = ".peng/migrations"
+	DefaultSeedsDir      = ".peng/seeds"
+	DefaultQueriesDir    = ".peng/queries"
+	// DefaultBinDir is where `peng build` writes the compiled
+	// seed-runner binary that `peng seed apply` exec()s.
+	DefaultBinDir = ".peng/bin"
 )
 
-// SeedRunnerModule is the `module` line written to .gindog/go.mod by
-// `gindog init`. The name is intentionally generic — .gindog/ is its
+// SeedRunnerModule is the `module` line written to .peng/go.mod by
+// `peng init`. The name is intentionally generic — .peng/ is its
 // own world, decoupled from the parent project's module path.
-const SeedRunnerModule = "gindog-cli"
+const SeedRunnerModule = "peng-cli"
 
 // SeedRunnerBinName is the unsuffixed seed-runner binary name written
-// by `gindog build`. Cross-compile targets append `-<os>-<arch>` so
-// multiple arches can coexist under .gindog/bin/.
+// by `peng build`. Cross-compile targets append `-<os>-<arch>` so
+// multiple arches can coexist under .peng/bin/.
 const SeedRunnerBinName = "seed-runner"
 
 // Config holds the static settings for a Provider. It excludes
@@ -61,10 +61,10 @@ func (c *Config) ApplyDefaults() {
 func (c Config) Validate() error {
 	switch c.Dialect {
 	case "":
-		return fmt.Errorf("gindog: dialect is required")
+		return fmt.Errorf("peng: dialect is required")
 	case DialectPostgres:
 		return nil
 	default:
-		return fmt.Errorf("gindog: unsupported dialect %q (supported: %q)", c.Dialect, DialectPostgres)
+		return fmt.Errorf("peng: unsupported dialect %q (supported: %q)", c.Dialect, DialectPostgres)
 	}
 }

@@ -7,13 +7,13 @@ import (
 	"runtime/debug"
 )
 
-// Version is the gindog release version.
+// Version is the peng release version.
 //
 // Priority for the resolved value:
 //  1. goreleaser-baked value via `-ldflags -X .../cli.Version=...`
 //     (set for release binaries built by .github/workflows/release.yml)
 //  2. Module version from runtime/debug.ReadBuildInfo (set for users
-//     who installed via `go install github.com/2kims/gindog/cmd/gindog@vX.Y.Z`)
+//     who installed via `go install github.com/2kims/peng/cmd/peng@vX.Y.Z`)
 //  3. The default "0.1.0-dev" fallback (local builds from source)
 //
 // var rather than const because Go's -X ldflag only overrides variables.
@@ -31,11 +31,11 @@ func init() {
 	}
 }
 
-// Run is the entrypoint for the gindog CLI. The upstream `gindog`
-// binary and each project's cmd/gindog/main.go both call it. On
+// Run is the entrypoint for the peng CLI. The upstream `peng`
+// binary and each project's cmd/peng/main.go both call it. On
 // error, the message is written to stderr and the process exits 1.
 //
-// Before dispatching, Run extracts a global --env / GINDOG_ENV value
+// Before dispatching, Run extracts a global --env / PENG_ENV value
 // and loads .env files in priority order (.env.local > .env.<env> >
 // .env), without overwriting any variables already in the process
 // environment. The subcommand dispatcher never sees --env.
@@ -61,7 +61,7 @@ func Dispatch(ctx context.Context, args []string) error {
 		printHelp()
 		return nil
 	case "version", "--version":
-		fmt.Println("gindog", Version)
+		fmt.Println("peng", Version)
 		return nil
 	case "init":
 		return runInit(ctx, rest)
@@ -100,31 +100,31 @@ func Dispatch(ctx context.Context, args []string) error {
 	case "serve":
 		return runServe(ctx, rest)
 	default:
-		return fmt.Errorf("unknown command %q (run `gindog help` for the list)", sub)
+		return fmt.Errorf("unknown command %q (run `peng help` for the list)", sub)
 	}
 }
 
 func printHelp() {
-	const helpText = `gindog — sqlc-powered database migrations and seeds
+	const helpText = `peng — sqlc-powered database migrations and seeds
 
 Usage:
-  gindog                       Launch the TUI (default)
-  gindog <command> [arguments]
+  peng                       Launch the TUI (default)
+  peng <command> [arguments]
 
 Commands:
-  init                 Bootstrap gindog in the current directory
+  init                 Bootstrap peng in the current directory
   create <name>        Create a new migration (.up.sql + .down.sql)
   up                   Preview pending migrations + confirm + apply (use --no-preview to skip)
   down                 Revert the most recently applied migration
   status               Show migration status
   drift                Detect checksum / orphan / out-of-order drift
-  schema dump          Snapshot the current schema to gindog/schema.sql
+  schema dump          Snapshot the current schema to peng/schema.sql
   schema apply         Apply a snapshot to a fresh database (then 'up')
   schema diff          Diff the live database against cumulative migrations
   schema preview       Show what pending migrations would change (live before/after)
-  query list           List available named queries in .gindog/queries/
+  query list           List available named queries in .peng/queries/
   query <name>         Run a named query (pass @params as --param=value flags)
-  tui                  Launch the interactive TUI (gindog-tui if installed, else ASCII)
+  tui                  Launch the interactive TUI (peng-tui if installed, else ASCII)
   seed create <name>   Scaffold a new seed (--go for a Go seed; default SQL)
   seed apply <name>    Run a discovered seed (use --force to re-run)
   seed apply --all     Run every discovered seed
@@ -133,25 +133,25 @@ Commands:
   generate             Regenerate sqlc code from seed query.sql files
   watch                Regenerate on file change
   validate             Verify user sqlc queries against migrated schema
-  version              Print gindog version
+  version              Print peng version
   mcp                  Run the MCP stdio server
 
-Run "gindog <command> --help" for command-specific options.
+Run "peng <command> --help" for command-specific options.
 
 Environment files:
-  Before running any command, gindog loads (highest priority first):
+  Before running any command, peng loads (highest priority first):
     .env.local              local overrides — gitignore this file
-    .gindog/.env.local      gindog-only local overrides — gitignore this file
-    .env.<env>              env-specific, selected by --env=<env> or GINDOG_ENV
-    .gindog/.env.<env>      gindog-only env-specific
+    .peng/.env.local      peng-only local overrides — gitignore this file
+    .env.<env>              env-specific, selected by --env=<env> or PENG_ENV
+    .peng/.env.<env>      peng-only env-specific
     .env                    base, committed
-    .gindog/.env            gindog-only base, committed
-  Project-root .env wins over .gindog/.env when both set the same var.
+    .peng/.env            peng-only base, committed
+  Project-root .env wins over .peng/.env when both set the same var.
   Existing process environment variables are never overwritten.
 
   Examples:
-    gindog --env=staging up
-    GINDOG_ENV=prod gindog status
+    peng --env=staging up
+    PENG_ENV=prod peng status
 `
 	fmt.Print(helpText)
 }

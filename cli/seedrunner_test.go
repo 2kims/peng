@@ -8,26 +8,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/pg"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/pg"
 )
 
 func TestFindSeedRunnerBinary_PrefersHostSuffixed(t *testing.T) {
-	gindogDir := t.TempDir()
-	binDir := filepath.Join(gindogDir, "bin")
+	pengDir := t.TempDir()
+	binDir := filepath.Join(pengDir, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	hostName := gindog.SeedRunnerBinName + "-" + runtime.GOOS + "-" + runtime.GOARCH
+	hostName := peng.SeedRunnerBinName + "-" + runtime.GOOS + "-" + runtime.GOARCH
 	hostPath := filepath.Join(binDir, hostName)
-	plainPath := filepath.Join(binDir, gindog.SeedRunnerBinName)
+	plainPath := filepath.Join(binDir, peng.SeedRunnerBinName)
 	if err := os.WriteFile(hostPath, []byte("fake-host"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(plainPath, []byte("fake-plain"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got, err := findSeedRunnerBinary(gindogDir)
+	got, err := findSeedRunnerBinary(pengDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,16 +37,16 @@ func TestFindSeedRunnerBinary_PrefersHostSuffixed(t *testing.T) {
 }
 
 func TestFindSeedRunnerBinary_FallsBackToPlain(t *testing.T) {
-	gindogDir := t.TempDir()
-	binDir := filepath.Join(gindogDir, "bin")
+	pengDir := t.TempDir()
+	binDir := filepath.Join(pengDir, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	plain := filepath.Join(binDir, gindog.SeedRunnerBinName)
+	plain := filepath.Join(binDir, peng.SeedRunnerBinName)
 	if err := os.WriteFile(plain, []byte("fake-plain"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got, err := findSeedRunnerBinary(gindogDir)
+	got, err := findSeedRunnerBinary(pengDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,19 +56,19 @@ func TestFindSeedRunnerBinary_FallsBackToPlain(t *testing.T) {
 }
 
 func TestFindSeedRunnerBinary_ErrorsWhenMissing(t *testing.T) {
-	gindogDir := t.TempDir()
-	if _, err := findSeedRunnerBinary(gindogDir); err == nil {
+	pengDir := t.TempDir()
+	if _, err := findSeedRunnerBinary(pengDir); err == nil {
 		t.Fatal("expected error when no binary exists")
 	}
 }
 
 func TestSeedRunnerIsStale_TrueWhenBinaryMissing(t *testing.T) {
-	gindogDir := t.TempDir()
-	seedsDir := filepath.Join(gindogDir, "seeds")
+	pengDir := t.TempDir()
+	seedsDir := filepath.Join(pengDir, "seeds")
 	if err := os.MkdirAll(seedsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	stale, err := seedRunnerIsStale(gindogDir, seedsDir)
+	stale, err := seedRunnerIsStale(pengDir, seedsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,9 +78,9 @@ func TestSeedRunnerIsStale_TrueWhenBinaryMissing(t *testing.T) {
 }
 
 func TestSeedRunnerIsStale_TrueWhenSeedNewerThanBinary(t *testing.T) {
-	gindogDir := t.TempDir()
-	binDir := filepath.Join(gindogDir, "bin")
-	seedsDir := filepath.Join(gindogDir, "seeds", "20260101120000_demo")
+	pengDir := t.TempDir()
+	binDir := filepath.Join(pengDir, "bin")
+	seedsDir := filepath.Join(pengDir, "seeds", "20260101120000_demo")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestSeedRunnerIsStale_TrueWhenSeedNewerThanBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bin := filepath.Join(binDir, gindog.SeedRunnerBinName)
+	bin := filepath.Join(binDir, peng.SeedRunnerBinName)
 	if err := os.WriteFile(bin, []byte("old"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestSeedRunnerIsStale_TrueWhenSeedNewerThanBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stale, err := seedRunnerIsStale(gindogDir, filepath.Join(gindogDir, "seeds"))
+	stale, err := seedRunnerIsStale(pengDir, filepath.Join(pengDir, "seeds"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,9 +113,9 @@ func TestSeedRunnerIsStale_TrueWhenSeedNewerThanBinary(t *testing.T) {
 }
 
 func TestSeedRunnerIsStale_FalseWhenBinaryNewer(t *testing.T) {
-	gindogDir := t.TempDir()
-	binDir := filepath.Join(gindogDir, "bin")
-	seedsDir := filepath.Join(gindogDir, "seeds", "20260101120000_demo")
+	pengDir := t.TempDir()
+	binDir := filepath.Join(pengDir, "bin")
+	seedsDir := filepath.Join(pengDir, "seeds", "20260101120000_demo")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -133,12 +133,12 @@ func TestSeedRunnerIsStale_FalseWhenBinaryNewer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bin := filepath.Join(binDir, gindog.SeedRunnerBinName)
+	bin := filepath.Join(binDir, peng.SeedRunnerBinName)
 	if err := os.WriteFile(bin, []byte("fresh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	stale, err := seedRunnerIsStale(gindogDir, filepath.Join(gindogDir, "seeds"))
+	stale, err := seedRunnerIsStale(pengDir, filepath.Join(pengDir, "seeds"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,20 +151,20 @@ func TestExecSeedRunner_PassesDSNAndArgs(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("test relies on a /bin/sh script")
 	}
-	gindogDir := t.TempDir()
-	binDir := filepath.Join(gindogDir, "bin")
+	pengDir := t.TempDir()
+	binDir := filepath.Join(pengDir, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// Stub binary: writes its arg + DSN to a sentinel file, exits 0.
-	sentinel := filepath.Join(gindogDir, "seen.txt")
-	script := "#!/bin/sh\necho \"$1 $GINDOG_DSN\" > " + sentinel + "\nexit 0\n"
-	bin := filepath.Join(binDir, gindog.SeedRunnerBinName)
+	sentinel := filepath.Join(pengDir, "seen.txt")
+	script := "#!/bin/sh\necho \"$1 $PENG_DSN\" > " + sentinel + "\nexit 0\n"
+	bin := filepath.Join(binDir, peng.SeedRunnerBinName)
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	r, err := newExecSeedRunner(gindogDir, "postgres://test-dsn")
+	r, err := newExecSeedRunner(pengDir, "postgres://test-dsn")
 	if err != nil {
 		t.Fatal(err)
 	}

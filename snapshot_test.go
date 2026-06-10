@@ -1,4 +1,4 @@
-package gindog
+package peng
 
 import (
 	"os"
@@ -44,7 +44,7 @@ func TestSnapshot_WriteAndReadRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSnapshot_FileContainsGindogHeader(t *testing.T) {
+func TestSnapshot_FileContainsPengHeader(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "schema.sql")
 	snap := &Snapshot{
@@ -60,7 +60,7 @@ func TestSnapshot_FileContainsGindogHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"gindog:snapshot", "gindog:dialect", "gindog:head_version", "schema snapshot, NOT a migration"} {
+	for _, want := range []string{"peng:snapshot", "peng:dialect", "peng:head_version", "schema snapshot, NOT a migration"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("snapshot missing %q in header:\n%s", want, body)
 		}
@@ -75,6 +75,6 @@ func TestReadSnapshot_ErrorsOnMissingHeader(t *testing.T) {
 	}
 	_, err := ReadSnapshot(path)
 	if err == nil {
-		t.Fatal("expected error for snapshot missing gindog: header")
+		t.Fatal("expected error for snapshot missing peng: header")
 	}
 }

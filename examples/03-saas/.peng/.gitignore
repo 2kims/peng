@@ -1,0 +1,6 @@
+# Compiled seed-runner binary (cross-arch outputs land here too).
+bin/
+# Generated dispatcher main rewritten on every `peng build`.
+cmd/seed-runner/
+# Resolved by `peng build` via go mod tidy.
+go.sum

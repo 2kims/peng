@@ -14,9 +14,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/internal/integtest"
-	"github.com/2kims/gindog/pg"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/internal/integtest"
+	"github.com/2kims/peng/pg"
 )
 
 func writeMigration(t *testing.T, dir, version, name, up, down string) {
@@ -43,8 +43,8 @@ func newProvider(t *testing.T) (*pg.Provider, string) {
 	t.Helper()
 	pool := integtest.StartPostgres(t)
 	migrationsDir := t.TempDir()
-	p, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	p, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: migrationsDir,
 	}, pool)
 	if err != nil {
@@ -61,8 +61,8 @@ func newProviderWithSeeds(t *testing.T) (p *pg.Provider, migrationsDir, seedsDir
 	migrationsDir = t.TempDir()
 	seedsDir = t.TempDir()
 	var err error
-	p, err = pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	p, err = pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: migrationsDir,
 		SeedsDir:      seedsDir,
 	}, pool)
@@ -193,7 +193,7 @@ func TestSeed_ForceReruns(t *testing.T) {
 	if _, err := p.ApplySeed(ctx, "test_force_reruns"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.ApplySeed(ctx, "test_force_reruns", gindog.WithForce()); err != nil {
+	if _, err := p.ApplySeed(ctx, "test_force_reruns", peng.WithForce()); err != nil {
 		t.Fatal(err)
 	}
 	var n int
@@ -343,7 +343,7 @@ func TestDrift_ChecksumChangedDetected(t *testing.T) {
 	if len(report.Issues) != 1 {
 		t.Fatalf("expected 1 issue, got %d: %+v", len(report.Issues), report.Issues)
 	}
-	if report.Issues[0].Kind != gindog.DriftChecksumChanged {
+	if report.Issues[0].Kind != peng.DriftChecksumChanged {
 		t.Errorf("kind = %v, want DriftChecksumChanged", report.Issues[0].Kind)
 	}
 
@@ -382,7 +382,7 @@ func TestDrift_OrphanDetected(t *testing.T) {
 	if len(report.Issues) != 1 {
 		t.Fatalf("expected 1 issue, got %d: %+v", len(report.Issues), report.Issues)
 	}
-	if report.Issues[0].Kind != gindog.DriftOrphaned {
+	if report.Issues[0].Kind != peng.DriftOrphaned {
 		t.Errorf("kind = %v, want DriftOrphaned", report.Issues[0].Kind)
 	}
 }
@@ -408,7 +408,7 @@ func TestDrift_OutOfOrderDetected(t *testing.T) {
 	if len(report.Issues) != 1 {
 		t.Fatalf("expected 1 issue, got %d: %+v", len(report.Issues), report.Issues)
 	}
-	if report.Issues[0].Kind != gindog.DriftOutOfOrder {
+	if report.Issues[0].Kind != peng.DriftOutOfOrder {
 		t.Errorf("kind = %v, want DriftOutOfOrder", report.Issues[0].Kind)
 	}
 	if report.Issues[0].Version != "20260604010000" {
@@ -443,10 +443,10 @@ func TestUp_RejectsOutOfOrderByDefault(t *testing.T) {
 func TestUp_WithOutOfOrderWarn_AppliesAnyway(t *testing.T) {
 	pool := integtest.StartPostgres(t)
 	migrationsDir := t.TempDir()
-	p, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	p, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: migrationsDir,
-	}, pool, pg.WithOutOfOrder(gindog.OutOfOrderWarn))
+	}, pool, pg.WithOutOfOrder(peng.OutOfOrderWarn))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -496,8 +496,8 @@ func TestSchemaDump_AndApply_RoundTrip(t *testing.T) {
 	srcPool := integtest.StartPostgres(t)
 	srcDir := t.TempDir()
 	srcDSN := connStringFromPool(srcPool)
-	src, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	src, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: srcDir,
 	}, srcPool)
 	if err != nil {
@@ -524,15 +524,15 @@ func TestSchemaDump_AndApply_RoundTrip(t *testing.T) {
 	if !strings.Contains(snap.SQL, "widgets") {
 		t.Errorf("dump SQL should mention widgets table:\n%s", snap.SQL[:min(400, len(snap.SQL))])
 	}
-	if strings.Contains(snap.SQL, "gindog_migrations") {
-		t.Errorf("dump should exclude gindog_migrations table:\n%s", snap.SQL[:min(400, len(snap.SQL))])
+	if strings.Contains(snap.SQL, "peng_migrations") {
+		t.Errorf("dump should exclude peng_migrations table:\n%s", snap.SQL[:min(400, len(snap.SQL))])
 	}
 
 	// Destination DB: fresh, apply the snapshot, verify backfill.
 	destPool := integtest.StartPostgres(t)
 	destDir := t.TempDir()
-	dest, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	dest, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: destDir,
 	}, destPool)
 	if err != nil {
@@ -598,14 +598,14 @@ func TestSchemaApply_RefusesNonFreshDB(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap := &gindog.Snapshot{
-		Dialect:     gindog.DialectPostgres,
+	snap := &peng.Snapshot{
+		Dialect:     peng.DialectPostgres,
 		HeadVersion: "20260604010000",
 		SQL:         "SELECT 1;",
 	}
 	err := p.SchemaApply(ctx, snap)
 	if err == nil {
-		t.Fatal("expected refusal — gindog_migrations already has rows")
+		t.Fatal("expected refusal — peng_migrations already has rows")
 	}
 	if !strings.Contains(err.Error(), "non-fresh") {
 		t.Errorf("error should mention non-fresh DB: %v", err)
@@ -617,8 +617,8 @@ func TestSchemaDiff_DetectsNoDriftWhenInSync(t *testing.T) {
 
 	livePool := integtest.StartPostgres(t)
 	dir := t.TempDir()
-	live, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	live, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: dir,
 	}, livePool)
 	if err != nil {
@@ -649,8 +649,8 @@ func TestSchemaDiff_DetectsManualEdit(t *testing.T) {
 
 	livePool := integtest.StartPostgres(t)
 	dir := t.TempDir()
-	live, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	live, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: dir,
 	}, livePool)
 	if err != nil {
@@ -692,8 +692,8 @@ func TestSchemaPreview_ShowsPendingMigrationEffects(t *testing.T) {
 
 	livePool := integtest.StartPostgres(t)
 	dir := t.TempDir()
-	live, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	live, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: dir,
 	}, livePool)
 	if err != nil {
@@ -738,8 +738,8 @@ func TestSchemaPreview_EmptyWhenNoPendingMigrations(t *testing.T) {
 
 	livePool := integtest.StartPostgres(t)
 	dir := t.TempDir()
-	live, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	live, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: dir,
 	}, livePool)
 	if err != nil {
@@ -785,7 +785,7 @@ func TestWithAutoScratch_CreatesAndDropsTransientDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seenScratchDSN == "" || !strings.Contains(seenScratchDSN, "gindog_diff_") {
+	if seenScratchDSN == "" || !strings.Contains(seenScratchDSN, "peng_diff_") {
 		t.Errorf("scratch DSN should contain auto-generated name: %q", seenScratchDSN)
 	}
 
@@ -806,8 +806,8 @@ func TestSchemaPreview_WithAutoScratch_E2E(t *testing.T) {
 
 	livePool := integtest.StartPostgres(t)
 	dir := t.TempDir()
-	live, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	live, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: dir,
 	}, livePool)
 	if err != nil {
@@ -866,18 +866,18 @@ func TestSchemaModel_TablesColumnsPKsAndFKs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if model.Version != gindog.SchemaWireVersion {
-		t.Errorf("Version = %d, want %d", model.Version, gindog.SchemaWireVersion)
+	if model.Version != peng.SchemaWireVersion {
+		t.Errorf("Version = %d, want %d", model.Version, peng.SchemaWireVersion)
 	}
-	if model.Dialect != gindog.DialectPostgres {
-		t.Errorf("Dialect = %q, want %q", model.Dialect, gindog.DialectPostgres)
+	if model.Dialect != peng.DialectPostgres {
+		t.Errorf("Dialect = %q, want %q", model.Dialect, peng.DialectPostgres)
 	}
 
 	if len(model.Tables) != 2 {
 		t.Fatalf("expected 2 user tables, got %d: %+v", len(model.Tables), model.Tables)
 	}
 
-	byName := map[string]gindog.Table{}
+	byName := map[string]peng.Table{}
 	for _, t := range model.Tables {
 		byName[t.Name] = t
 	}
@@ -889,7 +889,7 @@ func TestSchemaModel_TablesColumnsPKsAndFKs(t *testing.T) {
 	if len(users.PrimaryKey) != 1 || users.PrimaryKey[0] != "id" {
 		t.Errorf("users PK = %v, want [id]", users.PrimaryKey)
 	}
-	var emailCol *gindog.Column
+	var emailCol *peng.Column
 	for i := range users.Columns {
 		if users.Columns[i].Name == "email" {
 			emailCol = &users.Columns[i]
@@ -938,7 +938,7 @@ func TestSchemaModel_Indexes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var users *gindog.Table
+	var users *peng.Table
 	for i := range model.Tables {
 		if model.Tables[i].Name == "users" {
 			users = &model.Tables[i]
@@ -955,7 +955,7 @@ func TestSchemaModel_Indexes(t *testing.T) {
 		}
 	}
 
-	byName := map[string]gindog.Index{}
+	byName := map[string]peng.Index{}
 	for _, idx := range users.Indexes {
 		byName[idx.Name] = idx
 	}
@@ -1008,7 +1008,7 @@ func TestSchemaModel_ViewsFunctionsEnums(t *testing.T) {
 	}
 
 	// Views
-	var view *gindog.View
+	var view *peng.View
 	for i := range model.Views {
 		if model.Views[i].Name == "user_emails" {
 			view = &model.Views[i]
@@ -1025,7 +1025,7 @@ func TestSchemaModel_ViewsFunctionsEnums(t *testing.T) {
 	}
 
 	// Enums
-	var enum *gindog.Enum
+	var enum *peng.Enum
 	for i := range model.Enums {
 		if model.Enums[i].Name == "order_status" {
 			enum = &model.Enums[i]
@@ -1045,7 +1045,7 @@ func TestSchemaModel_ViewsFunctionsEnums(t *testing.T) {
 	}
 
 	// Functions
-	var fn *gindog.Function
+	var fn *peng.Function
 	for i := range model.Functions {
 		if model.Functions[i].Name == "double_it" {
 			fn = &model.Functions[i]
@@ -1062,7 +1062,7 @@ func TestSchemaModel_ViewsFunctionsEnums(t *testing.T) {
 	}
 }
 
-func TestSchemaModel_ExcludesGindogBookkeeping(t *testing.T) {
+func TestSchemaModel_ExcludesPengBookkeeping(t *testing.T) {
 	p, dir := newProvider(t)
 	writeMigration(t, dir, "20260604010000", "create_widgets",
 		"CREATE TABLE widgets (id BIGSERIAL PRIMARY KEY);",
@@ -1077,8 +1077,8 @@ func TestSchemaModel_ExcludesGindogBookkeeping(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tbl := range model.Tables {
-		if tbl.Name == "gindog_migrations" || tbl.Name == "gindog_seeds" {
-			t.Errorf("gindog bookkeeping table leaked into model: %q", tbl.Name)
+		if tbl.Name == "peng_migrations" || tbl.Name == "peng_seeds" {
+			t.Errorf("peng bookkeeping table leaked into model: %q", tbl.Name)
 		}
 	}
 }
@@ -1093,7 +1093,7 @@ func TestLock_ConcurrentRunsSerialize(t *testing.T) {
 	ctx := context.Background()
 
 	var wg sync.WaitGroup
-	results := make([][]gindog.Migration, 2)
+	results := make([][]peng.Migration, 2)
 	errs := make([]error, 2)
 	for i := 0; i < 2; i++ {
 		wg.Add(1)

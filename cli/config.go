@@ -9,15 +9,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/pg"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/pg"
 
 	"gopkg.in/yaml.v3"
 )
 
-const defaultConfigPath = ".gindog/gindog.yaml"
+const defaultConfigPath = ".peng/peng.yaml"
 
-// fileConfig mirrors gindog.yaml. ${ENV_VAR} placeholders in
+// fileConfig mirrors peng.yaml. ${ENV_VAR} placeholders in
 // DatabaseURL are expanded by loadFileConfig at parse time.
 type fileConfig struct {
 	Dialect       string `yaml:"dialect"`
@@ -49,7 +49,7 @@ func loadFileConfig(path string) (*fileConfig, error) {
 // openPool opens a pgxpool against cfg.DatabaseURL and verifies
 // connectivity with a 5-second ping. Caller must Close the pool.
 func openPool(ctx context.Context, cfg *fileConfig) (*pgxpool.Pool, error) {
-	if cfg.Dialect != gindog.DialectPostgres {
+	if cfg.Dialect != peng.DialectPostgres {
 		return nil, fmt.Errorf("no driver registered for dialect %q", cfg.Dialect)
 	}
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
@@ -70,23 +70,23 @@ func openPool(ctx context.Context, cfg *fileConfig) (*pgxpool.Pool, error) {
 // the underlying pool too.
 //
 // A SeedRunner is wired in lazily: if the prebuilt seed-runner binary
-// is present under .gindog/bin/, Go seeds dispatch through it. When
+// is present under .peng/bin/, Go seeds dispatch through it. When
 // the binary is missing the Provider still works for SQL seeds; Go
-// seeds will return pg.ErrNoSeedRunner with a "run gindog build"
+// seeds will return pg.ErrNoSeedRunner with a "run peng build"
 // message.
 func openProvider(ctx context.Context, cfg *fileConfig) (Provider, error) {
 	switch cfg.Dialect {
-	case gindog.DialectPostgres:
+	case peng.DialectPostgres:
 		pool, err := openPool(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
 		opts := []pg.Option{}
-		gindogDir := filepath.Dir(defaultConfigPath)
-		if runner, rerr := newExecSeedRunner(gindogDir, cfg.DatabaseURL); rerr == nil {
+		pengDir := filepath.Dir(defaultConfigPath)
+		if runner, rerr := newExecSeedRunner(pengDir, cfg.DatabaseURL); rerr == nil {
 			opts = append(opts, pg.WithSeedRunner(runner))
 		}
-		p, err := pg.NewProvider(gindog.Config{
+		p, err := pg.NewProvider(peng.Config{
 			Dialect:       cfg.Dialect,
 			MigrationsDir: cfg.MigrationsDir,
 			SeedsDir:      cfg.SeedsDir,

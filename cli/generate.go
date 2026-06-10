@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/2kims/gindog/generator"
+	"github.com/2kims/peng/generator"
 
 	"github.com/fsnotify/fsnotify"
 	flag "github.com/spf13/pflag"
@@ -39,7 +39,7 @@ func runGenerateTo(ctx context.Context, w io.Writer, args []string) error {
 	// a config with an empty sql: list.
 	seeds, _ := generator.DiscoverSeeds(seedsDir)
 	if len(seeds) == 0 {
-		fmt.Fprintln(w, "  •  No seeds to generate (run `gindog seed create <name>` first)")
+		fmt.Fprintln(w, "  •  No seeds to generate (run `peng seed create <name>` first)")
 		return nil
 	}
 
@@ -53,10 +53,10 @@ func runGenerateTo(ctx context.Context, w io.Writer, args []string) error {
 // runWatch uses fsnotify to react to .sql file changes under the
 // seeds directory and regenerate. Events are debounced so a burst of
 // writes (an editor's save-on-write pattern, a multi-file commit)
-// coalesces into one regenerate call. gindog's own regen writes
+// coalesces into one regenerate call. peng's own regen writes
 // (query.sql.go, models.go, db.go, registry.go, sqlc.yaml) don't
 // retrigger because we filter to the ".sql" suffix only — every
-// gindog-written file ends in .go or .yaml.
+// peng-written file ends in .go or .yaml.
 func runWatch(ctx context.Context, args []string) error {
 	return runWatchTo(ctx, os.Stdout, args)
 }
@@ -106,14 +106,14 @@ func runWatchTo(ctx context.Context, w io.Writer, args []string) error {
 			if !ok {
 				return nil
 			}
-			// Auto-watch newly-created subdirectories so `gindog seed
+			// Auto-watch newly-created subdirectories so `peng seed
 			// create` mid-watch picks up the new seed dir's query.sql.
 			if ev.Op&fsnotify.Create != 0 {
 				if info, statErr := os.Stat(ev.Name); statErr == nil && info.IsDir() {
 					_ = watcher.Add(ev.Name)
 				}
 			}
-			// Only react to user-edited *.sql files. Every gindog-
+			// Only react to user-edited *.sql files. Every peng-
 			// generated file ends in .go or .yaml, so this filter
 			// prevents the regenerate-loop self-trigger.
 			if !strings.HasSuffix(ev.Name, ".sql") {

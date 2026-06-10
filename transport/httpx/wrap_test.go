@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng/server"
 )
 
 func TestHTTPJSONRoundTrip(t *testing.T) {
@@ -36,7 +36,7 @@ func TestHTTPJSONRoundTrip(t *testing.T) {
 	}
 
 	res, err = http.Post(srv.URL+"/echo", "application/json",
-		strings.NewReader(`{"name":"gindog"}`))
+		strings.NewReader(`{"name":"peng"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestHTTPJSONRoundTrip(t *testing.T) {
 		t.Errorf("status: %d", res.StatusCode)
 	}
 	body, _ := io.ReadAll(res.Body)
-	if !strings.Contains(string(body), `"name":"gindog"`) {
+	if !strings.Contains(string(body), `"name":"peng"`) {
 		t.Errorf("echo body: %s", body)
 	}
 }

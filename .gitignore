@@ -1,10 +1,10 @@
 # Built binaries
 /bin/
-/gindog
-/gindog-mcp
+/peng
+/peng-mcp
 *.exe
 *.test
-# bin/ at any depth — e.g. examples/03-saas/bin/gindog
+# bin/ at any depth — e.g. examples/03-saas/bin/peng
 bin/
 
 # go build in examples/ dirs produces a binary named after the package
@@ -13,7 +13,7 @@ bin/
 /examples/*/*.exe
 
 # Rust build artifacts
-/gindog-tui/target/
+/peng-tui/target/
 
 # Local bundling work-dirs (graphviz source + build, staged dot binary).
 # Release pipelines re-produce these from scratch.

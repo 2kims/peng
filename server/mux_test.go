@@ -111,12 +111,12 @@ func TestRequestBodyPassthrough(t *testing.T) {
 		}
 		return JSON(200, p)
 	})
-	body := []byte(`{"Name":"gindog"}`)
+	body := []byte(`{"Name":"peng"}`)
 	res := m.Dispatch(context.Background(), "POST", "/echo", nil, nil, body)
 	if res.Status != 200 {
 		t.Fatalf("status: got %d, body: %v", res.Status, res.Body)
 	}
-	if p := res.Body.(payload); p.Name != "gindog" {
+	if p := res.Body.(payload); p.Name != "peng" {
 		t.Errorf("body roundtrip: %+v", p)
 	}
 }

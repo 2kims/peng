@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
 func runCreate(_ context.Context, args []string) error {
@@ -22,12 +22,12 @@ func runCreateTo(w io.Writer, args []string) error {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf("create: migration name is required\nusage: gindog create <name>")
+		return fmt.Errorf("create: migration name is required\nusage: peng create <name>")
 	}
 	name := fs.Arg(0)
-	m, err := gindog.CreateMigration(resolveMigrationsDir(), name, nil)
+	m, err := peng.CreateMigration(resolveMigrationsDir(), name, nil)
 	if err != nil {
-		if errors.Is(err, gindog.ErrInvalidMigrationName) {
+		if errors.Is(err, peng.ErrInvalidMigrationName) {
 			return fmt.Errorf("create: %w", err)
 		}
 		return err
@@ -38,10 +38,10 @@ func runCreateTo(w io.Writer, args []string) error {
 }
 
 // resolveMigrationsDir returns the migrations directory honoring
-// gindog.yaml if present, otherwise the default.
+// peng.yaml if present, otherwise the default.
 func resolveMigrationsDir() string {
 	if cfg, err := loadFileConfig(defaultConfigPath); err == nil && cfg.MigrationsDir != "" {
 		return cfg.MigrationsDir
 	}
-	return gindog.DefaultMigrationsDir
+	return peng.DefaultMigrationsDir
 }

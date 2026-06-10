@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"sync"
 
-	"github.com/2kims/gindog/eventbus"
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng/eventbus"
+	"github.com/2kims/peng/server"
 )
 
 // envelope is the JSON shape carried inside each frame's body. Type

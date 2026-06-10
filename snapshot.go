@@ -1,4 +1,4 @@
-package gindog
+package peng
 
 import (
 	"bufio"
@@ -9,10 +9,10 @@ import (
 )
 
 // Snapshot is a point-in-time schema dump produced by
-// `gindog schema dump`. Applying a snapshot fast-forwards a fresh
+// `peng schema dump`. Applying a snapshot fast-forwards a fresh
 // database to the state it had when the snapshot was taken, then
-// backfills gindog_migrations rows for every migration up through
-// HeadVersion so subsequent `gindog up` runs only apply post-snapshot
+// backfills peng_migrations rows for every migration up through
+// HeadVersion so subsequent `peng up` runs only apply post-snapshot
 // migrations.
 //
 // Snapshots are NOT migrations. They are a separate concept that
@@ -23,7 +23,7 @@ type Snapshot struct {
 	// Dialect identifies which database engine produced this snapshot.
 	// SchemaApply refuses cross-dialect application.
 	Dialect string
-	// HeadVersion is the largest version in gindog_migrations at
+	// HeadVersion is the largest version in peng_migrations at
 	// dump time. SchemaApply backfills bookkeeping rows for every
 	// migration with version <= HeadVersion.
 	HeadVersion string
@@ -32,24 +32,24 @@ type Snapshot struct {
 	// DBVersion is the source server version string, captured for
 	// diagnostic value.
 	DBVersion string
-	// SQL is the schema-only DDL body. gindog bookkeeping tables
-	// (gindog_migrations, gindog_seeds) are NOT included — the
+	// SQL is the schema-only DDL body. peng bookkeeping tables
+	// (peng_migrations, peng_seeds) are NOT included — the
 	// snapshot is the user schema only.
 	SQL string
 }
 
-// snapshotHeaderTemplate is what every gindog-written snapshot begins
+// snapshotHeaderTemplate is what every peng-written snapshot begins
 // with. Each line is a SQL comment so the file is valid SQL, but the
-// `-- gindog:` prefix lets ReadSnapshot parse the metadata back.
-const snapshotHeaderTemplate = `-- gindog:snapshot
--- gindog:dialect = %s
--- gindog:head_version = %s
--- gindog:dumped_at = %s
--- gindog:db_version = %s
+// `-- peng:` prefix lets ReadSnapshot parse the metadata back.
+const snapshotHeaderTemplate = `-- peng:snapshot
+-- peng:dialect = %s
+-- peng:head_version = %s
+-- peng:dumped_at = %s
+-- peng:db_version = %s
 --
 -- This file is a schema snapshot, NOT a migration. Do not edit by hand.
--- Regenerate:               gindog schema dump
--- Apply (fresh DBs only):   gindog schema apply
+-- Regenerate:               peng schema dump
+-- Apply (fresh DBs only):   peng schema apply
 `
 
 // WriteTo writes the snapshot to path: header + SQL body.
@@ -62,7 +62,7 @@ func (s *Snapshot) WriteTo(path string) error {
 	return os.WriteFile(path, []byte(sb.String()), 0o644)
 }
 
-// ReadSnapshot loads a snapshot from path, parsing the gindog: header.
+// ReadSnapshot loads a snapshot from path, parsing the peng: header.
 // Returns an error if the required headers (dialect, head_version)
 // are missing.
 func ReadSnapshot(path string) (*Snapshot, error) {
@@ -83,7 +83,7 @@ func ReadSnapshot(path string) (*Snapshot, error) {
 	for scanner.Scan() {
 		line := scanner.Text()
 		if inHeader {
-			if v, ok := strings.CutPrefix(line, "-- gindog:"); ok {
+			if v, ok := strings.CutPrefix(line, "-- peng:"); ok {
 				key, val := splitKV(v)
 				switch key {
 				case "snapshot":
@@ -115,7 +115,7 @@ func ReadSnapshot(path string) (*Snapshot, error) {
 	}
 	snap.SQL = body.String()
 	if snap.Dialect == "" || snap.HeadVersion == "" {
-		return nil, fmt.Errorf("gindog: snapshot file %s missing required header (gindog:dialect, gindog:head_version)", path)
+		return nil, fmt.Errorf("peng: snapshot file %s missing required header (peng:dialect, peng:head_version)", path)
 	}
 	return snap, nil
 }

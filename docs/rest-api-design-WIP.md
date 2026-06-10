@@ -5,15 +5,15 @@
 
 ## Original ask
 
-> Add an example of building a REST API that exposes gindog's CLI surface —
-> create migration, up, down, status, schema diff, etc. — by using gindog
+> Add an example of building a REST API that exposes peng's CLI surface —
+> create migration, up, down, status, schema diff, etc. — by using peng
 > as a **Go package** (no shelling out to the CLI). Plain REST, not gRPC.
 > Investigate feasibility and propose a plan.
 
 ## Investigation findings
 
 The vast majority of the CLI surface is already implemented as public Go
-methods on `*pg.Provider` (or as free functions in the `gindog` root and
+methods on `*pg.Provider` (or as free functions in the `peng` root and
 the `generator` sub-package). The existing example at
 `examples/01-library-usage/main.go` proves the shape: construct `pgxpool` →
 `pg.NewProvider(...)` → call methods.
@@ -27,10 +27,10 @@ the `generator` sub-package). The existing example at
 | `status` | `p.Status(ctx)` |
 | `drift` | `p.Drift(ctx)` |
 | `schema dump` | `p.SchemaDump(ctx, dsn)` + `snap.WriteTo` |
-| `schema apply` | `gindog.ReadSnapshot` + `p.SchemaApply` |
+| `schema apply` | `peng.ReadSnapshot` + `p.SchemaApply` |
 | `schema diff` | `p.SchemaDiff(ctx, liveDSN, scratchDSN)` |
 | `schema preview` | `p.SchemaPreview(ctx, liveDSN, scratchDSN)` |
-| `seed apply [--all] [--force]` | `p.ApplySeed` / `p.ApplyAllSeeds` (+ `gindog.WithForce()`) |
+| `seed apply [--all] [--force]` | `p.ApplySeed` / `p.ApplyAllSeeds` (+ `peng.WithForce()`) |
 | `seed status` | `p.SeedStatus(ctx)` |
 | `generate` | `generator.New(seeds, migs).Generate(ctx)` |
 | `version` | `cli.Version` constant |
@@ -41,7 +41,7 @@ package and are not exposed as public library functions. Options to handle:
 
 - **(A)** Inline the ~15 LOC of scaffolding in the REST example.
 - **(B)** Hoist them into public helpers — add
-  `gindog.CreateMigration(dir, name) (gindog.Migration, error)` and
+  `peng.CreateMigration(dir, name) (peng.Migration, error)` and
   `generator.CreateSeed(seedsDir, migrationsDir, name, runSqlc bool) (generator.SeedInfo, error)`.
   Recommended; matches the existing library-first "Provider-only API,
   no global state" design.
@@ -54,19 +54,19 @@ transport).
 
 Neither takes a target. They derive what to do from two sources:
 
-- **Disk:** `gindog.CollectMigrations(p.cfg.MigrationsDir)` (`collect.go:27`)
+- **Disk:** `peng.CollectMigrations(p.cfg.MigrationsDir)` (`collect.go:27`)
   walks the migrations dir, pairs every `<version>_<name>.up.sql` with its
   `.down.sql`, errors if either half is missing, returns sorted by version.
 - **DB:** `p.store.ListMigrations(ctx, conn)` reads every row from
-  `gindog_migrations`.
+  `peng_migrations`.
 
 Then:
 
 - `p.Up(ctx)` — applies every migration on disk but not in the bookkeeping
   table, in version order. Out-of-order pendings (version older than head)
-  error by default unless `pg.WithOutOfOrder(gindog.OutOfOrderWarn)`.
+  error by default unless `pg.WithOutOfOrder(peng.OutOfOrderWarn)`.
 - `p.Down(ctx)` — reverts exactly one migration: the largest version in
-  `gindog_migrations`. Looks up `DownSQL` from disk, execs, deletes the row,
+  `peng_migrations`. Looks up `DownSQL` from disk, execs, deletes the row,
   all in one tx.
 
 Targeting a specific version is not part of v1 — deliberate goose-style choice.
@@ -74,7 +74,7 @@ Targeting a specific version is not part of v1 — deliberate goose-style choice
 ## What `create migration` would return (under option B)
 
 ```go
-// In package gindog:
+// In package peng:
 func CreateMigration(dir, name string) (Migration, error)
 
 type Migration struct {
@@ -111,7 +111,7 @@ examples/rest-api/
 
 | Method | Path | Maps to |
 |---|---|---|
-| `POST` | `/migrations` `{name}` | `gindog.CreateMigration` |
+| `POST` | `/migrations` `{name}` | `peng.CreateMigration` |
 | `GET`  | `/migrations` | `p.Status` |
 | `POST` | `/migrations/up` | `p.Up` |
 | `POST` | `/migrations/down` | `p.Down` |
@@ -119,7 +119,7 @@ examples/rest-api/
 | `POST` | `/migrations/reset` | loop down |
 | `GET`  | `/migrations/drift` | `p.Drift` |
 | `POST` | `/schema/dump` | `p.SchemaDump` |
-| `POST` | `/schema/apply` `{snapshot}` | `gindog.ReadSnapshot` + `p.SchemaApply` |
+| `POST` | `/schema/apply` `{snapshot}` | `peng.ReadSnapshot` + `p.SchemaApply` |
 | `POST` | `/schema/diff` `{scratch_dsn}` | `p.SchemaDiff` |
 | `POST` | `/schema/preview` `{scratch_dsn}` | `p.SchemaPreview` |
 | `POST` | `/seeds` `{name}` | `generator.CreateSeed` |
@@ -141,8 +141,8 @@ All responses JSON. Errors → `application/problem+json` (RFC 7807). Use only
 {
   "version":   "20260605143022",
   "name":      "add_users_table",
-  "up_path":   "gindog/migrations/20260605143022_add_users_table.up.sql",
-  "down_path": "gindog/migrations/20260605143022_add_users_table.down.sql"
+  "up_path":   "peng/migrations/20260605143022_add_users_table.up.sql",
+  "down_path": "peng/migrations/20260605143022_add_users_table.down.sql"
 }
 
 // GET /migrations  → 200
@@ -202,7 +202,7 @@ All responses JSON. Errors → `application/problem+json` (RFC 7807). Use only
 
 // POST /schema/apply  → 204 No Content
 // req: { "dialect": "postgres", "head_version": "...", "sql": "..." }
-// or:  { "path": "gindog/schema.sql" }
+// or:  { "path": "peng/schema.sql" }
 
 // POST /schema/diff  → 200
 // req: { "scratch_dsn": "postgres://localhost/scratch?sslmode=disable" }
@@ -215,11 +215,11 @@ All responses JSON. Errors → `application/problem+json` (RFC 7807). Use only
   "version":      "20260605143022",
   "name":         "hello",
   "package_name": "hello",
-  "dir":          "gindog/seeds/20260605143022_hello",
+  "dir":          "peng/seeds/20260605143022_hello",
   "files": [
-    "gindog/seeds/20260605143022_hello/query.sql",
-    "gindog/seeds/20260605143022_hello/runner.go",
-    "gindog/seeds/20260605143022_hello/query.sql.go"
+    "peng/seeds/20260605143022_hello/query.sql",
+    "peng/seeds/20260605143022_hello/runner.go",
+    "peng/seeds/20260605143022_hello/query.sql.go"
   ],
   "rebuild_required": true
 }
@@ -235,8 +235,8 @@ All responses JSON. Errors → `application/problem+json` (RFC 7807). Use only
 
 // POST /generate  → 200
 {
-  "sqlc_config_written":  "gindog/sqlc.yaml",
-  "registry_written":     "gindog/seeds/registry.go",
+  "sqlc_config_written":  "peng/sqlc.yaml",
+  "registry_written":     "peng/seeds/registry.go",
   "seeds_discovered":     2,
   "sqlc_generate_ran":    true
 }
@@ -270,7 +270,7 @@ Proposed fixes (v1.5):
      "down_sql": "DROP TABLE users;" }
    ```
 2. Add `GET /migrations/{version}` — return SQL bodies (already in
-   `gindog.CollectMigrations` output).
+   `peng.CollectMigrations` output).
 3. Add `PUT /migrations/{version}` — overwrite SQL bodies; `409 Conflict`
    when applied + checksum mismatch (drift guard).
 
@@ -330,35 +330,35 @@ Fits local dev tooling / internal admin UI; **not** a deployed service.
 - **Add init / commit split.** Slot reservation prevents two sessions
   from picking the same timestamp.
 
-### What this implies for gindog the library
+### What this implies for peng the library
 
 This is **not** a "wrap the CLI" example anymore. It's a real library
 extension. Estimated 600–1000 LOC of new library code + ~400 LOC for
 the REST example. New surface needed:
 
-- **`MigrationSource` interface** — current `gindog.CollectMigrations(dir)`
+- **`MigrationSource` interface** — current `peng.CollectMigrations(dir)`
   becomes `FSSource` (one implementation); a new `DBSource` reads staged
   migrations from a table. `pg.Provider` takes a `Source` instead of a
   hard-coded directory.
-- **Session store** — likely a new sub-package `gindog/session` with
-  CRUD over `gindog_sessions` / `gindog_session_migrations` tables
-  (new migrations for gindog's own bookkeeping).
-- **Job runner** — `gindog/job` sub-package: state machine + worker;
-  jobs persisted to `gindog_jobs` table.
+- **Session store** — likely a new sub-package `peng/session` with
+  CRUD over `peng_sessions` / `peng_session_migrations` tables
+  (new migrations for peng's own bookkeeping).
+- **Job runner** — `peng/job` sub-package: state machine + worker;
+  jobs persisted to `peng_jobs` table.
 - **Preview-against-staged-SQL** — `p.SchemaPreview` currently mirrors
   live and applies whatever's in the migrations dir; needs an overload
-  that takes an in-memory `[]gindog.Migration` (the session's staged set).
+  that takes an in-memory `[]peng.Migration` (the session's staged set).
 - **Verify-token machinery** — small but cross-cutting.
 
 ### Open questions I raised (need user answers)
 
 1. **Where do sessions live?** In-memory (lost on restart) vs Redis
-   (new dep) vs `gindog_sessions` table (no new dep, couples to target
-   DB) vs pluggable. Lean: `gindog_sessions` table.
+   (new dep) vs `peng_sessions` table (no new dep, couples to target
+   DB) vs pluggable. Lean: `peng_sessions` table.
 
 2. **What does `session commit` durably write to?**
-   - The live `gindog/migrations/` directory on the server (FS is back).
-   - A new `gindog_session_migrations` table that `p.Up` learns to read
+   - The live `peng/migrations/` directory on the server (FS is back).
+   - A new `peng_session_migrations` table that `p.Up` learns to read
      from (no FS at all).
    - A pluggable `MigrationSource` interface — FS or DB, caller picks.
    
@@ -404,18 +404,18 @@ User was about to answer these `AskUserQuestion` items but interrupted
 the conversation to save context:
 
 ### Q1 — Where should sessions and jobs be persisted?
-- **(Recommended)** Postgres tables (`gindog_sessions`, `gindog_jobs`) —
-  no new infra dep, sits next to `gindog_migrations`, couples to target DB.
+- **(Recommended)** Postgres tables (`peng_sessions`, `peng_jobs`) —
+  no new infra dep, sits next to `peng_migrations`, couples to target DB.
 - Redis — faster, TTL on sessions, new dep, can't survive DB-only deploys.
 - In-memory only — simplest, fine for the example, lost on restart, no
   horizontal scale.
 - Pluggable store interface — Postgres + memory impls. Most flexible, most code.
 
 ### Q2 — How should migration SQL be stored between session commit and apply?
-- **(Recommended)** New `gindog_session_migrations` table; introduce
+- **(Recommended)** New `peng_session_migrations` table; introduce
   `MigrationSource` interface. Truly no-filesystem. Cleanest separation.
   Biggest library change, pays off.
-- Write to `gindog/migrations/` on session commit; existing flow takes
+- Write to `peng/migrations/` on session commit; existing flow takes
   over. Minimal library change, reuses current collector. But brings
   filesystem back as the source of truth — the thing we wanted to avoid.
 - Both — let the caller choose at Provider construction. Pluggable source
@@ -428,10 +428,10 @@ the conversation to save context:
   surface, but the most dangerous op (reset) has the weakest guardrails.
 
 ### Q4 — Real library feature, or kept as an example that ships its own session/job code?
-- **(Recommended)** Real library feature in gindog + example consumes it.
-  Sessions/jobs/sources land in gindog itself. Every consumer benefits
+- **(Recommended)** Real library feature in peng + example consumes it.
+  Sessions/jobs/sources land in peng itself. Every consumer benefits
   (future MCP tools, UIs). Bigger upfront cost.
-- All session/job logic lives in the example. gindog stays small; example
+- All session/job logic lives in the example. peng stays small; example
   is self-contained but heavier (~1000+ LOC). Hard to reuse from other servers.
 
 ---

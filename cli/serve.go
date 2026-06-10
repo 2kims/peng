@@ -13,26 +13,26 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/eventbus"
-	"github.com/2kims/gindog/server"
-	"github.com/2kims/gindog/server/handlers"
-	"github.com/2kims/gindog/transport/httpx"
-	"github.com/2kims/gindog/transport/ipc"
-	"github.com/2kims/gindog/pg"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/eventbus"
+	"github.com/2kims/peng/server"
+	"github.com/2kims/peng/server/handlers"
+	"github.com/2kims/peng/transport/httpx"
+	"github.com/2kims/peng/transport/ipc"
+	"github.com/2kims/peng/pg"
 )
 
-// runServe spins up gindog as a long-lived server.
+// runServe spins up peng as a long-lived server.
 //
 // Flags:
 //
 //	--ipc           Serve IPC over stdin/stdout (default if stdout is a pipe).
 //	--http <addr>   Serve HTTP on the given address (e.g. ":8080", "127.0.0.1:0").
 //	--no-db         Skip provider construction (smoke handlers only).
-//	--config <path> Override gindog.yaml location.
+//	--config <path> Override peng.yaml location.
 //
 // At least one transport must be enabled. Both can run concurrently in
-// one process — useful for letting gindog-tui attach via IPC while a
+// one process — useful for letting peng-tui attach via IPC while a
 // developer pokes the same server with curl.
 func runServe(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
@@ -47,9 +47,9 @@ func runServe(ctx context.Context, args []string) error {
 	fs.BoolVar(&enableIPC, "ipc", false, "serve IPC over stdin/stdout")
 	fs.StringVar(&httpAddr, "http", "", "serve HTTP on `addr`")
 	fs.BoolVar(&noDB, "no-db", false, "skip provider construction (smoke handlers only)")
-	fs.StringVar(&configPath, "config", defaultConfigPath, "gindog.yaml `path`")
+	fs.StringVar(&configPath, "config", defaultConfigPath, "peng.yaml `path`")
 	fs.StringVar(&liveDSNFlag, "live-dsn", "",
-		"`dsn` overriding gindog.yaml's database_url; lets the server start without a config file")
+		"`dsn` overriding peng.yaml's database_url; lets the server start without a config file")
 	fs.StringVar(&migrationsDir, "migrations-dir", "",
 		"override the migrations directory path (used with --live-dsn for yaml-less startup)")
 	var queriesDir string
@@ -68,20 +68,20 @@ func runServe(ctx context.Context, args []string) error {
 
 	// Build provider + resolve config. Three modes:
 	//   --no-db                              → no provider; meta-only.
-	//   --live-dsn provided (+ optional dir) → skip gindog.yaml entirely;
+	//   --live-dsn provided (+ optional dir) → skip peng.yaml entirely;
 	//                                          use flags. Lets viz spawn
 	//                                          the server with an
 	//                                          ephemeral config.
-	//   default                              → read gindog.yaml.
+	//   default                              → read peng.yaml.
 	var (
 		provider handlers.Provider
 		liveDSN  string
 	)
 	if migrationsDir == "" {
-		migrationsDir = gindog.DefaultMigrationsDir
+		migrationsDir = peng.DefaultMigrationsDir
 	}
 	if queriesDir == "" {
-		queriesDir = gindog.DefaultQueriesDir
+		queriesDir = peng.DefaultQueriesDir
 	}
 	switch {
 	case noDB:
@@ -89,7 +89,7 @@ func runServe(ctx context.Context, args []string) error {
 	case liveDSNFlag != "":
 		liveDSN = liveDSNFlag
 		cfg := &fileConfig{
-			Dialect:       gindog.DialectPostgres,
+			Dialect:       peng.DialectPostgres,
 			DatabaseURL:   liveDSNFlag,
 			MigrationsDir: migrationsDir,
 		}
@@ -97,7 +97,7 @@ func runServe(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		p, err := pg.NewProvider(gindog.Config{
+		p, err := pg.NewProvider(peng.Config{
 			Dialect:       cfg.Dialect,
 			MigrationsDir: migrationsDir,
 		}, pool)
@@ -123,7 +123,7 @@ func runServe(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		p, err := pg.NewProvider(gindog.Config{
+		p, err := pg.NewProvider(peng.Config{
 			Dialect:       cfg.Dialect,
 			MigrationsDir: cfg.MigrationsDir,
 			SeedsDir:      cfg.SeedsDir,
@@ -155,7 +155,7 @@ func runServe(ctx context.Context, args []string) error {
 
 	// fsnotify watcher publishes migration_added / migration_modified
 	// events when the migrations dir changes on disk (external edits,
-	// `gindog create` from another shell, etc.). IPC + HTTP clients see
+	// `peng create` from another shell, etc.). IPC + HTTP clients see
 	// these via /events; the handler-side publishes (e.g. POST /migrations)
 	// are already covered by the handler code itself.
 	if !noDB || migrationsDir != "" {
@@ -163,7 +163,7 @@ func runServe(ctx context.Context, args []string) error {
 		if err != nil {
 			// Non-fatal: log and continue. External-edit detection just
 			// won't fire; viz will need a manual refresh.
-			fmt.Fprintf(os.Stderr, "gindog serve: migration watcher disabled (%v)\n", err)
+			fmt.Fprintf(os.Stderr, "peng serve: migration watcher disabled (%v)\n", err)
 		} else {
 			defer stopWatcher()
 		}
@@ -189,7 +189,7 @@ func runServe(ctx context.Context, args []string) error {
 			return fmt.Errorf("listen %s: %w", httpAddr, err)
 		}
 		httpSrv = &http.Server{Handler: httpx.Wrap(mux)}
-		fmt.Fprintf(os.Stderr, "gindog serve: HTTP listening on %s\n", ln.Addr())
+		fmt.Fprintf(os.Stderr, "peng serve: HTTP listening on %s\n", ln.Addr())
 		go func() {
 			err := httpSrv.Serve(ln)
 			if errors.Is(err, http.ErrServerClosed) {
@@ -233,7 +233,7 @@ func watchMigrationsDir(dir string, bus *eventbus.Bus) (func(), error) {
 		return func() {}, nil
 	}
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		// Dir doesn't exist yet — that's fine, gindog create will make
+		// Dir doesn't exist yet — that's fine, peng create will make
 		// it. We don't watch a non-existent path because fsnotify on
 		// macOS / linux errors rather than waiting for creation.
 		return func() {}, nil

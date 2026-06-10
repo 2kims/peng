@@ -1,21 +1,21 @@
 # Changelog
 
-All notable changes to gindog are documented here. The format follows
+All notable changes to peng are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
 ## [1.0.0] — 2026-06-09
 
 The first tagged release. A complete Postgres migration + seed toolkit:
-library, CLI, MCP server, an interactive terminal UI (`gindog tui`), and
-a `gindog serve` IPC/HTTP server — shipped as a single binary bundle.
+library, CLI, MCP server, an interactive terminal UI (`peng tui`), and
+a `peng serve` IPC/HTTP server — shipped as a single binary bundle.
 
-### Added — terminal UI (`gindog tui`)
+### Added — terminal UI (`peng tui`)
 
-- **`gindog tui`** (formerly `gindog schema viz`) — a ratatui-based
-  explorer for your schema, migrations, and named queries. `gindog`
+- **`peng tui`** (formerly `peng schema viz`) — a ratatui-based
+  explorer for your schema, migrations, and named queries. `peng`
   with no subcommand launches it. The TUI spawns its own
-  `gindog serve --ipc` child process and drives every live operation
+  `peng serve --ipc` child process and drives every live operation
   (migration status, schema preview/diff, drift, query execution,
   file-watch events) over a framed-JSON IPC channel.
 - **Workspace tabs** — `Ctrl+T` opens a tab, `Ctrl+W` closes one, and
@@ -27,44 +27,44 @@ a `gindog serve` IPC/HTTP server — shipped as a single binary bundle.
   right, an editable `@param` form on the left, with a live SQL preview
   above the form. Text params are auto-quoted on substitution.
 
-### Added — `gindog serve` and named queries
+### Added — `peng serve` and named queries
 
-- **`gindog serve`** — a long-lived server exposing migration, schema,
+- **`peng serve`** — a long-lived server exposing migration, schema,
   drift, and query operations over two independent, combinable
   transports: `--ipc` (LSP-style framed JSON on stdin/stdout) and
   `--http=<addr>` (REST). Three provider modes: `--no-db`,
-  `--live-dsn`, or `gindog.yaml`-based. Watches the migrations dir and
+  `--live-dsn`, or `peng.yaml`-based. Watches the migrations dir and
   publishes add/modify/delete events.
-- **`gindog query`** — run named SQL queries from `.gindog/queries/`.
-  `gindog query list` enumerates them; `gindog query <name>` runs one,
+- **`peng query`** — run named SQL queries from `.peng/queries/`.
+  `peng query list` enumerates them; `peng query <name>` runs one,
   with `--param=value` flags binding `@params`.
 
 ### Added — env loading and configuration
 
-- **Env files are now loaded from `.gindog/` as well as the project
+- **Env files are now loaded from `.peng/` as well as the project
   root.** The cwd lookup happens first (so a project-root `.env` shared
-  with the rest of your stack continues to win), then `.gindog/` as a
+  with the rest of your stack continues to win), then `.peng/` as a
   fallback. The full priority is documented in `docs/configuration.md`.
   Process env still wins over both — the CI override contract is
   unchanged.
-- **`gindog init` scaffolds `.gindog/gindog.yaml` with `${GINDOG_DATABASE_URL}`** rather than `${DATABASE_URL}`. A namespaced env var dodges a
+- **`peng init` scaffolds `.peng/peng.yaml` with `${PENG_DATABASE_URL}`** rather than `${DATABASE_URL}`. A namespaced env var dodges a
   common dev-machine foot-gun where a direnv / `.envrc` / `.zshrc` for
-  another project leaves `DATABASE_URL` set and quietly hijacks gindog.
-  Switch back to `${DATABASE_URL}` by editing `.gindog/gindog.yaml` if
+  another project leaves `DATABASE_URL` set and quietly hijacks peng.
+  Switch back to `${DATABASE_URL}` by editing `.peng/peng.yaml` if
   you'd rather share the var with the rest of your stack.
-- **`gindog init` adds `.env.local` to the scaffolded `.gindog/.gitignore`** so credentials don't get committed by accident.
+- **`peng init` adds `.env.local` to the scaffolded `.peng/.gitignore`** so credentials don't get committed by accident.
 - **`examples/collab/`** — an 18-table collaboration platform schema
   (orgs, users, teams, projects, issues with threaded comments, chat
   with threaded messages + reactions, audit log) plus a Go seed using
   [gofakeit](https://github.com/brianvoe/gofakeit) that populates
-  ~8000 rows. Designed to give `gindog tui` rich material —
+  ~8000 rows. Designed to give `peng tui` rich material —
   multiple M:N joins, two self-referencing FKs. Includes a
   one-shot-Makefile so `make demo` brings up everything end-to-end.
 
 ### Migrated
 
 - `examples/collab/` and `examples/saas/` updated to use
-  `GINDOG_DATABASE_URL` in `gindog.yaml`, Makefile, READMEs, and
+  `PENG_DATABASE_URL` in `peng.yaml`, Makefile, READMEs, and
   `.env.example` files.
 
 ### Breaking changes (vs. the 0.x prototype)
@@ -74,31 +74,31 @@ relative to the 0.x prototype. See
 [docs/upgrading-from-v0.x.md](docs/upgrading-from-v0.x.md) for the
 step-by-step migration path.
 
-- **No per-project gindog binary.** `gindog init` no longer scaffolds
-  `cmd/gindog/main.go`. The prebuilt CLI handles every operation,
+- **No per-project peng binary.** `peng init` no longer scaffolds
+  `cmd/peng/main.go`. The prebuilt CLI handles every operation,
   including seed application. The MCP client config now points at the
-  single `gindog` binary on PATH instead of a project-local build.
-- **`gindog/` → `.gindog/`.** All gindog-managed files move under a
-  dot-prefixed, self-contained Go module (`module gindog-cli`). The
+  single `peng` binary on PATH instead of a project-local build.
+- **`peng/` → `.peng/`.** All peng-managed files move under a
+  dot-prefixed, self-contained Go module (`module peng-cli`). The
   parent project's `go.mod` is no longer involved.
 - **`pg.RegisterSeed` and `pg.SeedFunc` removed.** Seeds are
   path-based and discovered from disk at apply time. `generator.WriteRegistry`
   and the `seeds/registry.go` codegen path are deleted with them.
-- **Two seed shapes.** `gindog seed create <name>` now scaffolds a
-  single `.gindog/seeds/<v>_<name>.sql` (SQL seed, runs inline via
+- **Two seed shapes.** `peng seed create <name>` now scaffolds a
+  single `.peng/seeds/<v>_<name>.sql` (SQL seed, runs inline via
   pgx). Pass `--go` for the Go-package shape under
-  `.gindog/seeds/<v>_<name>/`. The runner filename changes from
+  `.peng/seeds/<v>_<name>/`. The runner filename changes from
   `runner.go` to `seed.go`.
 - **Go seed signature changes.** From
   `Run(ctx context.Context, tx pgx.Tx) error` to
   `Run(ctx context.Context, conn *pgx.Conn) error`. The seed-runner
-  subprocess opens its own connection from `GINDOG_DSN`; seed authors
+  subprocess opens its own connection from `PENG_DSN`; seed authors
   manage their own transactions inside `Run` when atomicity matters.
 
 ### Added
 
-- **`gindog build`** — compiles the seed-runner binary at
-  `.gindog/bin/seed-runner` by generating a dispatcher main, running
+- **`peng build`** — compiles the seed-runner binary at
+  `.peng/bin/seed-runner` by generating a dispatcher main, running
   `go mod tidy`, then `go build` with `CGO_ENABLED=0`. Supports
   `--target os/arch` for cross-compilation so CI can build artifacts
   for Go-less runtime hosts.
@@ -109,12 +109,12 @@ step-by-step migration path.
   path-based discovery API that replaces the in-process registry.
 - **`pg.ErrNoSeedRunner`** — returned when a Go seed is applied
   without a configured SeedRunner.
-- **`gindog.SeedRunnerModule` + `gindog.SeedRunnerBinName`** — exported
-  constants for the `.gindog/go.mod` module name and binary filename.
-- **`gindog seed apply` auto-rebuilds the seed-runner** when it
+- **`peng.SeedRunnerModule` + `peng.SeedRunnerBinName`** — exported
+  constants for the `.peng/go.mod` module name and binary filename.
+- **`peng seed apply` auto-rebuilds the seed-runner** when it
   detects a stale binary and `go` is on PATH (a dev-loop convenience;
   CI/prod hosts without Go get a clear error directing them to run
-  `gindog build` first).
+  `peng build` first).
 - **[docs/upgrading-from-v0.x.md](docs/upgrading-from-v0.x.md)** —
   step-by-step upgrade guide.
 
@@ -124,20 +124,20 @@ step-by-step migration path.
   `pg.findSeedByName`, `pg.augmentMissingSeedError`
 - `generator.WriteRegistry`, `generator/registry.go`,
   `generator/registry_test.go`
-- The `gindog/seeds/registry.go` scaffold step from `gindog init`
-- The `gindog/cmd/main.go` scaffold step from `gindog init`
+- The `peng/seeds/registry.go` scaffold step from `peng init`
+- The `peng/cmd/main.go` scaffold step from `peng init`
 - The `runner.go` filename convention for Go seeds
 
 
 ### Added — schema preview
 
 - **`pg.Provider.SchemaPreview(ctx, liveDSN, scratchDSN)`** —
-  simulates `gindog up` without touching live. Mirrors the live
-  database's schema AND its `gindog_migrations` bookkeeping rows
+  simulates `peng up` without touching live. Mirrors the live
+  database's schema AND its `peng_migrations` bookkeeping rows
   onto `scratchDSN`, captures the pre-state, applies pending
   migrations on scratch, captures the post-state, returns a unified
   diff of before vs after.
-- **`gindog schema preview --scratch-dsn=<dsn> [--live-dsn=<dsn>]`**
+- **`peng schema preview --scratch-dsn=<dsn> [--live-dsn=<dsn>]`**
   CLI wrapper. Use for code review / PR checks: "what will running
   these migrations do?"
 - **`schema_preview` MCP tool** — returns `{will_change: bool,
@@ -150,25 +150,25 @@ step-by-step migration path.
 
 - **`pg.Provider.SchemaDiff(ctx, liveDSN, scratchDSN)`** — applies
   every migration against `scratchDSN` (must be a separate, empty
-  database — gindog does not create or drop it), pg_dumps both `live`
+  database — peng does not create or drop it), pg_dumps both `live`
   and `scratch`, normalizes pg_dump noise (psql metacommands, SET
   statements, comments, blank lines) out, returns a unified diff.
   Empty string when the schemas match. Detects out-of-band manual
   edits to the live database.
-- **`gindog schema diff --scratch-dsn=<dsn> [--live-dsn=<dsn>]`** —
+- **`peng schema diff --scratch-dsn=<dsn> [--live-dsn=<dsn>]`** —
   CLI wrapper. Exits 0 with a "no drift" message when schemas match;
   prints the diff and exits 1 when they don't (CI-gating).
 - **`schema_diff` MCP tool** — same as the CLI command; returns
   `{drift: bool, diff: string}`.
-- Scoping decision: gindog does NOT auto-create or drop the scratch
+- Scoping decision: peng does NOT auto-create or drop the scratch
   database. The user provides one — common patterns: `createdb
-  gindog_diff_scratch && gindog schema diff ...`, or point at a fresh
+  peng_diff_scratch && peng schema diff ...`, or point at a fresh
   testcontainers Postgres. Auto-magic for db creation/cleanup is left
   to a future enhancement.
 
 ### Added — schema snapshots (#6 from the audit)
 
-- **`gindog.Snapshot`** — a point-in-time schema dump with metadata
+- **`peng.Snapshot`** — a point-in-time schema dump with metadata
   (dialect, head_version, dumped_at, db_version) and SQL body.
   Snapshots are NOT migrations — they're a separate concept that
   preserves migration immutability (which #5's drift detection needs).
@@ -176,20 +176,20 @@ step-by-step migration path.
   --schema-only` (with bookkeeping tables excluded), strips psql
   metacommands that newer pg_dump versions emit, returns a Snapshot.
 - **`pg.Provider.SchemaApply(ctx, snap)`** — runs the snapshot SQL
-  against a fresh database, then backfills gindog_migrations rows for
+  against a fresh database, then backfills peng_migrations rows for
   every migration with version <= snap.HeadVersion (empty checksum
   sentinel — drift detection ignores empty checksums). Refuses
   non-fresh databases.
-- **`gindog schema dump [--output gindog/schema.sql]`** + **`gindog
-  schema apply [--file gindog/schema.sql]`** CLI commands. The
+- **`peng schema dump [--output peng/schema.sql]`** + **`peng
+  schema apply [--file peng/schema.sql]`** CLI commands. The
   intended workflow:
   ```
-  gindog schema dump                # periodically, commit gindog/schema.sql
+  peng schema dump                # periodically, commit peng/schema.sql
   
   # in new envs:
   createdb myapp
-  gindog schema apply               # fast-forward to the snapshot
-  gindog up                         # apply anything since
+  peng schema apply               # fast-forward to the snapshot
+  peng up                         # apply anything since
   ```
 - **MCP tools** `schema_dump` (read-only) and `schema_apply` (gated by
   `confirm:true`).
@@ -202,67 +202,67 @@ step-by-step migration path.
 - `pg.Provider.withConnAndLock` now explicitly sets `search_path =
   public` on every checked-out connection. Newer postgres images
   (17+) and pg_dump (14+) can leave connections with empty
-  search_path, which broke unqualified `INSERT INTO gindog_migrations`
+  search_path, which broke unqualified `INSERT INTO peng_migrations`
   in sqlc-generated code. Belt-and-suspenders: ensureTablesSQL also
-  uses `public.gindog_migrations` qualification.
+  uses `public.peng_migrations` qualification.
 
 ### Added — drift detection (#5 from the audit)
 
-- **`gindog_migrations.checksum`** — SHA-256 of `up.sql` stored at apply
+- **`peng_migrations.checksum`** — SHA-256 of `up.sql` stored at apply
   time. Migration of existing tables is automatic via
   `ADD COLUMN IF NOT EXISTS`.
-- **`pg.Provider.Drift(ctx)`** — returns a `gindog.DriftReport` with
+- **`pg.Provider.Drift(ctx)`** — returns a `peng.DriftReport` with
   every issue found:
   - `DriftChecksumChanged` — applied migration whose file was edited
   - `DriftOrphaned` — applied row whose `.up.sql` is missing
   - `DriftOutOfOrder` — pending migration older than the current head
-- **`gindog drift` CLI command** — same report as text or `--json`;
+- **`peng drift` CLI command** — same report as text or `--json`;
   exits non-zero when any issue exists (CI-friendly).
-- **`gindog status` now flags** `⚠ checksum_changed` and `⊘ out_of_order`
-  per row, with a summary line pointing to `gindog drift`.
+- **`peng status` now flags** `⚠ checksum_changed` and `⊘ out_of_order`
+  per row, with a summary line pointing to `peng drift`.
 - **`drift_check` MCP tool** — same report exposed to LLMs.
-- **`pg.WithOutOfOrder(gindog.OutOfOrderPolicy)`** — controls Up's
+- **`pg.WithOutOfOrder(peng.OutOfOrderPolicy)`** — controls Up's
   behavior on out-of-order pendings:
-  - `gindog.OutOfOrderError` (**default**) — Up errors before
+  - `peng.OutOfOrderError` (**default**) — Up errors before
     applying any out-of-order migration. User must rebase.
-  - `gindog.OutOfOrderWarn` — Up logs a warning and applies anyway.
-- New types in gindog root: `MigrationRecord.Checksum`,
+  - `peng.OutOfOrderWarn` — Up logs a warning and applies anyway.
+- New types in peng root: `MigrationRecord.Checksum`,
   `MigrationStatus.{AppliedChecksum,CurrentChecksum,ChecksumChanged,OutOfOrder}`,
   `DriftKind`, `DriftIssue`, `DriftReport`, `OutOfOrderPolicy`.
 
 ### Changed (breaking — second wave)
 
 - **Per-dialect packages.** All dialect-specific code (Provider, seed
-  registration, store, lock) moved from the root `gindog` package to
-  `gindog/pg`. The root package now holds only dialect-agnostic
+  registration, store, lock) moved from the root `peng` package to
+  `peng/pg`. The root package now holds only dialect-agnostic
   types: `Config`, `Migration`, `MigrationStatus`, `SeedStatus`,
   `SeedRunResult`, `ApplySeedOption`, `WithForce`, `MigrationRecord`,
   `SeedRecord`. Future dialects (sqlite, mysql) will land as sibling
   packages without disturbing pg users.
-- `gindog.NewProvider` → `pg.NewProvider`
-- `gindog.WithLogger` / `WithStore` / `WithLocker` / `WithoutLocker` /
+- `peng.NewProvider` → `pg.NewProvider`
+- `peng.WithLogger` / `WithStore` / `WithLocker` / `WithoutLocker` /
   `WithIsolationLevel` / `WithRetry` → `pg.With*`
-- `gindog.RetryPolicy` → `pg.RetryPolicy`
-- `gindog.SeedFunc` (was `func(ctx, pgx.Tx) error`) → `pg.SeedFunc`
-- `gindog.RegisterSeed` / `GlobalSeeds` → `pg.RegisterSeed` / `pg.GlobalSeeds`
-- `gindog/store` package → merged into `gindog/pg`
-- `gindog/lock` package → merged into `gindog/pg`
-- The auto-generated `gindog/seeds/registry.go` now imports
-  `github.com/2kims/gindog/pg` and calls `pg.RegisterSeed`. Run
-  `gindog generate` after upgrading to regenerate.
+- `peng.RetryPolicy` → `pg.RetryPolicy`
+- `peng.SeedFunc` (was `func(ctx, pgx.Tx) error`) → `pg.SeedFunc`
+- `peng.RegisterSeed` / `GlobalSeeds` → `pg.RegisterSeed` / `pg.GlobalSeeds`
+- `peng/store` package → merged into `peng/pg`
+- `peng/lock` package → merged into `peng/pg`
+- The auto-generated `peng/seeds/registry.go` now imports
+  `github.com/2kims/peng/pg` and calls `pg.RegisterSeed`. Run
+  `peng generate` after upgrading to regenerate.
 
 ### Migration guide
 
 ```go
 // before:
-import "github.com/2kims/gindog"
-p, _ := gindog.NewProvider(cfg, pool)
-gindog.RegisterSeed("v1", "demo", fn)
+import "github.com/2kims/peng"
+p, _ := peng.NewProvider(cfg, pool)
+peng.RegisterSeed("v1", "demo", fn)
 
 // after:
 import (
-    "github.com/2kims/gindog"
-    "github.com/2kims/gindog/pg"
+    "github.com/2kims/peng"
+    "github.com/2kims/peng/pg"
 )
 p, _ := pg.NewProvider(cfg, pool)
 pg.RegisterSeed("v1", "demo", fn)
@@ -270,7 +270,7 @@ pg.RegisterSeed("v1", "demo", fn)
 
 ### Changed (breaking — first wave, pgxpool migration)
 
-- **`gindog.NewProvider` now takes `*pgxpool.Pool` instead of `*sql.DB`.**
+- **`peng.NewProvider` now takes `*pgxpool.Pool` instead of `*sql.DB`.**
   pgxpool is pgx-native, type-safe, and supports proper connection
   pooling. The MCP server can now share a single pool across all tool
   calls (#11 from the audit).
@@ -283,21 +283,21 @@ pg.RegisterSeed("v1", "demo", fn)
   `*Context` variants. Custom Store implementations need rewriting.
 - **`lock.SessionLocker` now takes `*pgxpool.Conn`** instead of
   `*sql.Conn`.
-- **`gindog seed create` runner template uses `pgx.Tx`.** Old
+- **`peng seed create` runner template uses `pgx.Tx`.** Old
   templates from earlier versions need updating manually.
 - **Internal sqlc generation uses `sql_package: pgx/v5`.** User seeds
-  generated by gindog also emit pgx-mode code.
+  generated by peng also emit pgx-mode code.
 
 ### Migration guide (0.1.0-dev → unreleased)
 
 ```go
 // before:
 db, _ := sql.Open("pgx", dsn)
-p, _ := gindog.NewProvider(cfg, db)
+p, _ := peng.NewProvider(cfg, db)
 
 // after:
 pool, _ := pgxpool.New(ctx, dsn)
-p, _ := gindog.NewProvider(cfg, pool)
+p, _ := peng.NewProvider(cfg, pool)
 ```
 
 ```go
@@ -324,33 +324,33 @@ docs under `docs/`.
 
 ### Added
 
-- **Core library** (`github.com/2kims/gindog`) — `Provider` with
+- **Core library** (`github.com/2kims/peng`) — `Provider` with
   `Up`/`Down`/`Status`, `ApplySeed`/`ApplyAllSeeds`/`SeedStatus`,
   functional options (`WithLogger`, `WithStore`, `WithLocker`,
   `WithoutLocker`).
 - **Postgres `Store`** backed by sqlc-generated CRUD against
-  `gindog_migrations` and `gindog_seeds`. Every migration and seed
+  `peng_migrations` and `peng_seeds`. Every migration and seed
   runs its user SQL plus its bookkeeping row in the same transaction
   — partial application is structurally impossible.
 - **`SessionLocker`** with a Postgres advisory-lock implementation
-  that serializes concurrent gindog invocations against the same
-  database. Default key derived from FNV hash of "gindog".
-- **CLI** at `cmd/gindog`. Commands: `init`, `create`, `up`, `down`,
+  that serializes concurrent peng invocations against the same
+  database. Default key derived from FNV hash of "peng".
+- **CLI** at `cmd/peng`. Commands: `init`, `create`, `up`, `down`,
   `redo`, `reset`, `status`, `seed create/apply/status`, `generate`,
   `watch`, `validate`, `mcp`, `version`. `--json` mode where useful.
   pflag-based flag parsing so `--flag` works in any position.
 - **`.env` file precedence**: `.env.local` > `.env.<env>` > `.env`;
   process environment always wins. Selected via `--env=<name>` or
-  `GINDOG_ENV`.
+  `PENG_ENV`.
 - **Per-seed Go packages**. Each seed lives at
-  `gindog/seeds/<version>_<name>/` containing user-edited `query.sql`
+  `peng/seeds/<version>_<name>/` containing user-edited `query.sql`
   + `runner.go` and sqlc-generated `query.sql.go`. An auto-generated
   `registry.go` imports every seed package; user's
-  `cmd/gindog/main.go` blank-imports the registry.
+  `cmd/peng/main.go` blank-imports the registry.
 - **Generation pipeline** (`generator`). `WriteConfig` emits the
-  gindog-managed `gindog/sqlc.yaml`, `WriteRegistry` rewrites the
+  peng-managed `peng/sqlc.yaml`, `WriteRegistry` rewrites the
   seed registry, `Run` invokes `sqlc generate`.
-- **MCP stdio server** (`gindog mcp`) exposing 12 tools — destructive
+- **MCP stdio server** (`peng mcp`) exposing 12 tools — destructive
   ones (`migrate_down`, `migrate_redo`, `migrate_reset`) gated by
   `confirm:true` at both schema and runtime level.
 - **Distribution**: `go install`, prebuilt binaries via goreleaser on
@@ -370,9 +370,9 @@ docs under `docs/`.
   proved against a second dialect.
 - The MCP server opens a fresh DB connection per tool call (no
   pooling).
-- `gindog watch` polls (default 500ms). fsnotify-based watching is
+- `peng watch` polls (default 500ms). fsnotify-based watching is
   on the roadmap.
 - No drift detection (no comparison between declared schema and
   live DB).
 
-[1.0.0]: https://github.com/2kims/gindog/releases/tag/v1.0.0
+[1.0.0]: https://github.com/2kims/peng/releases/tag/v1.0.0

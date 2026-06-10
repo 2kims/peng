@@ -75,7 +75,7 @@ func TestDiscoverSeeds_MissingDirReturnsEmpty(t *testing.T) {
 }
 
 func TestWriteConfig_EmptySeeds(t *testing.T) {
-	dot := t.TempDir() // stands in for gindog
+	dot := t.TempDir() // stands in for peng
 	if err := os.MkdirAll(filepath.Join(dot, "seeds"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestWriteConfig_EmptySeeds(t *testing.T) {
 }
 
 func TestWriteConfig_OneBlockPerSeed(t *testing.T) {
-	dot := t.TempDir() // gindog
+	dot := t.TempDir() // peng
 	seedsDir := filepath.Join(dot, "seeds")
 	mkSeedDir(t, seedsDir, "20260603160000_demo_org", true)
 	mkSeedDir(t, seedsDir, "20260603160500_users", true)

@@ -14,8 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/2kims/gindog/cli"
-	"github.com/2kims/gindog/internal/integtest"
+	"github.com/2kims/peng/cli"
+	"github.com/2kims/peng/internal/integtest"
 )
 
 // TestV1_FullFlow_SQLSeed exercises the v1 user journey end-to-end:
@@ -28,28 +28,28 @@ func TestV1_FullFlow_SQLSeed(t *testing.T) {
 	defer pool.Close()
 
 	root := chdirToTempProject(t, "v1.example")
-	writeGindogYAML(t, root, dsn)
+	writePengYAML(t, root, dsn)
 
 	ctx := context.Background()
 
-	// 1. init scaffolds .gindog/{migrations,seeds,gindog.yaml,go.mod,.gitignore}
+	// 1. init scaffolds .peng/{migrations,seeds,peng.yaml,go.mod,.gitignore}
 	mustDispatch(t, ctx, "init")
 	for _, p := range []string{
-		".gindog/migrations/.gitkeep",
-		".gindog/seeds/.gitkeep",
-		".gindog/go.mod",
-		".gindog/.gitignore",
+		".peng/migrations/.gitkeep",
+		".peng/seeds/.gitkeep",
+		".peng/go.mod",
+		".peng/.gitignore",
 	} {
 		if _, err := os.Stat(filepath.Join(root, p)); err != nil {
 			t.Fatalf("init missing %s: %v", p, err)
 		}
 	}
-	// init overwrites gindog.yaml — restore the test DSN.
-	writeGindogYAML(t, root, dsn)
+	// init overwrites peng.yaml — restore the test DSN.
+	writePengYAML(t, root, dsn)
 
-	// 2. create writes a migration pair under .gindog/migrations
+	// 2. create writes a migration pair under .peng/migrations
 	mustDispatch(t, ctx, "create", "create_widgets")
-	upMatches, _ := filepath.Glob(filepath.Join(root, ".gindog", "migrations", "*_create_widgets.up.sql"))
+	upMatches, _ := filepath.Glob(filepath.Join(root, ".peng", "migrations", "*_create_widgets.up.sql"))
 	if len(upMatches) != 1 {
 		t.Fatalf("expected one up migration, got %d", len(upMatches))
 	}
@@ -65,12 +65,12 @@ func TestV1_FullFlow_SQLSeed(t *testing.T) {
 	// 3. up applies the migration; pass --no-preview so no stdin prompt
 	mustDispatch(t, ctx, "up", "--no-preview")
 	if !tableExists(t, pool, "widgets") {
-		t.Fatal("widgets table missing after `gindog up`")
+		t.Fatal("widgets table missing after `peng up`")
 	}
 
 	// 4. seed create defaults to a top-level SQL seed
 	mustDispatch(t, ctx, "seed", "create", "seed_one_widget")
-	seedMatches, _ := filepath.Glob(filepath.Join(root, ".gindog", "seeds", "*_seed_one_widget.sql"))
+	seedMatches, _ := filepath.Glob(filepath.Join(root, ".peng", "seeds", "*_seed_one_widget.sql"))
 	if len(seedMatches) != 1 {
 		t.Fatalf("expected one SQL seed, got %d", len(seedMatches))
 	}
@@ -93,11 +93,11 @@ func TestV1_FullFlow_SQLSeed(t *testing.T) {
 }
 
 // TestV1_FullFlow_GoSeed adds the Go-seed leg: scaffold a Go seed,
-// `gindog build` it, then `gindog seed apply`. Requires the `go`
+// `peng build` it, then `peng seed apply`. Requires the `go`
 // toolchain on PATH (skipped otherwise).
 func TestV1_FullFlow_GoSeed(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("`go` not on PATH; skipping gindog build leg")
+		t.Skip("`go` not on PATH; skipping peng build leg")
 	}
 
 	pool := integtest.StartPostgres(t)
@@ -105,14 +105,14 @@ func TestV1_FullFlow_GoSeed(t *testing.T) {
 	defer pool.Close()
 
 	root := chdirToTempProject(t, "v1.example")
-	writeGindogYAML(t, root, dsn)
+	writePengYAML(t, root, dsn)
 
 	ctx := context.Background()
 	mustDispatch(t, ctx, "init")
-	writeGindogYAML(t, root, dsn)
+	writePengYAML(t, root, dsn)
 
 	mustDispatch(t, ctx, "create", "create_widgets")
-	upMatches, _ := filepath.Glob(filepath.Join(root, ".gindog", "migrations", "*_create_widgets.up.sql"))
+	upMatches, _ := filepath.Glob(filepath.Join(root, ".peng", "migrations", "*_create_widgets.up.sql"))
 	if err := os.WriteFile(upMatches[0],
 		[]byte("CREATE TABLE widgets (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL);"), 0o644); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestV1_FullFlow_GoSeed(t *testing.T) {
 
 	// Scaffold the Go seed with --skip-generate (no sqlc subprocess).
 	mustDispatch(t, ctx, "seed", "create", "--go", "--skip-generate", "go_seed")
-	seedMatches, _ := filepath.Glob(filepath.Join(root, ".gindog", "seeds", "*_go_seed"))
+	seedMatches, _ := filepath.Glob(filepath.Join(root, ".peng", "seeds", "*_go_seed"))
 	if len(seedMatches) != 1 {
 		t.Fatalf("expected one Go seed dir, got %d", len(seedMatches))
 	}
@@ -154,7 +154,7 @@ func Run(ctx context.Context, conn *pgx.Conn) error {
 
 	// build compiles the seed-runner.
 	mustDispatch(t, ctx, "build")
-	binPath := filepath.Join(root, ".gindog", "bin", "seed-runner")
+	binPath := filepath.Join(root, ".peng", "bin", "seed-runner")
 	if _, err := os.Stat(binPath); err != nil {
 		t.Fatalf("seed-runner not built: %v", err)
 	}
@@ -166,7 +166,7 @@ func Run(ctx context.Context, conn *pgx.Conn) error {
 	}
 }
 
-// TestV1_BuildCrossCompile exercises `gindog build --target linux/amd64`
+// TestV1_BuildCrossCompile exercises `peng build --target linux/amd64`
 // on the macOS or Linux host. The output binary is named with the OS/
 // arch suffix and coexists with a host build. Pure file-system checks
 // after a successful go build — no Postgres needed.
@@ -175,14 +175,14 @@ func TestV1_BuildCrossCompile(t *testing.T) {
 		t.Skip("`go` not on PATH; skipping cross-compile leg")
 	}
 	root := chdirToTempProject(t, "v1.crosscompile")
-	writeGindogYAML(t, root, "postgres://unused")
+	writePengYAML(t, root, "postgres://unused")
 	ctx := context.Background()
 	mustDispatch(t, ctx, "init")
-	writeGindogYAML(t, root, "postgres://unused")
+	writePengYAML(t, root, "postgres://unused")
 
 	// Scaffold a minimal Go seed so build has something to compile.
 	mustDispatch(t, ctx, "seed", "create", "--go", "--skip-generate", "demo")
-	seedMatches, _ := filepath.Glob(filepath.Join(root, ".gindog", "seeds", "*_demo"))
+	seedMatches, _ := filepath.Glob(filepath.Join(root, ".peng", "seeds", "*_demo"))
 	if len(seedMatches) != 1 {
 		t.Fatalf("expected one Go seed dir, got %d", len(seedMatches))
 	}
@@ -190,7 +190,7 @@ func TestV1_BuildCrossCompile(t *testing.T) {
 	_ = os.Remove(filepath.Join(seedMatches[0], "query.sql"))
 
 	mustDispatch(t, ctx, "build", "--target", "linux/amd64")
-	target := filepath.Join(root, ".gindog", "bin", "seed-runner-linux-amd64")
+	target := filepath.Join(root, ".peng", "bin", "seed-runner-linux-amd64")
 	if _, err := os.Stat(target); err != nil {
 		t.Fatalf("cross-compiled binary missing: %v", err)
 	}
@@ -216,13 +216,13 @@ func chdirToTempProject(t *testing.T, modulePath string) string {
 	return dir
 }
 
-func writeGindogYAML(t *testing.T, root, dsn string) {
+func writePengYAML(t *testing.T, root, dsn string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(root, ".gindog"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".peng"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	yaml := fmt.Sprintf("dialect: postgres\ndatabase_url: %s\n", dsn)
-	if err := os.WriteFile(filepath.Join(root, ".gindog", "gindog.yaml"),
+	if err := os.WriteFile(filepath.Join(root, ".peng", "peng.yaml"),
 		[]byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}

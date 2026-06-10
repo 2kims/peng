@@ -120,16 +120,16 @@ func TestLoadDotenvFiles_NoFilesIsOK(t *testing.T) {
 	loadDotenvFiles("missing") // should not panic
 }
 
-// TestLoadDotenvFiles_GindogDirIsRead covers the v1 addition: env
-// files inside .gindog/ are loaded as a fallback when the cwd doesn't
+// TestLoadDotenvFiles_PengDirIsRead covers the v1 addition: env
+// files inside .peng/ are loaded as a fallback when the cwd doesn't
 // have a corresponding file.
-func TestLoadDotenvFiles_GindogDirIsRead(t *testing.T) {
+func TestLoadDotenvFiles_PengDirIsRead(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".gindog"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".peng"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".gindog", ".env"),
-		[]byte("FROM_GINDOG_DIR=yes\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".peng", ".env"),
+		[]byte("FROM_PENG_DIR=yes\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -138,29 +138,29 @@ func TestLoadDotenvFiles_GindogDirIsRead(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	os.Unsetenv("FROM_GINDOG_DIR")
-	t.Cleanup(func() { os.Unsetenv("FROM_GINDOG_DIR") })
+	os.Unsetenv("FROM_PENG_DIR")
+	t.Cleanup(func() { os.Unsetenv("FROM_PENG_DIR") })
 
 	loadDotenvFiles("")
 
-	if got := os.Getenv("FROM_GINDOG_DIR"); got != "yes" {
-		t.Errorf("FROM_GINDOG_DIR = %q, want yes (.gindog/.env should be loaded)", got)
+	if got := os.Getenv("FROM_PENG_DIR"); got != "yes" {
+		t.Errorf("FROM_PENG_DIR = %q, want yes (.peng/.env should be loaded)", got)
 	}
 }
 
-// TestLoadDotenvFiles_CwdWinsOverGindogDir confirms the priority rule:
+// TestLoadDotenvFiles_CwdWinsOverPengDir confirms the priority rule:
 // when the same tier exists at both locations, cwd wins.
-func TestLoadDotenvFiles_CwdWinsOverGindogDir(t *testing.T) {
+func TestLoadDotenvFiles_CwdWinsOverPengDir(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".gindog"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".peng"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".env"),
 		[]byte("PICK_ME=fromCwd\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".gindog", ".env"),
-		[]byte("PICK_ME=fromGindogDir\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".peng", ".env"),
+		[]byte("PICK_ME=fromPengDir\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -175,25 +175,25 @@ func TestLoadDotenvFiles_CwdWinsOverGindogDir(t *testing.T) {
 	loadDotenvFiles("")
 
 	if got := os.Getenv("PICK_ME"); got != "fromCwd" {
-		t.Errorf("PICK_ME = %q, want fromCwd (project-root .env wins over .gindog/.env)", got)
+		t.Errorf("PICK_ME = %q, want fromCwd (project-root .env wins over .peng/.env)", got)
 	}
 }
 
-// TestLoadDotenvFiles_CwdLocalWinsOverGindogLocal asserts that the
+// TestLoadDotenvFiles_CwdLocalWinsOverPengLocal asserts that the
 // tier ordering (.env.local > .env > ...) is preserved across the
-// new dual-location lookup. A .gindog/.env.local should NOT be able
+// new dual-location lookup. A .peng/.env.local should NOT be able
 // to set a value that the cwd .env.local sets to something else.
-func TestLoadDotenvFiles_CwdLocalWinsOverGindogLocal(t *testing.T) {
+func TestLoadDotenvFiles_CwdLocalWinsOverPengLocal(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".gindog"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".peng"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".env.local"),
 		[]byte("KEY=cwdLocal\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".gindog", ".env.local"),
-		[]byte("KEY=gindogLocal\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".peng", ".env.local"),
+		[]byte("KEY=pengLocal\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

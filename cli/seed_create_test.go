@@ -34,12 +34,12 @@ func TestRunSeedCreate_DefaultWritesSQLFile(t *testing.T) {
 	if err := runSeedCreateTo(context.Background(), &buf, []string{"demo_users"}); err != nil {
 		t.Fatal(err)
 	}
-	matches, _ := filepath.Glob(filepath.Join(dir, ".gindog", "seeds", "*_demo_users.sql"))
+	matches, _ := filepath.Glob(filepath.Join(dir, ".peng", "seeds", "*_demo_users.sql"))
 	if len(matches) != 1 {
 		t.Fatalf("expected 1 SQL seed file, got %d", len(matches))
 	}
 	// Default scaffolding must NOT create a Go seed dir.
-	dirMatches, _ := filepath.Glob(filepath.Join(dir, ".gindog", "seeds", "*_demo_users"))
+	dirMatches, _ := filepath.Glob(filepath.Join(dir, ".peng", "seeds", "*_demo_users"))
 	for _, m := range dirMatches {
 		fi, _ := os.Stat(m)
 		if fi != nil && fi.IsDir() {
@@ -54,7 +54,7 @@ func TestRunSeedCreate_GoFlagWritesGoSeedPackage(t *testing.T) {
 	if err := runSeedCreateTo(context.Background(), &buf, []string{"--go", "--skip-generate", "demo_users"}); err != nil {
 		t.Fatal(err)
 	}
-	matches, _ := filepath.Glob(filepath.Join(dir, ".gindog", "seeds", "*_demo_users"))
+	matches, _ := filepath.Glob(filepath.Join(dir, ".peng", "seeds", "*_demo_users"))
 	if len(matches) != 1 {
 		t.Fatalf("expected 1 seed dir, got %d", len(matches))
 	}
@@ -82,7 +82,7 @@ func TestRunSeedCreate_ErrorsOnDuplicate(t *testing.T) {
 	// Second create at the same name within the same timestamp second would
 	// collide. The timestamp is per-second; sleeping would slow tests, so
 	// we test the OS-level collision by passing the SAME name immediately
-	// — gindog should report the existing-dir error.
+	// — peng should report the existing-dir error.
 	err := runSeedCreateTo(context.Background(), &bytes.Buffer{}, []string{"--skip-generate", "dup"})
 	// If the second call happened to land in a different second, the dirs
 	// differ and there's no error — skip in that rare case.

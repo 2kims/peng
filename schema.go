@@ -1,12 +1,12 @@
-package gindog
+package peng
 
 // Schema is the dialect-agnostic structural model of a database used
-// by `gindog tui` and by gindog-tui over the JSON wire
+// by `peng tui` and by peng-tui over the JSON wire
 // protocol. Each dialect implements its own SchemaModel(ctx) method
 // returning this shape.
 //
 // Phase 0 populates Tables, ForeignKeys. Views, Functions, Enums,
-// and per-Index detail can be filled in later — gindog-tui tolerates
+// and per-Index detail can be filled in later — peng-tui tolerates
 // empty slices.
 type Schema struct {
 	// Version of the wire format. Bumped on breaking shape changes;
@@ -22,8 +22,8 @@ type Schema struct {
 	ForeignKeys []ForeignKey `json:"foreign_keys"`
 }
 
-// SchemaWireVersion is the current Schema.Version emitted by gindog.
-// gindog-tui checks this and errors if it's higher than what it knows.
+// SchemaWireVersion is the current Schema.Version emitted by peng.
+// peng-tui checks this and errors if it's higher than what it knows.
 const SchemaWireVersion = 1
 
 // Table is one base table.

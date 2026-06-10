@@ -10,7 +10,7 @@ import (
 )
 
 const deleteMigration = `-- name: DeleteMigration :exec
-DELETE FROM gindog_migrations WHERE version = $1
+DELETE FROM peng_migrations WHERE version = $1
 `
 
 func (q *Queries) DeleteMigration(ctx context.Context, version string) error {
@@ -19,7 +19,7 @@ func (q *Queries) DeleteMigration(ctx context.Context, version string) error {
 }
 
 const deleteSeed = `-- name: DeleteSeed :exec
-DELETE FROM gindog_seeds WHERE version = $1
+DELETE FROM peng_seeds WHERE version = $1
 `
 
 func (q *Queries) DeleteSeed(ctx context.Context, version string) error {
@@ -29,13 +29,13 @@ func (q *Queries) DeleteSeed(ctx context.Context, version string) error {
 
 const getMigration = `-- name: GetMigration :one
 SELECT version, name, applied_at, duration_ms, checksum
-FROM gindog_migrations
+FROM peng_migrations
 WHERE version = $1
 `
 
-func (q *Queries) GetMigration(ctx context.Context, version string) (GindogMigration, error) {
+func (q *Queries) GetMigration(ctx context.Context, version string) (PengMigration, error) {
 	row := q.db.QueryRow(ctx, getMigration, version)
-	var i GindogMigration
+	var i PengMigration
 	err := row.Scan(
 		&i.Version,
 		&i.Name,
@@ -48,13 +48,13 @@ func (q *Queries) GetMigration(ctx context.Context, version string) (GindogMigra
 
 const getSeed = `-- name: GetSeed :one
 SELECT version, name, applied_at, duration_ms
-FROM gindog_seeds
+FROM peng_seeds
 WHERE version = $1
 `
 
-func (q *Queries) GetSeed(ctx context.Context, version string) (GindogSeed, error) {
+func (q *Queries) GetSeed(ctx context.Context, version string) (PengSeed, error) {
 	row := q.db.QueryRow(ctx, getSeed, version)
-	var i GindogSeed
+	var i PengSeed
 	err := row.Scan(
 		&i.Version,
 		&i.Name,
@@ -65,7 +65,7 @@ func (q *Queries) GetSeed(ctx context.Context, version string) (GindogSeed, erro
 }
 
 const insertMigration = `-- name: InsertMigration :exec
-INSERT INTO gindog_migrations (version, name, duration_ms, checksum)
+INSERT INTO peng_migrations (version, name, duration_ms, checksum)
 VALUES ($1, $2, $3, $4)
 `
 
@@ -87,7 +87,7 @@ func (q *Queries) InsertMigration(ctx context.Context, arg InsertMigrationParams
 }
 
 const insertSeed = `-- name: InsertSeed :exec
-INSERT INTO gindog_seeds (version, name, duration_ms)
+INSERT INTO peng_seeds (version, name, duration_ms)
 VALUES ($1, $2, $3)
 `
 
@@ -104,19 +104,19 @@ func (q *Queries) InsertSeed(ctx context.Context, arg InsertSeedParams) error {
 
 const listMigrations = `-- name: ListMigrations :many
 SELECT version, name, applied_at, duration_ms, checksum
-FROM gindog_migrations
+FROM peng_migrations
 ORDER BY version ASC
 `
 
-func (q *Queries) ListMigrations(ctx context.Context) ([]GindogMigration, error) {
+func (q *Queries) ListMigrations(ctx context.Context) ([]PengMigration, error) {
 	rows, err := q.db.Query(ctx, listMigrations)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GindogMigration{}
+	items := []PengMigration{}
 	for rows.Next() {
-		var i GindogMigration
+		var i PengMigration
 		if err := rows.Scan(
 			&i.Version,
 			&i.Name,
@@ -136,19 +136,19 @@ func (q *Queries) ListMigrations(ctx context.Context) ([]GindogMigration, error)
 
 const listSeeds = `-- name: ListSeeds :many
 SELECT version, name, applied_at, duration_ms
-FROM gindog_seeds
+FROM peng_seeds
 ORDER BY version ASC
 `
 
-func (q *Queries) ListSeeds(ctx context.Context) ([]GindogSeed, error) {
+func (q *Queries) ListSeeds(ctx context.Context) ([]PengSeed, error) {
 	rows, err := q.db.Query(ctx, listSeeds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []GindogSeed{}
+	items := []PengSeed{}
 	for rows.Next() {
-		var i GindogSeed
+		var i PengSeed
 		if err := rows.Scan(
 			&i.Version,
 			&i.Name,

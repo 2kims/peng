@@ -18,7 +18,7 @@ type SessionLocker interface {
 
 // DefaultLockName is the lock identifier used by NewSessionLocker
 // when no name is given.
-const DefaultLockName = "gindog"
+const DefaultLockName = "peng"
 
 // HashName derives a deterministic int64 lock key from a name.
 func HashName(name string) int64 {
@@ -27,7 +27,7 @@ func HashName(name string) int64 {
 	return int64(h.Sum64())
 }
 
-// PostgresSessionLocker uses pg_advisory_lock to serialize gindog
+// PostgresSessionLocker uses pg_advisory_lock to serialize peng
 // operations against the same database. The lock is held for the
 // lifetime of the *pgxpool.Conn used to acquire it.
 type PostgresSessionLocker struct {

@@ -9,22 +9,22 @@ import (
 
 	flag "github.com/spf13/pflag"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/pg"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/pg"
 )
 
-const defaultSchemaPath = "gindog/schema.sql"
+const defaultSchemaPath = "peng/schema.sql"
 
 // schemaDumpProvider is the Provider subset that schema dump uses.
 type schemaDumpProvider interface {
 	Provider
-	SchemaDump(ctx context.Context, dsn string) (*gindog.Snapshot, error)
+	SchemaDump(ctx context.Context, dsn string) (*peng.Snapshot, error)
 }
 
 // schemaApplyProvider is the Provider subset that schema apply uses.
 type schemaApplyProvider interface {
 	Provider
-	SchemaApply(ctx context.Context, snap *gindog.Snapshot) error
+	SchemaApply(ctx context.Context, snap *peng.Snapshot) error
 }
 
 // schemaDiffProvider is the Provider subset that schema diff uses.
@@ -110,13 +110,13 @@ func runSchemaDiff(ctx context.Context, args []string) error {
 func runSchemaDiffTo(ctx context.Context, w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("schema diff", flag.ContinueOnError)
 	fs.SetOutput(w)
-	liveDSN := fs.String("live-dsn", "", "DSN of the live database (defaults to gindog.yaml's database_url)")
+	liveDSN := fs.String("live-dsn", "", "DSN of the live database (defaults to peng.yaml's database_url)")
 	scratchDSN := fs.String("scratch-dsn", "", "DSN of an empty scratch database to apply migrations against")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *scratchDSN == "" {
-		return fmt.Errorf("schema diff: --scratch-dsn is required (point at an empty database; gindog does not create or drop it)")
+		return fmt.Errorf("schema diff: --scratch-dsn is required (point at an empty database; peng does not create or drop it)")
 	}
 
 	cfg, err := loadFileConfig(defaultConfigPath)
@@ -158,8 +158,8 @@ func runSchemaPreview(ctx context.Context, args []string) error {
 func runSchemaPreviewTo(ctx context.Context, w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("schema preview", flag.ContinueOnError)
 	fs.SetOutput(w)
-	liveDSN := fs.String("live-dsn", "", "DSN of the live database (defaults to gindog.yaml's database_url)")
-	scratchDSN := fs.String("scratch-dsn", "", "DSN of an empty scratch database where the simulation runs (when omitted: gindog auto-creates and drops a temporary scratch DB on the same server, requires CREATEDB)")
+	liveDSN := fs.String("live-dsn", "", "DSN of the live database (defaults to peng.yaml's database_url)")
+	scratchDSN := fs.String("scratch-dsn", "", "DSN of an empty scratch database where the simulation runs (when omitted: peng auto-creates and drops a temporary scratch DB on the same server, requires CREATEDB)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -203,8 +203,8 @@ func runSchemaPreviewTo(ctx context.Context, w io.Writer, args []string) error {
 		return render(*scratchDSN)
 	}
 	// Auto-create scratch on the same server as live. Matches what
-	// `gindog up --diff` does when --scratch-dsn is omitted; this lets
-	// `gindog-tui`'s Diff Preview pane work without the user having to
+	// `peng up --diff` does when --scratch-dsn is omitted; this lets
+	// `peng-tui`'s Diff Preview pane work without the user having to
 	// configure a scratch DSN up front.
 	return pg.WithAutoScratch(ctx, cfg.DatabaseURL, func(scratch string) error {
 		return render(scratch)
@@ -223,7 +223,7 @@ func runSchemaApplyTo(ctx context.Context, w io.Writer, args []string) error {
 		return err
 	}
 
-	snap, err := gindog.ReadSnapshot(*input)
+	snap, err := peng.ReadSnapshot(*input)
 	if err != nil {
 		return fmt.Errorf("read snapshot: %w", err)
 	}

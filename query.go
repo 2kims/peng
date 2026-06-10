@@ -1,4 +1,4 @@
-package gindog
+package peng
 
 import (
 	"bufio"
@@ -18,7 +18,7 @@ type QueryParam struct {
 	Description string
 }
 
-// QueryDef is a parsed .gindog/queries/<name>.sql file.
+// QueryDef is a parsed .peng/queries/<name>.sql file.
 type QueryDef struct {
 	Name        string
 	Description string
@@ -38,7 +38,7 @@ var (
 	atParamRe    = regexp.MustCompile(`@(\w+)`)
 )
 
-// ParseQueryFile reads a .gindog/queries/<name>.sql file and returns
+// ParseQueryFile reads a .peng/queries/<name>.sql file and returns
 // the parsed QueryDef.
 //
 // File format:

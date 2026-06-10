@@ -19,7 +19,7 @@ jobs:
   # host's compiler and library setup. For Rust we used to use
   # cargo-zigbuild as one Linux runner, but pulling in tokio-postgres
   # (transitively SystemConfiguration.framework) made the macOS link
-  # step require Apple SDKs that zigbuild can't supply — so gindog-tui
+  # step require Apple SDKs that zigbuild can't supply — so peng-tui
   # is now on the same native-runners pattern (see build-tui below).
   build-dot:
     strategy:
@@ -65,7 +65,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1   # only needed for this workflow run
 
-  # gindog-tui used to cross-build all four targets from one Linux
+  # peng-tui used to cross-build all four targets from one Linux
   # runner via cargo-zigbuild. That worked until tokio-postgres entered
   # the dep graph in v0.2.0 — its macOS variant link-needs
   # SystemConfiguration / CoreFoundation, which zigbuild can't resolve
@@ -91,14 +91,14 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: gindog-tui
+          workspaces: peng-tui
           key: ${{ matrix.target }}
-      - name: Build gindog-tui
+      - name: Build peng-tui
         run: |
-          cd gindog-tui
+          cd peng-tui
           cargo build --release --locked --target ${{ matrix.target }}
           mkdir -p "../dist-tui/${{ matrix.arch }}"
-          cp "target/${{ matrix.target }}/release/gindog-tui" "../dist-tui/${{ matrix.arch }}/gindog-tui"
+          cp "target/${{ matrix.target }}/release/peng-tui" "../dist-tui/${{ matrix.arch }}/peng-tui"
       - uses: actions/upload-artifact@v5
         with:
           name: viz-${{ matrix.arch }}
@@ -140,8 +140,8 @@ jobs:
           echo "Reassembled:"
           ls -la dist-dot/*/
 
-      # Same pattern for gindog-tui: download all four per-arch
-      # artifacts and reassemble into dist-tui/<arch>/gindog-tui where
+      # Same pattern for peng-tui: download all four per-arch
+      # artifacts and reassemble into dist-tui/<arch>/peng-tui where
       # .goreleaser.yaml expects it.
       - uses: actions/download-artifact@v5
         with:
@@ -154,7 +154,7 @@ jobs:
             arch=$(basename "$d" | sed 's/^viz-//')
             mkdir -p "dist-tui/$arch"
             cp -r "$d"/. "dist-tui/$arch/"
-            chmod +x "dist-tui/$arch/gindog-tui"
+            chmod +x "dist-tui/$arch/peng-tui"
           done
           echo "Reassembled:"
           ls -la dist-tui/*/

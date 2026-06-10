@@ -6,8 +6,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/generator"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/generator"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -39,7 +39,7 @@ func runMCP(ctx context.Context, _ []string) error {
 	s := &mcpServer{cfg: cfg, provider: provider}
 
 	srv := server.NewMCPServer(
-		"gindog", Version,
+		"peng", Version,
 		server.WithToolCapabilities(false),
 	)
 	s.registerTools(srv)
@@ -82,7 +82,7 @@ func (s *mcpServer) registerTools(srv *server.MCPServer) {
 	srv.AddTool(
 		mcp.NewTool("migrate_reset",
 			mcp.WithDescription("DESTRUCTIVE. Revert every applied migration in turn. Leaves the database at version zero. Requires confirm:true."),
-			mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Must be true. This drops every gindog-managed schema object.")),
+			mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Must be true. This drops every peng-managed schema object.")),
 		),
 		s.handleMigrateReset,
 	)
@@ -109,7 +109,7 @@ func (s *mcpServer) registerTools(srv *server.MCPServer) {
 	)
 	srv.AddTool(
 		mcp.NewTool("seed_apply",
-			mcp.WithDescription("Run a registered seed. The gindog_seeds bookkeeping table prevents re-runs by default; pass force:true to opt out. Either name or all is required."),
+			mcp.WithDescription("Run a registered seed. The peng_seeds bookkeeping table prevents re-runs by default; pass force:true to opt out. Either name or all is required."),
 			mcp.WithString("name", mcp.Description("Seed name to run. Mutually exclusive with all.")),
 			mcp.WithBoolean("all", mcp.Description("Run every registered seed in version order.")),
 			mcp.WithBoolean("force", mcp.Description("Re-run a seed even if it has already been applied.")),
@@ -125,7 +125,7 @@ func (s *mcpServer) registerTools(srv *server.MCPServer) {
 	)
 	srv.AddTool(
 		mcp.NewTool("generate",
-			mcp.WithDescription("Regenerate the gindog-managed sqlc config, the seed registry, and per-seed query.sql.go code. Idempotent."),
+			mcp.WithDescription("Regenerate the peng-managed sqlc config, the seed registry, and per-seed query.sql.go code. Idempotent."),
 		),
 		s.handleGenerate,
 	)
@@ -137,32 +137,32 @@ func (s *mcpServer) registerTools(srv *server.MCPServer) {
 	)
 	srv.AddTool(
 		mcp.NewTool("schema_dump",
-			mcp.WithDescription("Snapshot the current schema to a file. Writes a gindog-headered schema.sql containing the cumulative DDL (excluding gindog bookkeeping tables). Requires pg_dump on PATH."),
-			mcp.WithString("output", mcp.Description("Path to write the snapshot. Defaults to gindog/schema.sql.")),
+			mcp.WithDescription("Snapshot the current schema to a file. Writes a peng-headered schema.sql containing the cumulative DDL (excluding peng bookkeeping tables). Requires pg_dump on PATH."),
+			mcp.WithString("output", mcp.Description("Path to write the snapshot. Defaults to peng/schema.sql.")),
 		),
 		s.handleSchemaDump,
 	)
 	srv.AddTool(
 		mcp.NewTool("schema_apply",
-			mcp.WithDescription("DESTRUCTIVE. Apply a snapshot file to a FRESH database (refuses if gindog_migrations has any rows). Backfills bookkeeping for every migration <= head_version. Requires confirm:true."),
+			mcp.WithDescription("DESTRUCTIVE. Apply a snapshot file to a FRESH database (refuses if peng_migrations has any rows). Backfills bookkeeping for every migration <= head_version. Requires confirm:true."),
 			mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Must be true. This runs schema-level DDL against the target database.")),
-			mcp.WithString("file", mcp.Description("Snapshot file path. Defaults to gindog/schema.sql.")),
+			mcp.WithString("file", mcp.Description("Snapshot file path. Defaults to peng/schema.sql.")),
 		),
 		s.handleSchemaApply,
 	)
 	srv.AddTool(
 		mcp.NewTool("schema_diff",
-			mcp.WithDescription("Diff the live database against what migrations declare. Applies migrations to a caller-provided scratch database, pg_dumps both, normalizes pg_dump noise, returns a unified diff. Empty diff = no drift. Requires pg_dump on PATH and a scratch_dsn pointing at an empty database (gindog does not create or drop it)."),
+			mcp.WithDescription("Diff the live database against what migrations declare. Applies migrations to a caller-provided scratch database, pg_dumps both, normalizes pg_dump noise, returns a unified diff. Empty diff = no drift. Requires pg_dump on PATH and a scratch_dsn pointing at an empty database (peng does not create or drop it)."),
 			mcp.WithString("scratch_dsn", mcp.Required(), mcp.Description("DSN of an empty scratch database where migrations are applied for comparison.")),
-			mcp.WithString("live_dsn", mcp.Description("DSN of the live database. Defaults to gindog.yaml's database_url.")),
+			mcp.WithString("live_dsn", mcp.Description("DSN of the live database. Defaults to peng.yaml's database_url.")),
 		),
 		s.handleSchemaDiff,
 	)
 	srv.AddTool(
 		mcp.NewTool("schema_preview",
-			mcp.WithDescription("Show what `gindog up` would change without touching live. Mirrors the live database (schema + applied-migrations bookkeeping) onto a scratch database, captures the pre-state, applies pending migrations on scratch, captures the post-state, and returns a unified diff. Empty diff = no pending migrations or none have schema effects."),
+			mcp.WithDescription("Show what `peng up` would change without touching live. Mirrors the live database (schema + applied-migrations bookkeeping) onto a scratch database, captures the pre-state, applies pending migrations on scratch, captures the post-state, and returns a unified diff. Empty diff = no pending migrations or none have schema effects."),
 			mcp.WithString("scratch_dsn", mcp.Required(), mcp.Description("DSN of an empty scratch database.")),
-			mcp.WithString("live_dsn", mcp.Description("DSN of the live database. Defaults to gindog.yaml's database_url.")),
+			mcp.WithString("live_dsn", mcp.Description("DSN of the live database. Defaults to peng.yaml's database_url.")),
 		),
 		s.handleSchemaPreview,
 	)
@@ -266,10 +266,10 @@ func (s *mcpServer) handleMigrateCreate(_ context.Context, req mcp.CallToolReque
 	if name == "" {
 		return mcp.NewToolResultError("name is required"), nil
 	}
-	if !gindog.MigrationNamePattern.MatchString(name) {
-		return mcp.NewToolResultError(fmt.Sprintf("%q is not a valid migration name (snake_case, %s)", name, gindog.MigrationNamePattern.String())), nil
+	if !peng.MigrationNamePattern.MatchString(name) {
+		return mcp.NewToolResultError(fmt.Sprintf("%q is not a valid migration name (snake_case, %s)", name, peng.MigrationNamePattern.String())), nil
 	}
-	m, err := gindog.CreateMigration(resolveMigrationsDir(), name, nil)
+	m, err := peng.CreateMigration(resolveMigrationsDir(), name, nil)
 	if err != nil {
 		return mcp.NewToolResultErrorFromErr("create migration", err), nil
 	}
@@ -313,9 +313,9 @@ func (s *mcpServer) handleSeedApply(ctx context.Context, req mcp.CallToolRequest
 		return mcp.NewToolResultError("name and all are mutually exclusive"), nil
 	}
 
-	opts := []gindog.ApplySeedOption{}
+	opts := []peng.ApplySeedOption{}
 	if force {
-		opts = append(opts, gindog.WithForce())
+		opts = append(opts, peng.WithForce())
 	}
 
 	if all {
@@ -329,7 +329,7 @@ func (s *mcpServer) handleSeedApply(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return mcp.NewToolResultErrorFromErr("seed apply", err), nil
 	}
-	return mcp.NewToolResultJSON(map[string]any{"results": seedResultsToOut([]gindog.SeedRunResult{*result})})
+	return mcp.NewToolResultJSON(map[string]any{"results": seedResultsToOut([]peng.SeedRunResult{*result})})
 }
 
 func (s *mcpServer) handleSeedCreate(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -337,7 +337,7 @@ func (s *mcpServer) handleSeedCreate(ctx context.Context, req mcp.CallToolReques
 	if name == "" {
 		return mcp.NewToolResultError("name is required"), nil
 	}
-	if !gindog.MigrationNamePattern.MatchString(name) {
+	if !peng.MigrationNamePattern.MatchString(name) {
 		return mcp.NewToolResultError(fmt.Sprintf("%q is not a valid seed name (snake_case, also valid Go identifier)", name)), nil
 	}
 
@@ -462,7 +462,7 @@ func (s *mcpServer) handleSchemaApply(ctx context.Context, req mcp.CallToolReque
 		return mcp.NewToolResultError("schema_apply: this dialect's Provider does not implement SchemaApply"), nil
 	}
 	file := mcp.ParseString(req, "file", defaultSchemaPath)
-	snap, err := gindog.ReadSnapshot(file)
+	snap, err := peng.ReadSnapshot(file)
 	if err != nil {
 		return mcp.NewToolResultErrorFromErr("read snapshot", err), nil
 	}

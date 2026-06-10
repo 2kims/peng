@@ -1,23 +1,23 @@
-.PHONY: build build-gindog build-tui build-dot install install-gindog install-tui install-dot \
+.PHONY: build build-peng build-tui build-dot install install-peng install-tui install-dot \
         test test-integration test-viz lint lint-viz fmt fmt-viz \
         tidy generate clean
 
-# Auto-detect install dir: check known locations for an existing `gindog`
+# Auto-detect install dir: check known locations for an existing `peng`
 # binary (in priority order) so reinstalls always land next to the active
-# binary. Both binaries MUST be in the same directory — gindog uses a
-# sibling lookup to find gindog-tui.
+# binary. Both binaries MUST be in the same directory — peng uses a
+# sibling lookup to find peng-tui.
 # Override: make install BINDIR=$HOME/.local/bin
 _CANDIDATES := $(HOME)/.local/bin $(HOME)/bin /usr/local/bin
-_LIVE_DIR   := $(firstword $(foreach d,$(_CANDIDATES),$(if $(wildcard $(d)/gindog),$(d),)))
+_LIVE_DIR   := $(firstword $(foreach d,$(_CANDIDATES),$(if $(wildcard $(d)/peng),$(d),)))
 BINDIR      ?= $(if $(_LIVE_DIR),$(_LIVE_DIR),/usr/local/bin)
 
-build: build-gindog build-tui
+build: build-peng build-tui
 
-build-gindog:
-	go build -o bin/gindog ./cmd/gindog
+build-peng:
+	go build -o bin/peng ./cmd/peng
 
 build-tui:
-	cd gindog-tui && /Users/mk/.cargo/bin/cargo build --release
+	cd peng-tui && /Users/mk/.cargo/bin/cargo build --release
 
 # Static graphviz `dot` for Diagram mode. Slow (2-5 min) — only run
 # when you actually want the bundle. Output: dist-dot/<host>/dot.
@@ -25,20 +25,20 @@ build-tui:
 build-dot:
 	scripts/build-dot.sh
 
-# `make install` ships both binaries — they're a bundle. gindog's
-# sibling-binary lookup expects gindog-tui next to gindog, so they
+# `make install` ships both binaries — they're a bundle. peng's
+# sibling-binary lookup expects peng-tui next to peng, so they
 # MUST land in the same directory.
-install: install-gindog install-tui
+install: install-peng install-tui
 
-install-gindog: build-gindog
+install-peng: build-peng
 	install -d $(BINDIR)
-	install bin/gindog $(BINDIR)/gindog
+	install bin/peng $(BINDIR)/peng
 
 install-tui: build-tui
 	install -d $(BINDIR)
-	install gindog-tui/target/release/gindog-tui $(BINDIR)/gindog-tui
+	install peng-tui/target/release/peng-tui $(BINDIR)/peng-tui
 
-# Drops the bundled dot next to gindog-tui; sibling-binary lookup will
+# Drops the bundled dot next to peng-tui; sibling-binary lookup will
 # pick it up over anything on PATH. Run `make build-dot` first.
 install-dot:
 	install -d $(BINDIR)
@@ -54,19 +54,19 @@ test-integration:
 	TESTCONTAINERS_RYUK_DISABLED=true go test -race -tags=integration ./...
 
 test-viz:
-	cd gindog-tui && /Users/mk/.cargo/bin/cargo test
+	cd peng-tui && /Users/mk/.cargo/bin/cargo test
 
 lint:
 	golangci-lint run
 
 lint-viz:
-	cd gindog-tui && /Users/mk/.cargo/bin/cargo fmt --check && cargo clippy --all-targets -- -D warnings
+	cd peng-tui && /Users/mk/.cargo/bin/cargo fmt --check && cargo clippy --all-targets -- -D warnings
 
 fmt:
 	gofmt -w -s .
 
 fmt-viz:
-	cd gindog-tui && /Users/mk/.cargo/bin/cargo fmt
+	cd peng-tui && /Users/mk/.cargo/bin/cargo fmt
 
 tidy:
 	go mod tidy
@@ -76,4 +76,4 @@ generate:
 
 clean:
 	rm -rf bin/ coverage.* dist-tui/ dist-dot/ build/
-	cd gindog-tui && /Users/mk/.cargo/bin/cargo clean
+	cd peng-tui && /Users/mk/.cargo/bin/cargo clean

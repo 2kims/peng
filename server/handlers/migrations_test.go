@@ -9,31 +9,31 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/eventbus"
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/eventbus"
+	"github.com/2kims/peng/server"
 )
 
 // fakeProvider stubs the Provider interface for handler unit tests.
 type fakeProvider struct {
-	statuses []gindog.MigrationStatus
-	drift    gindog.DriftReport
+	statuses []peng.MigrationStatus
+	drift    peng.DriftReport
 }
 
-func (f *fakeProvider) Status(ctx context.Context) ([]gindog.MigrationStatus, error) {
+func (f *fakeProvider) Status(ctx context.Context) ([]peng.MigrationStatus, error) {
 	return f.statuses, nil
 }
-func (f *fakeProvider) Drift(ctx context.Context) (gindog.DriftReport, error) {
+func (f *fakeProvider) Drift(ctx context.Context) (peng.DriftReport, error) {
 	return f.drift, nil
 }
-func (f *fakeProvider) SchemaModel(ctx context.Context) (*gindog.Schema, error) {
-	return &gindog.Schema{}, nil
+func (f *fakeProvider) SchemaModel(ctx context.Context) (*peng.Schema, error) {
+	return &peng.Schema{}, nil
 }
 func (f *fakeProvider) SchemaPreview(ctx context.Context, _, _ string) (string, error) {
 	return "", nil
 }
-func (f *fakeProvider) SchemaPreviewModels(ctx context.Context, _, _ string) (string, *gindog.Schema, *gindog.Schema, error) {
-	return "", &gindog.Schema{}, &gindog.Schema{}, nil
+func (f *fakeProvider) SchemaPreviewModels(ctx context.Context, _, _ string) (string, *peng.Schema, *peng.Schema, error) {
+	return "", &peng.Schema{}, &peng.Schema{}, nil
 }
 func (f *fakeProvider) Pool() *pgxpool.Pool { return nil }
 func (f *fakeProvider) Close()              {}
@@ -49,9 +49,9 @@ func newTestMux(t *testing.T, d *Deps) *server.Mux {
 
 func TestListMigrations(t *testing.T) {
 	d := &Deps{
-		Provider: &fakeProvider{statuses: []gindog.MigrationStatus{
-			{Migration: gindog.Migration{Version: "1", Name: "a"}, Applied: true},
-			{Migration: gindog.Migration{Version: "2", Name: "b"}, Applied: false},
+		Provider: &fakeProvider{statuses: []peng.MigrationStatus{
+			{Migration: peng.Migration{Version: "1", Name: "a"}, Applied: true},
+			{Migration: peng.Migration{Version: "2", Name: "b"}, Applied: false},
 		}},
 		MigrationsDir: t.TempDir(),
 		Bus:           eventbus.New(),
@@ -62,7 +62,7 @@ func TestListMigrations(t *testing.T) {
 		t.Fatalf("status: %d", res.Status)
 	}
 	body := res.Body.(map[string]any)
-	migs := body["migrations"].([]gindog.MigrationStatus)
+	migs := body["migrations"].([]peng.MigrationStatus)
 	if len(migs) != 2 {
 		t.Errorf("want 2 entries, got %d", len(migs))
 	}
@@ -156,7 +156,7 @@ func TestGetAndUpdateMigration(t *testing.T) {
 func TestDeleteAppliedRefused(t *testing.T) {
 	dir := t.TempDir()
 	// Pre-create a migration on disk.
-	_, err := gindog.CreateMigration(dir, "x", nil)
+	_, err := peng.CreateMigration(dir, "x", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +173,8 @@ func TestDeleteAppliedRefused(t *testing.T) {
 	d := &Deps{
 		MigrationsDir: dir,
 		Bus:           eventbus.New(),
-		Provider: &fakeProvider{statuses: []gindog.MigrationStatus{
-			{Migration: gindog.Migration{Version: version, Name: "x"}, Applied: true},
+		Provider: &fakeProvider{statuses: []peng.MigrationStatus{
+			{Migration: peng.Migration{Version: version, Name: "x"}, Applied: true},
 		}},
 	}
 	mux := newTestMux(t, d)
@@ -189,13 +189,13 @@ func TestHeadAndDrift(t *testing.T) {
 		Bus:           eventbus.New(),
 		MigrationsDir: t.TempDir(),
 		Provider: &fakeProvider{
-			statuses: []gindog.MigrationStatus{
-				{Migration: gindog.Migration{Version: "1", Name: "a"}, Applied: true},
-				{Migration: gindog.Migration{Version: "3", Name: "c"}, Applied: true},
-				{Migration: gindog.Migration{Version: "2", Name: "b"}, Applied: false},
+			statuses: []peng.MigrationStatus{
+				{Migration: peng.Migration{Version: "1", Name: "a"}, Applied: true},
+				{Migration: peng.Migration{Version: "3", Name: "c"}, Applied: true},
+				{Migration: peng.Migration{Version: "2", Name: "b"}, Applied: false},
 			},
-			drift: gindog.DriftReport{Issues: []gindog.DriftIssue{
-				{Kind: gindog.DriftOutOfOrder, Version: "2", Name: "b"},
+			drift: peng.DriftReport{Issues: []peng.DriftIssue{
+				{Kind: peng.DriftOutOfOrder, Version: "2", Name: "b"},
 			}},
 		},
 	}
@@ -213,7 +213,7 @@ func TestHeadAndDrift(t *testing.T) {
 	if res.Status != 200 {
 		t.Fatalf("status: %d", res.Status)
 	}
-	report := res.Body.(gindog.DriftReport)
+	report := res.Body.(peng.DriftReport)
 	if len(report.Issues) != 1 {
 		t.Errorf("issues: %d", len(report.Issues))
 	}

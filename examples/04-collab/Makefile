@@ -1,8 +1,8 @@
-# Makefile for the collab gindog example.
+# Makefile for the collab peng example.
 #
 # Common workflows:
 #   make demo        # one-shot: start pg, migrate, build, seed
-#   make viz         # open gindog tui against the running db
+#   make viz         # open peng tui against the running db
 #   make reset       # truncate everything; re-apply demo_content
 #   make psql        # interactive psql shell
 #   make clean       # stop and remove the demo container
@@ -10,7 +10,7 @@
 # Override the connection target by passing CONTAINER / PORT / DB on
 # the command line, e.g.: `make demo PORT=5433`.
 
-CONTAINER ?= gindog-collab-demo
+CONTAINER ?= peng-collab-demo
 IMAGE     ?= postgres:16-alpine
 # Default to 55432 (not 5432) so the demo container doesn't fight a
 # locally-installed Postgres or an SSH tunnel for the standard port.
@@ -22,16 +22,16 @@ DB        ?= collab
 PG_USER   ?= postgres
 PASSWORD  ?= demo
 
-# GINDOG_DATABASE_URL is the namespaced env var gindog.yaml expands.
-# Using a gindog-specific name (instead of the generic DATABASE_URL)
+# PENG_DATABASE_URL is the namespaced env var peng.yaml expands.
+# Using a peng-specific name (instead of the generic DATABASE_URL)
 # means a direnv / .envrc / .zshrc for another project can't shadow
 # the demo container's DSN.
 #
-# `=` (not `?=`) is intentional — `make demo GINDOG_DATABASE_URL=...`
+# `=` (not `?=`) is intentional — `make demo PENG_DATABASE_URL=...`
 # still overrides (command-line wins over makefile-defined vars),
 # but a stale value in the user's shell env will not.
-GINDOG_DATABASE_URL = postgres://$(PG_USER):$(PASSWORD)@localhost:$(PORT)/$(DB)?sslmode=disable
-export GINDOG_DATABASE_URL
+PENG_DATABASE_URL = postgres://$(PG_USER):$(PASSWORD)@localhost:$(PORT)/$(DB)?sslmode=disable
+export PENG_DATABASE_URL
 
 .DEFAULT_GOAL := help
 
@@ -46,14 +46,14 @@ help: ## Show this help.
 demo: up wait env-local migrate build seed status ## Full demo: start pg, migrate, build, seed.
 	@echo
 	@echo "Demo ready. Try:  make viz   |   make psql   |   make reset"
-	@echo "  …or run gindog commands directly: gindog status, gindog seed status, …"
-	@echo "  (.gindog/.env.local provides GINDOG_DATABASE_URL when not invoked via make)"
+	@echo "  …or run peng commands directly: peng status, peng seed status, …"
+	@echo "  (.peng/.env.local provides PENG_DATABASE_URL when not invoked via make)"
 
 .PHONY: env-local
-env-local: ## Create .gindog/.env.local from .env.example if missing (so plain `gindog status` works here).
-	@if [ ! -f .gindog/.env.local ]; then \
-		echo "GINDOG_DATABASE_URL=$(GINDOG_DATABASE_URL)" > .gindog/.env.local; \
-		echo "  ✓  Wrote .gindog/.env.local (gitignored) so plain \`gindog\` commands pick up the demo DSN."; \
+env-local: ## Create .peng/.env.local from .env.example if missing (so plain `peng status` works here).
+	@if [ ! -f .peng/.env.local ]; then \
+		echo "PENG_DATABASE_URL=$(PENG_DATABASE_URL)" > .peng/.env.local; \
+		echo "  ✓  Wrote .peng/.env.local (gitignored) so plain \`peng\` commands pick up the demo DSN."; \
 	fi
 
 .PHONY: up
@@ -94,28 +94,28 @@ wait: ## Block until Postgres accepts connections (timeout 30s).
 	done; \
 	printf "timeout\n"; exit 1
 
-## ── gindog operations ───────────────────────────────────────────
+## ── peng operations ───────────────────────────────────────────
 
 .PHONY: migrate
 migrate: ## Apply pending migrations.
-	gindog up --no-preview
+	peng up --no-preview
 
 .PHONY: rollback
 rollback: ## Revert the most recent migration.
-	gindog down
+	peng down
 
 .PHONY: build
 build: ## Compile the seed-runner binary.
-	gindog build
+	peng build
 
 .PHONY: seed
 seed: ## Apply the demo_content seed (idempotent — re-run with --force to refresh).
-	gindog seed apply demo_content
+	peng seed apply demo_content
 
 .PHONY: reseed
 reseed: ## Reset everything and re-apply the demo seed.
-	gindog seed apply reset_demo --force
-	gindog seed apply demo_content --force
+	peng seed apply reset_demo --force
+	peng seed apply demo_content --force
 
 .PHONY: reset
 reset: reseed ## Alias for `reseed`.
@@ -123,32 +123,32 @@ reset: reseed ## Alias for `reseed`.
 .PHONY: status
 status: ## Show migration + seed state.
 	@echo "── migrations ──"
-	@gindog status
+	@peng status
 	@echo
 	@echo "── seeds ──"
-	@gindog seed status
+	@peng seed status
 
 .PHONY: viz
-viz: ## Launch gindog tui (TUI if gindog-tui is installed, else ASCII).
-	gindog tui
+viz: ## Launch peng tui (TUI if peng-tui is installed, else ASCII).
+	peng tui
 
 .PHONY: viz-ascii
 viz-ascii: ## Force the ASCII viz output (pipeable; great for snapshots).
-	gindog tui --format=ascii
+	peng tui --format=ascii
 
 .PHONY: viz-json
 viz-json: ## Print the schema wire payload as JSON.
-	gindog tui --format=json
+	peng tui --format=json
 
 ## ── inspection ──────────────────────────────────────────────────
 
 .PHONY: env
-env: ## Print the GINDOG_DATABASE_URL the Makefile would use.
-	@echo $(GINDOG_DATABASE_URL)
+env: ## Print the PENG_DATABASE_URL the Makefile would use.
+	@echo $(PENG_DATABASE_URL)
 
 .PHONY: env-clean
-env-clean: ## Remove .gindog/.env.local (forces plain `gindog` to rely on the shell again).
-	@rm -f .gindog/.env.local && echo "Removed .gindog/.env.local"
+env-clean: ## Remove .peng/.env.local (forces plain `peng` to rely on the shell again).
+	@rm -f .peng/.env.local && echo "Removed .peng/.env.local"
 
 .PHONY: psql
 psql: ## Open an interactive psql shell against the demo db.

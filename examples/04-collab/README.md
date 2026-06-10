@@ -1,9 +1,9 @@
 # Collab example — 18 tables, 8K rows, viz-ready
 
 A team-collaboration platform schema (orgs, users, teams, projects,
-issue tracking, chat, audit log) that exercises every gindog v1
-surface: migrations, both seed shapes (SQL + Go), `gindog build`, and
-`gindog tui`.
+issue tracking, chat, audit log) that exercises every peng v1
+surface: migrations, both seed shapes (SQL + Go), `peng build`, and
+`peng tui`.
 
 Designed to give the viz TUI something interesting to draw — multiple
 M:N joins, self-referencing FKs (comment and message threading), and
@@ -22,7 +22,7 @@ a hub-and-spoke shape around `organizations` and `users`.
 | `create_chat` | `channels`, `channel_members`, `messages` (self-ref), `message_reactions` |
 | `create_auth_audit` | `api_tokens`, `audit_logs` |
 
-The relationships you'll see in `gindog tui`:
+The relationships you'll see in `peng tui`:
 
 - **Hub-and-spoke**: nearly every table FKs back to `organizations` or
   `users`, so those two cards are the visual anchors.
@@ -38,7 +38,7 @@ The relationships you'll see in `gindog tui`:
 
 ```sh
 make demo            # start pg, migrate, build, seed (~10s including first go build)
-make viz             # open gindog tui against the running db
+make viz             # open peng tui against the running db
 make reset           # truncate everything; re-apply demo_content
 make psql            # interactive shell
 make clean           # tear down the container
@@ -47,15 +47,15 @@ make clean           # tear down the container
 `make help` lists every target. The default Postgres port is **55432**
 (not 5432) so the demo container doesn't fight a locally-installed
 Postgres for the standard port. Override with `make demo PORT=5432` if
-you want it there, or pass a complete `GINDOG_DATABASE_URL=postgres://...`
+you want it there, or pass a complete `PENG_DATABASE_URL=postgres://...`
 to point at an existing database instead of the docker one.
 
-### Why `GINDOG_DATABASE_URL` and not `DATABASE_URL`?
+### Why `PENG_DATABASE_URL` and not `DATABASE_URL`?
 
-This example's `.gindog/gindog.yaml` expands `${GINDOG_DATABASE_URL}`
+This example's `.peng/peng.yaml` expands `${PENG_DATABASE_URL}`
 on purpose. The generic `DATABASE_URL` is commonly already set in
 dev shells by direnv / .envrc / .zshrc for some other project — if
-gindog read that, you'd see baffling "connection refused to
+peng read that, you'd see baffling "connection refused to
 <other-project>" errors. Namespacing the env var dodges the
 collision entirely.
 
@@ -63,27 +63,27 @@ collision entirely.
 
 ```sh
 # Bring up Postgres (any Postgres works; this is just a quick demo):
-docker run --rm -d --name gindog-collab-demo \
+docker run --rm -d --name peng-collab-demo \
   -p 55432:5432 -e POSTGRES_PASSWORD=demo -e POSTGRES_DB=collab \
   postgres:16-alpine
 
-export GINDOG_DATABASE_URL=postgres://postgres:demo@localhost:55432/collab?sslmode=disable
+export PENG_DATABASE_URL=postgres://postgres:demo@localhost:55432/collab?sslmode=disable
 
 # 1. Apply migrations
-gindog up
+peng up
 
 # 2. Build the seed-runner binary
-gindog build
+peng build
 
 # 3. Populate ~8000 rows of fake data
-gindog seed apply demo_content
+peng seed apply demo_content
 
-# 4. Visualize the schema (TUI if gindog-tui is installed; ASCII fallback otherwise)
-gindog tui
+# 4. Visualize the schema (TUI if peng-tui is installed; ASCII fallback otherwise)
+peng tui
 
 # Re-running: reset_demo TRUNCATEs every table, then demo_content re-seeds.
-gindog seed apply reset_demo --force
-gindog seed apply demo_content --force
+peng seed apply reset_demo --force
+peng seed apply demo_content --force
 ```
 
 The Go seed uses [gofakeit](https://github.com/brianvoe/gofakeit) and
@@ -121,9 +121,9 @@ Total ~8000 rows. Seed completes in well under a second.
 collab/
 ├─ README.md
 ├─ .env.example
-└─ .gindog/
-   ├─ gindog.yaml
-   ├─ go.mod                  module gindog-cli, requires pgx + gofakeit
+└─ .peng/
+   ├─ peng.yaml
+   ├─ go.mod                  module peng-cli, requires pgx + gofakeit
    ├─ .gitignore              hides bin/ and the generated dispatcher
    ├─ migrations/
    │   ├─ 20260608120000_create_core.{up,down}.sql
@@ -139,11 +139,11 @@ collab/
 ```
 
 There is no top-level `go.mod` and no application code; this example
-is *just* the gindog parts. In a real project you'd have your app
-sitting next to `.gindog/` and pointing `sqlc.yaml` at
-`.gindog/migrations` for shared schema definitions.
+is *just* the peng parts. In a real project you'd have your app
+sitting next to `.peng/` and pointing `sqlc.yaml` at
+`.peng/migrations` for shared schema definitions.
 
-## Things to try in `gindog tui`
+## Things to try in `peng tui`
 
 - **Pan around** with the arrow keys (no selection change).
 - **Select** a card and watch its outgoing FKs highlight in yellow.
@@ -152,11 +152,11 @@ sitting next to `.gindog/` and pointing `sqlc.yaml` at
 - **Find the `issue_comments` self-ref** — same shape, different table.
 - **Trace a path**: `users → org_members → organizations` vs.
   `users → issues.author_id → projects → organizations`.
-- **Change a migration** and run `gindog tui` again to see the
+- **Change a migration** and run `peng tui` again to see the
   diff modal (`d` from inside the TUI) light up the changed tables.
 
 ## Cleanup
 
 ```sh
-docker rm -f gindog-collab-demo
+docker rm -f peng-collab-demo
 ```

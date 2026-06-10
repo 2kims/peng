@@ -5,24 +5,24 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
 // SchemaModel introspects the live database and returns a structured
-// gindog.Schema suitable for visualization. Distinct from
+// peng.Schema suitable for visualization. Distinct from
 // SchemaDump (which produces a pg_dump SQL string) and SchemaDiff
 // (which compares two databases) — this method builds a typed model
 // from pg_catalog and information_schema queries.
 //
 // Per-Index details still aren't populated (the basic INDEX list is
 // available via pg_index but adding it inflates the model with
-// noise for small schemas; deferred until gindog-tui has somewhere
+// noise for small schemas; deferred until peng-tui has somewhere
 // useful to render them).
-func (p *Provider) SchemaModel(ctx context.Context) (*gindog.Schema, error) {
+func (p *Provider) SchemaModel(ctx context.Context) (*peng.Schema, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	var schema *gindog.Schema
+	var schema *peng.Schema
 	err := p.withConnAndLock(ctx, func(conn pgxConn) error {
 		s, err := schemaModelFromConn(ctx, conn)
 		if err != nil {
@@ -46,7 +46,7 @@ func (p *Provider) SchemaModel(ctx context.Context) (*gindog.Schema, error) {
 // single-purpose) but would be wrong for the live DB — that's why
 // the Provider's [SchemaModel] takes the lock and this exported
 // helper doesn't.
-func SchemaModelFromPool(ctx context.Context, pool *pgxpool.Pool) (*gindog.Schema, error) {
+func SchemaModelFromPool(ctx context.Context, pool *pgxpool.Pool) (*peng.Schema, error) {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("acquire conn: %w", err)
@@ -59,13 +59,13 @@ func SchemaModelFromPool(ctx context.Context, pool *pgxpool.Pool) (*gindog.Schem
 }
 
 // schemaModelFromConn runs the four bulk catalog queries against
-// `conn` and stitches them into a [gindog.Schema]. Factored out so
+// `conn` and stitches them into a [peng.Schema]. Factored out so
 // the Provider variant (which takes its own pool conn under lock) and
 // the [SchemaModelFromPool] variant share the same query logic.
-func schemaModelFromConn(ctx context.Context, conn pgxConn) (*gindog.Schema, error) {
-	schema := &gindog.Schema{
-		Version: gindog.SchemaWireVersion,
-		Dialect: gindog.DialectPostgres,
+func schemaModelFromConn(ctx context.Context, conn pgxConn) (*peng.Schema, error) {
+	schema := &peng.Schema{
+		Version: peng.SchemaWireVersion,
+		Dialect: peng.DialectPostgres,
 	}
 	tables, err := loadTables(ctx, conn)
 	if err != nil {
@@ -102,9 +102,9 @@ func schemaModelFromConn(ctx context.Context, conn pgxConn) (*gindog.Schema, err
 // loadTables returns tables + their columns + primary key. One query
 // per table for columns/PK could be N+1 — we instead load everything
 // in three bulk queries and stitch in memory.
-func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
+func loadTables(ctx context.Context, conn pgxConn) ([]peng.Table, error) {
 	// 1. Bulk table list. Exclude pg_catalog, information_schema, and
-	//    gindog's own bookkeeping tables (noise for visualization).
+	//    peng's own bookkeeping tables (noise for visualization).
 	rows, err := conn.Query(ctx, `
 		SELECT n.nspname, c.relname, COALESCE(obj_description(c.oid, 'pg_class'), '')
 		FROM pg_class c
@@ -112,7 +112,7 @@ func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
 		WHERE c.relkind = 'r'
 		  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 		  AND n.nspname NOT LIKE 'pg_toast%'
-		  AND c.relname NOT IN ('gindog_migrations', 'gindog_seeds')
+		  AND c.relname NOT IN ('peng_migrations', 'peng_seeds')
 		ORDER BY n.nspname, c.relname
 	`)
 	if err != nil {
@@ -120,9 +120,9 @@ func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
 	}
 	type tkey struct{ schema, name string }
 	keys := []tkey{}
-	tableByKey := map[tkey]*gindog.Table{}
+	tableByKey := map[tkey]*peng.Table{}
 	for rows.Next() {
-		var t gindog.Table
+		var t peng.Table
 		if err := rows.Scan(&t.Schema, &t.Name, &t.Comment); err != nil {
 			rows.Close()
 			return nil, err
@@ -155,7 +155,7 @@ func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
 		  AND NOT a.attisdropped
 		  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 		  AND n.nspname NOT LIKE 'pg_toast%'
-		  AND c.relname NOT IN ('gindog_migrations', 'gindog_seeds')
+		  AND c.relname NOT IN ('peng_migrations', 'peng_seeds')
 		ORDER BY n.nspname, c.relname, a.attnum
 	`)
 	if err != nil {
@@ -163,7 +163,7 @@ func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
 	}
 	for rows.Next() {
 		var schemaName, tableName string
-		var col gindog.Column
+		var col peng.Column
 		if err := rows.Scan(&schemaName, &tableName, &col.Name, &col.Type, &col.Nullable, &col.Default, &col.Comment); err != nil {
 			rows.Close()
 			return nil, err
@@ -189,7 +189,7 @@ func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
 		JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = u.attnum
 		WHERE i.indisprimary
 		  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-		  AND c.relname NOT IN ('gindog_migrations', 'gindog_seeds')
+		  AND c.relname NOT IN ('peng_migrations', 'peng_seeds')
 		ORDER BY n.nspname, c.relname, u.ord
 	`)
 	if err != nil {
@@ -243,7 +243,7 @@ func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
 		WHERE NOT ix.indisprimary
 		  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 		  AND n.nspname NOT LIKE 'pg_toast%'
-		  AND c.relname NOT IN ('gindog_migrations', 'gindog_seeds')
+		  AND c.relname NOT IN ('peng_migrations', 'peng_seeds')
 		GROUP BY n.nspname, c.relname, i.relname, ix.indisunique, am.amname
 		ORDER BY n.nspname, c.relname, i.relname
 	`)
@@ -252,7 +252,7 @@ func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
 	}
 	for rows.Next() {
 		var schemaName, tableName string
-		var idx gindog.Index
+		var idx peng.Index
 		if err := rows.Scan(&schemaName, &tableName, &idx.Name, &idx.Unique, &idx.Method, &idx.Columns); err != nil {
 			rows.Close()
 			return nil, err
@@ -266,7 +266,7 @@ func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
 		return nil, err
 	}
 
-	out := make([]gindog.Table, 0, len(keys))
+	out := make([]peng.Table, 0, len(keys))
 	for _, k := range keys {
 		out = append(out, *tableByKey[k])
 	}
@@ -276,7 +276,7 @@ func loadTables(ctx context.Context, conn pgxConn) ([]gindog.Table, error) {
 // loadViews returns views + materialized views. The `Definition` is
 // pg_get_viewdef's pretty-printed form — readable but not directly
 // re-executable as DDL (no CREATE VIEW prefix).
-func loadViews(ctx context.Context, conn pgxConn) ([]gindog.View, error) {
+func loadViews(ctx context.Context, conn pgxConn) ([]peng.View, error) {
 	rows, err := conn.Query(ctx, `
 		SELECT n.nspname, c.relname, COALESCE(pg_get_viewdef(c.oid, true), '')
 		FROM pg_class c
@@ -291,9 +291,9 @@ func loadViews(ctx context.Context, conn pgxConn) ([]gindog.View, error) {
 	}
 	defer rows.Close()
 
-	var views []gindog.View
+	var views []peng.View
 	for rows.Next() {
-		var v gindog.View
+		var v peng.View
 		if err := rows.Scan(&v.Schema, &v.Name, &v.Definition); err != nil {
 			return nil, err
 		}
@@ -313,9 +313,9 @@ func loadViews(ctx context.Context, conn pgxConn) ([]gindog.View, error) {
 // Args parsing is deferred (Postgres' argument grammar has enough
 // edge cases — composite types with commas, DEFAULT exprs — that a
 // naive split is wrong); for now the raw signature string from
-// pg_get_function_arguments goes into Function.Signature and gindog-tui
+// pg_get_function_arguments goes into Function.Signature and peng-tui
 // renders it verbatim.
-func loadFunctions(ctx context.Context, conn pgxConn) ([]gindog.Function, error) {
+func loadFunctions(ctx context.Context, conn pgxConn) ([]peng.Function, error) {
 	rows, err := conn.Query(ctx, `
 		SELECT
 			n.nspname,
@@ -337,9 +337,9 @@ func loadFunctions(ctx context.Context, conn pgxConn) ([]gindog.Function, error)
 	}
 	defer rows.Close()
 
-	var fns []gindog.Function
+	var fns []peng.Function
 	for rows.Next() {
-		var fn gindog.Function
+		var fn peng.Function
 		if err := rows.Scan(&fn.Schema, &fn.Name, &fn.Signature, &fn.Returns); err != nil {
 			return nil, err
 		}
@@ -350,7 +350,7 @@ func loadFunctions(ctx context.Context, conn pgxConn) ([]gindog.Function, error)
 
 // loadEnums returns user-defined enum types with their values in
 // declaration order.
-func loadEnums(ctx context.Context, conn pgxConn) ([]gindog.Enum, error) {
+func loadEnums(ctx context.Context, conn pgxConn) ([]peng.Enum, error) {
 	rows, err := conn.Query(ctx, `
 		SELECT n.nspname, t.typname,
 		       array_agg(e.enumlabel ORDER BY e.enumsortorder)
@@ -366,9 +366,9 @@ func loadEnums(ctx context.Context, conn pgxConn) ([]gindog.Enum, error) {
 	}
 	defer rows.Close()
 
-	var enums []gindog.Enum
+	var enums []peng.Enum
 	for rows.Next() {
-		var e gindog.Enum
+		var e peng.Enum
 		if err := rows.Scan(&e.Schema, &e.Name, &e.Values); err != nil {
 			return nil, err
 		}
@@ -380,7 +380,7 @@ func loadEnums(ctx context.Context, conn pgxConn) ([]gindog.Enum, error) {
 // loadForeignKeys returns all foreign-key constraints across all
 // non-system schemas. Each FK is reported once with qualified table
 // names ("schema.name") on both sides.
-func loadForeignKeys(ctx context.Context, conn pgxConn) ([]gindog.ForeignKey, error) {
+func loadForeignKeys(ctx context.Context, conn pgxConn) ([]peng.ForeignKey, error) {
 	rows, err := conn.Query(ctx, `
 		SELECT
 			con.conname,
@@ -416,9 +416,9 @@ func loadForeignKeys(ctx context.Context, conn pgxConn) ([]gindog.ForeignKey, er
 	}
 	defer rows.Close()
 
-	var fks []gindog.ForeignKey
+	var fks []peng.ForeignKey
 	for rows.Next() {
-		var fk gindog.ForeignKey
+		var fk peng.ForeignKey
 		if err := rows.Scan(&fk.Name, &fk.FromTable, &fk.ToTable, &fk.FromColumns, &fk.ToColumns, &fk.OnDelete, &fk.OnUpdate); err != nil {
 			return nil, err
 		}

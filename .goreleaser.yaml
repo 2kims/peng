@@ -1,12 +1,12 @@
 # goreleaser config — see https://goreleaser.com
 version: 2
 
-project_name: gindog
+project_name: peng
 
 before:
   hooks:
     - go mod tidy
-    # gindog-tui is now built per-target on native runners (see
+    # peng-tui is now built per-target on native runners (see
     # build-tui matrix in .github/workflows/release.yml) and dropped
     # into dist-tui/<os>_<arch>/ before goreleaser runs. Local
     # development can still cross-build via `scripts/build-tui.sh`,
@@ -15,9 +15,9 @@ before:
     # source without an Xcode SDK on the Linux runner.
 
 builds:
-  - id: gindog
-    main: ./cmd/gindog
-    binary: gindog
+  - id: peng
+    main: ./cmd/peng
+    binary: peng
     env:
       - CGO_ENABLED=0
     goos:
@@ -28,26 +28,26 @@ builds:
       - arm64
     ldflags:
       - -s -w
-      - -X github.com/2kims/gindog/cli.Version={{.Version}}
+      - -X github.com/2kims/peng/cli.Version={{.Version}}
 
 archives:
-  - id: gindog
+  - id: peng
     name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     files:
       - README.md
       - LICENSE*
       - docs/**
-      # gindog-tui lands next to gindog inside the archive so the Go
+      # peng-tui lands next to peng inside the archive so the Go
       # side's sibling-binary lookup (see cli/tui.go) finds it
       # without any PATH manipulation by the user. scripts/build-tui.sh
-      # stages each per-arch binary under dist-tui/<os>_<arch>/gindog-tui;
+      # stages each per-arch binary under dist-tui/<os>_<arch>/peng-tui;
       # strip_parent drops the per-arch directory so the file lands at
-      # the archive root as plain `gindog-tui`.
-      - src: 'dist-tui/{{ .Os }}_{{ .Arch }}/gindog-tui'
+      # the archive root as plain `peng-tui`.
+      - src: 'dist-tui/{{ .Os }}_{{ .Arch }}/peng-tui'
         dst: '.'
         strip_parent: true
       # Statically-built Graphviz `dot` for Diagram-mode rendering.
-      # gindog-tui's locate_dot() prefers a sibling binary over PATH,
+      # peng-tui's locate_dot() prefers a sibling binary over PATH,
       # so dropping it here makes Diagram mode work without a separate
       # `brew install graphviz` step. Built per-arch by the build-dot
       # matrix in release.yml; LICENSE-graphviz.txt rides along.
@@ -84,6 +84,6 @@ changelog:
 release:
   github:
     owner: 2kims
-    name: gindog
+    name: peng
   prerelease: auto
   draft: false

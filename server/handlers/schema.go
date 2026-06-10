@@ -3,8 +3,8 @@ package handlers
 import (
 	"encoding/json"
 
-	"github.com/2kims/gindog/pg"
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng/pg"
+	"github.com/2kims/peng/server"
 )
 
 // RegisterSchema installs the schema endpoints viz uses. Dump/apply/diff
@@ -41,7 +41,7 @@ type schemaPreviewReq struct {
 	LiveDSN    string `json:"live_dsn"`
 	ScratchDSN string `json:"scratch_dsn"`
 	// IncludeModels asks the server to return typed before/after
-	// schema models alongside the textual diff. Used by gindog-tui's
+	// schema models alongside the textual diff. Used by peng-tui's
 	// diagram-diff modal; default false so existing callers don't pay
 	// the extra introspection cost.
 	IncludeModels bool `json:"include_models"`
@@ -98,7 +98,7 @@ func handleSchemaPreview(req *server.Request, d *Deps) server.Response {
 	// When the caller doesn't provide a scratch DSN (and the server
 	// isn't configured with one), auto-create a transient scratch DB
 	// on the same Postgres instance and drop it on completion. Mirrors
-	// what `gindog schema preview` does in cli/schema.go.
+	// what `peng schema preview` does in cli/schema.go.
 	if scratch == "" {
 		var out any
 		err := pg.WithAutoScratch(req.Ctx, live, func(sc string) error {

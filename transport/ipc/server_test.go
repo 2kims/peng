@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/2kims/gindog/eventbus"
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng/eventbus"
+	"github.com/2kims/peng/server"
 )
 
 // pipePair returns two net.Pipe halves wrapped in {reader, writer}

@@ -10,11 +10,11 @@ import (
 
 	flag "github.com/spf13/pflag"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/pg"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/pg"
 )
 
-// withProvider opens the gindog.yaml config and the dialect-specific
+// withProvider opens the peng.yaml config and the dialect-specific
 // Provider, then runs fn. The Provider's Close (which closes any
 // underlying pool / handle) runs on return.
 func withProvider(ctx context.Context, fn func(Provider) error) error {
@@ -34,7 +34,7 @@ func runUp(ctx context.Context, args []string) error {
 	return runUpTo(ctx, os.Stdout, os.Stdin, args)
 }
 
-// runUpTo handles `gindog up`. By default it previews pending
+// runUpTo handles `peng up`. By default it previews pending
 // migrations (each one's up.sql verbatim), prompts y/N, then applies
 // on confirmation. The preview step doesn't need a scratch database;
 // it only uses the live connection that's needed anyway to determine
@@ -53,7 +53,7 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 	asJSON := fs.Bool("json", false, "emit results as JSON (implies --no-preview)")
 	noPreview := fs.Bool("no-preview", false, "skip preview + confirmation; apply immediately (CI/scripts)")
 	useDiff := fs.Bool("diff", false, "preview as a synthesized schema diff (before/after) instead of raw SQL")
-	scratchDSN := fs.String("scratch-dsn", "", "explicit scratch DB DSN for --diff; if omitted, gindog creates and drops a temporary scratch DB on the same server (requires CREATEDB privilege)")
+	scratchDSN := fs.String("scratch-dsn", "", "explicit scratch DB DSN for --diff; if omitted, peng creates and drops a temporary scratch DB on the same server (requires CREATEDB privilege)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func previewAndConfirm(ctx context.Context, p Provider, w io.Writer, r io.Reader
 	if err != nil {
 		return false, err
 	}
-	var pending []gindog.MigrationStatus
+	var pending []peng.MigrationStatus
 	for _, s := range statuses {
 		if !s.Applied {
 			pending = append(pending, s)
@@ -151,7 +151,7 @@ func previewAndConfirm(ctx context.Context, p Provider, w io.Writer, r io.Reader
 
 // diffPreviewAndConfirm renders a synthesized before/after schema
 // diff via pg.Provider.SchemaPreview, then prompts y/N. When
-// scratchDSN is empty, gindog creates a temporary database on the
+// scratchDSN is empty, peng creates a temporary database on the
 // same server as the live DB (via pg.WithAutoScratch) and drops it
 // on return.
 func diffPreviewAndConfirm(ctx context.Context, p Provider, w io.Writer, r io.Reader, scratchDSN string) (bool, error) {
@@ -202,7 +202,7 @@ func diffPreviewAndConfirm(ctx context.Context, p Provider, w io.Writer, r io.Re
 
 const previewRule = "────────────────────────────────────────────────────────────"
 
-func printMigrationPreview(w io.Writer, m gindog.MigrationStatus) {
+func printMigrationPreview(w io.Writer, m peng.MigrationStatus) {
 	fmt.Fprintln(w, previewRule)
 	fmt.Fprintf(w, "  %s_%s\n", m.Migration.Version, m.Migration.Name)
 	fmt.Fprintln(w, previewRule)
@@ -308,7 +308,7 @@ func runStatusTo(ctx context.Context, w io.Writer, args []string) error {
 		}
 		fmt.Fprintf(w, "\n%d migration(s) — %d applied, %d pending", len(statuses), applied, pending)
 		if drifted > 0 {
-			fmt.Fprintf(w, ", %d with drift (run `gindog drift` for details)", drifted)
+			fmt.Fprintf(w, ", %d with drift (run `peng drift` for details)", drifted)
 		}
 		fmt.Fprintln(w, ".")
 		return nil

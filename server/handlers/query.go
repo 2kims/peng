@@ -9,15 +9,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng/server"
 )
 
 // RegisterQuery installs POST /query — arbitrary SQL execution against
-// the configured live pool. Backs gindog-tui's editor pane.
+// the configured live pool. Backs peng-tui's editor pane.
 //
 // Not exposed as an MCP tool by default: arbitrary SQL from an LLM with
 // `confirm: true` gating is still a footgun (read-only constraint is
-// not enforced by gindog; clients can use a SET TRANSACTION READ ONLY
+// not enforced by peng; clients can use a SET TRANSACTION READ ONLY
 // preamble if they want one).
 func RegisterQuery(m *server.Mux, d *Deps) {
 	m.Handle("POST", "/query", func(req *server.Request) server.Response {

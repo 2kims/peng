@@ -1,22 +1,22 @@
-// Command embed-server shows how to build a gindog-tui-style application
-// from inside a Go binary, without shelling out to the gindog CLI.
+// Command embed-server shows how to build a peng-tui-style application
+// from inside a Go binary, without shelling out to the peng CLI.
 //
 // What it demonstrates:
 //
 //   - Constructing your own pgxpool + *pg.Provider.
-//   - Building a server.Mux and registering gindog's handlers
+//   - Building a server.Mux and registering peng's handlers
 //     (RegisterMeta/Migrations/Schema/Query) against it.
-//   - Adding a custom application route alongside gindog's surface.
+//   - Adding a custom application route alongside peng's surface.
 //   - Subscribing to the in-process event bus to observe migration
 //     events without going through HTTP/IPC.
 //   - Wiring two transports (IPC over stdio + HTTP) against the same
-//     mux so the same handlers serve embedded clients (gindog-tui),
+//     mux so the same handlers serve embedded clients (peng-tui),
 //     curl, and your own browser dashboard.
 //
 // Run with:
 //
 //	DATABASE_URL=postgres://user@localhost/your_db?sslmode=disable \
-//	  MIGRATIONS_DIR=.gindog/migrations \
+//	  MIGRATIONS_DIR=.peng/migrations \
 //	  go run . --http=127.0.0.1:8080
 //
 // Then poke it:
@@ -40,13 +40,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/eventbus"
-	"github.com/2kims/gindog/pg"
-	"github.com/2kims/gindog/server"
-	"github.com/2kims/gindog/server/handlers"
-	"github.com/2kims/gindog/transport/httpx"
-	"github.com/2kims/gindog/transport/ipc"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/eventbus"
+	"github.com/2kims/peng/pg"
+	"github.com/2kims/peng/server"
+	"github.com/2kims/peng/server/handlers"
+	"github.com/2kims/peng/transport/httpx"
+	"github.com/2kims/peng/transport/ipc"
 )
 
 func main() {
@@ -63,8 +63,8 @@ func run() error {
 		return errors.New("pass at least one of --http=<addr> or --ipc")
 	}
 
-	// 1. Resolve config from your application's conventions. gindog
-	// doesn't impose a specific source — you can read gindog.yaml,
+	// 1. Resolve config from your application's conventions. peng
+	// doesn't impose a specific source — you can read peng.yaml,
 	// pull from a secret manager, or hard-code for a dev tool.
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -72,7 +72,7 @@ func run() error {
 	}
 	migrationsDir := os.Getenv("MIGRATIONS_DIR")
 	if migrationsDir == "" {
-		migrationsDir = gindog.DefaultMigrationsDir
+		migrationsDir = peng.DefaultMigrationsDir
 	}
 
 	// Trap Ctrl-C so shutdowns are clean (HTTP server drains, the IPC
@@ -82,15 +82,15 @@ func run() error {
 	defer stop()
 
 	// 2. Build the database connection + Provider. The pool is yours;
-	// gindog doesn't own its lifetime.
+	// peng doesn't own its lifetime.
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("open pool: %w", err)
 	}
 	defer pool.Close()
 
-	provider, err := pg.NewProvider(gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	provider, err := pg.NewProvider(peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: migrationsDir,
 	}, pool)
 	if err != nil {
@@ -105,8 +105,8 @@ func run() error {
 	bus := eventbus.New()
 	go logEventsToStderr(ctx, bus)
 
-	// 4. Build the mux. Register gindog's handler families against it
-	// — these are the same handlers `gindog serve` uses.
+	// 4. Build the mux. Register peng's handler families against it
+	// — these are the same handlers `peng serve` uses.
 	mux := server.NewMux()
 	deps := &handlers.Deps{
 		Provider:      provider,
@@ -121,13 +121,13 @@ func run() error {
 	handlers.RegisterQuery(mux, deps)
 
 	// 5. Mix in your own application routes. Same Handler signature,
-	// same Mux — there's no distinction between "gindog routes" and
+	// same Mux — there's no distinction between "peng routes" and
 	// "your routes" at the dispatch layer.
 	mux.Handle("GET", "/my/about", func(req *server.Request) server.Response {
 		return server.JSON(200, map[string]any{
 			"app":            "embed-server-example",
-			"gindog_version": deps.Version,
-			"dialect":        gindog.DialectPostgres,
+			"peng_version": deps.Version,
+			"dialect":        peng.DialectPostgres,
 		})
 	},
 		server.WithMCP("my_about", false),
@@ -135,7 +135,7 @@ func run() error {
 		server.WithOpID("myAbout"))
 
 	// 6. Pick transports. Both can run concurrently — useful for
-	// letting gindog-tui attach via IPC while you simultaneously
+	// letting peng-tui attach via IPC while you simultaneously
 	// poke the same handlers via curl/browser over HTTP.
 	errCh := make(chan error, 2)
 	transports := 0

@@ -23,8 +23,8 @@ import (
 // this by default; managed services like RDS / Cloud SQL may need
 // an explicit GRANT.
 //
-// The scratch database is named gindog_diff_<unix>_<rand>, easy to
-// identify and clean up manually if a gindog run crashes before the
+// The scratch database is named peng_diff_<unix>_<rand>, easy to
+// identify and clean up manually if a peng run crashes before the
 // defer fires.
 //
 // liveDSN must be a URL-style DSN (postgres://...). Keyword-style
@@ -88,5 +88,5 @@ func WithAutoScratch(ctx context.Context, liveDSN string, fn func(scratchDSN str
 func generateScratchName() string {
 	var b [4]byte
 	_, _ = rand.Read(b[:])
-	return fmt.Sprintf("gindog_diff_%d_%s", time.Now().Unix(), hex.EncodeToString(b[:]))
+	return fmt.Sprintf("peng_diff_%d_%s", time.Now().Unix(), hex.EncodeToString(b[:]))
 }

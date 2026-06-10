@@ -1,0 +1,4 @@
+dialect: postgres
+# peng expands ${PENG_DATABASE_URL} so a global DATABASE_URL set
+# by direnv/.zshrc for some other project can't hijack peng.
+database_url: ${PENG_DATABASE_URL}

@@ -3,8 +3,8 @@ package handlers
 import (
 	"fmt"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/server"
 )
 
 func RegisterQueries(m *server.Mux, d *Deps) {
@@ -24,9 +24,9 @@ func RegisterQueries(m *server.Mux, d *Deps) {
 func handleListQueries(_ *server.Request, d *Deps) server.Response {
 	dir := d.QueriesDir
 	if dir == "" {
-		dir = gindog.DefaultQueriesDir
+		dir = peng.DefaultQueriesDir
 	}
-	queries, err := gindog.DiscoverQueries(dir)
+	queries, err := peng.DiscoverQueries(dir)
 	if err != nil {
 		return server.Problem(500, "discover queries failed", err.Error())
 	}
@@ -41,9 +41,9 @@ func handleGetQuery(req *server.Request, d *Deps) server.Response {
 	name := req.Params["name"]
 	dir := d.QueriesDir
 	if dir == "" {
-		dir = gindog.DefaultQueriesDir
+		dir = peng.DefaultQueriesDir
 	}
-	queries, err := gindog.DiscoverQueries(dir)
+	queries, err := peng.DiscoverQueries(dir)
 	if err != nil {
 		return server.Problem(500, "discover queries failed", err.Error())
 	}
@@ -55,7 +55,7 @@ func handleGetQuery(req *server.Request, d *Deps) server.Response {
 	return server.Problem(404, "not found", fmt.Sprintf("no query named %q", name))
 }
 
-func queryToMap(q *gindog.QueryDef, includeSQL bool) map[string]any {
+func queryToMap(q *peng.QueryDef, includeSQL bool) map[string]any {
 	params := make([]map[string]any, len(q.Params))
 	for i, p := range q.Params {
 		params[i] = map[string]any{

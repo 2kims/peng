@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/2kims/gindog"
-	pgstore "github.com/2kims/gindog/internal/queries/postgres"
+	"github.com/2kims/peng"
+	pgstore "github.com/2kims/peng/internal/queries/postgres"
 )
 
 // pgxConn is what the execution helpers (applyMigration,
@@ -35,20 +35,20 @@ type RetryPolicy struct {
 	InitialDelay time.Duration
 }
 
-// Provider is the postgres-specific implementation of gindog
+// Provider is the postgres-specific implementation of peng
 // operations. It satisfies cli.Provider but the CLI is the only
 // place that uses the interface — direct users construct *Provider
 // and call its methods.
 type Provider struct {
 	mu         sync.Mutex
-	cfg        gindog.Config
+	cfg        peng.Config
 	pool       *pgxpool.Pool
 	store      Store
 	locker     SessionLocker
 	logger     *slog.Logger
 	txOptions  pgx.TxOptions
 	retry      RetryPolicy
-	outOfOrder gindog.OutOfOrderPolicy
+	outOfOrder peng.OutOfOrderPolicy
 	seedRunner SeedRunner
 }
 
@@ -56,12 +56,12 @@ type Provider struct {
 type Option func(*Provider) error
 
 // NewProvider constructs a postgres Provider.
-func NewProvider(cfg gindog.Config, pool *pgxpool.Pool, opts ...Option) (*Provider, error) {
+func NewProvider(cfg peng.Config, pool *pgxpool.Pool, opts ...Option) (*Provider, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	if pool == nil {
-		return nil, fmt.Errorf("gindog/pg: pool must not be nil")
+		return nil, fmt.Errorf("peng/pg: pool must not be nil")
 	}
 	cfg.ApplyDefaults()
 	p := &Provider{
@@ -80,7 +80,7 @@ func NewProvider(cfg gindog.Config, pool *pgxpool.Pool, opts ...Option) (*Provid
 }
 
 // Config returns a copy of the Provider's configuration.
-func (p *Provider) Config() gindog.Config { return p.cfg }
+func (p *Provider) Config() peng.Config { return p.cfg }
 
 // Pool returns the underlying pgxpool.
 func (p *Provider) Pool() *pgxpool.Pool { return p.pool }
@@ -98,7 +98,7 @@ func (p *Provider) Close() { p.pool.Close() }
 func WithLogger(l *slog.Logger) Option {
 	return func(p *Provider) error {
 		if l == nil {
-			return fmt.Errorf("gindog/pg: logger must not be nil")
+			return fmt.Errorf("peng/pg: logger must not be nil")
 		}
 		p.logger = l
 		return nil
@@ -109,7 +109,7 @@ func WithLogger(l *slog.Logger) Option {
 func WithStore(s Store) Option {
 	return func(p *Provider) error {
 		if s == nil {
-			return fmt.Errorf("gindog/pg: store must not be nil")
+			return fmt.Errorf("peng/pg: store must not be nil")
 		}
 		p.store = s
 		return nil
@@ -120,7 +120,7 @@ func WithStore(s Store) Option {
 func WithLocker(l SessionLocker) Option {
 	return func(p *Provider) error {
 		if l == nil {
-			return fmt.Errorf("gindog/pg: locker must not be nil (use WithoutLocker to disable)")
+			return fmt.Errorf("peng/pg: locker must not be nil (use WithoutLocker to disable)")
 		}
 		p.locker = l
 		return nil
@@ -146,11 +146,11 @@ func WithIsolationLevel(level pgx.TxIsoLevel) Option {
 
 // WithOutOfOrder selects what Up does when it discovers a pending
 // migration whose version is older than the current head. The
-// default is gindog.OutOfOrderError — Up refuses to apply such
-// migrations until they're rebased. gindog.OutOfOrderWarn relaxes
+// default is peng.OutOfOrderError — Up refuses to apply such
+// migrations until they're rebased. peng.OutOfOrderWarn relaxes
 // that to "apply with a warning" for teams that don't want to
 // rebase on every conflict.
-func WithOutOfOrder(policy gindog.OutOfOrderPolicy) Option {
+func WithOutOfOrder(policy peng.OutOfOrderPolicy) Option {
 	return func(p *Provider) error {
 		p.outOfOrder = policy
 		return nil
@@ -162,10 +162,10 @@ func WithOutOfOrder(policy gindog.OutOfOrderPolicy) Option {
 func WithRetry(rp RetryPolicy) Option {
 	return func(p *Provider) error {
 		if rp.MaxAttempts < 0 {
-			return fmt.Errorf("gindog/pg: RetryPolicy.MaxAttempts must be >= 0")
+			return fmt.Errorf("peng/pg: RetryPolicy.MaxAttempts must be >= 0")
 		}
 		if rp.InitialDelay < 0 {
-			return fmt.Errorf("gindog/pg: RetryPolicy.InitialDelay must be >= 0")
+			return fmt.Errorf("peng/pg: RetryPolicy.InitialDelay must be >= 0")
 		}
 		p.retry = rp
 		return nil
@@ -181,7 +181,7 @@ func WithRetry(rp RetryPolicy) Option {
 // 14+ resets search_path to '' inside its output as a hardening
 // default, and some pg setups (including newer postgres images) start
 // connections with an unexpected empty search_path. Explicitly
-// setting it here makes gindog's unqualified SQL (sqlc-generated)
+// setting it here makes peng's unqualified SQL (sqlc-generated)
 // land in the right schema regardless.
 func (p *Provider) withConnAndLock(ctx context.Context, fn func(pgxConn) error) error {
 	conn, err := p.pool.Acquire(ctx)
@@ -200,7 +200,7 @@ func (p *Provider) withConnAndLock(ctx context.Context, fn func(pgxConn) error) 
 		}
 		defer func() {
 			if uerr := p.locker.Unlock(ctx, conn); uerr != nil {
-				p.logger.Warn("gindog/pg: failed to release lock", "err", uerr)
+				p.logger.Warn("peng/pg: failed to release lock", "err", uerr)
 			}
 		}()
 	}
@@ -235,7 +235,7 @@ func (p *Provider) withRetry(ctx context.Context, fn func() error) error {
 		if attempt == attempts {
 			break
 		}
-		p.logger.Warn("gindog/pg: retrying transient error", "attempt", attempt, "err", lastErr)
+		p.logger.Warn("peng/pg: retrying transient error", "attempt", attempt, "err", lastErr)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

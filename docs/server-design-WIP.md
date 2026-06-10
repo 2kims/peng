@@ -1,4 +1,4 @@
-# Gindog Server — Mux + IPC Frame Format (Design WIP)
+# Peng Server — Mux + IPC Frame Format (Design WIP)
 
 > **Status:** Draft. Not implemented. Companion to `docs/openapi-WIP.yaml`
 > and `docs/rest-api-design-WIP.md`. Resume from "Open decisions" at the
@@ -11,7 +11,7 @@ wrap it without knowing each other exists:
 
 ```
                        ┌─────────────────────────┐
-  gindog-tui (Rust)  ──┤ IPC (framed JSON-RPC)   │──┐
+  peng-tui (Rust)  ──┤ IPC (framed JSON-RPC)   │──┐
                        └─────────────────────────┘  │
                        ┌─────────────────────────┐  │       ┌──────────────┐
   curl / browser    ───┤ HTTP (net/http handler) │──┼──>  *server.Mux  ──> handlers
@@ -181,7 +181,7 @@ mux.Handle("GET", "/events", handleEvents,
     server.WithStreaming())
 ```
 
-The same `mux` is then passed to whichever transport(s) `gindog serve`
+The same `mux` is then passed to whichever transport(s) `peng serve`
 spins up.
 
 ---
@@ -269,7 +269,7 @@ Multiple frames can flow in either direction; each is self-delimited.
 
 ### Lifecycle
 
-- Client opens stdin/stdout pipes when spawning `gindog serve --ipc`.
+- Client opens stdin/stdout pipes when spawning `peng serve --ipc`.
   No handshake message; the first request kicks things off.
 - Server keeps a goroutine reading frames and a goroutine pumping events.
   Each request gets its own goroutine so a long-running `/query` doesn't
@@ -433,7 +433,7 @@ Auth/CORS/logging are normal `http.Handler` middlewares wrapped around
 `/events` handler returns a Stream; the HTTP adapter formats it as SSE,
 the IPC adapter formats it as chunk frames.
 
-`gindog serve --http :8080` becomes ~15 LOC of `http.Server` setup.
+`peng serve --http :8080` becomes ~15 LOC of `http.Server` setup.
 
 ---
 
@@ -570,7 +570,7 @@ subscribed) sees them.
 
 ---
 
-## Putting it together — `gindog serve`
+## Putting it together — `peng serve`
 
 ```go
 func runServe(args []string) error {
@@ -578,7 +578,7 @@ func runServe(args []string) error {
     //   --ipc                  (default if stdin is a pipe)
     //   --http <addr>          (e.g. :8080 or 127.0.0.1:0 for ephemeral)
     //   --mcp                  (stdio MCP transport, ignores --ipc)
-    //   --config <path>        (gindog.yaml location)
+    //   --config <path>        (peng.yaml location)
 
     p := buildProvider(cfg)
     bus := eventbus.New()
@@ -602,15 +602,15 @@ func runServe(args []string) error {
 All three transports can run concurrently in one process (useful for
 debugging: spin `--http :0` alongside `--ipc` and curl the same handlers
 viz is hitting). In practice, viz spawns with `--ipc`, a dev runs
-`gindog serve --http :8080`, an LLM runs `gindog serve --mcp`.
+`peng serve --http :8080`, an LLM runs `peng serve --mcp`.
 
 ---
 
 ## Project layout
 
 ```
-gindog/
-├─ cmd/gindog/main.go        # unchanged; passes through to cli.Run
+peng/
+├─ cmd/peng/main.go        # unchanged; passes through to cli.Run
 ├─ cli/
 │   └─ serve.go              # NEW: the `serve` subcommand wiring
 ├─ internal/server/

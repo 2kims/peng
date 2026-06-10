@@ -1,4 +1,4 @@
-// Package handlers wires up route registrations for the gindog server.
+// Package handlers wires up route registrations for the peng server.
 //
 // Each function in this package is a [server.Handler]. They take a
 // [*server.Request] and return a [server.Response] without knowing
@@ -9,7 +9,7 @@
 package handlers
 
 import (
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng/server"
 )
 
 // RegisterMeta installs /healthz, /readyz, /version, /info, /events
@@ -74,7 +74,7 @@ func handleVersion(_ *server.Request, d *Deps) server.Response {
 		v = d.Version
 	}
 	return server.JSON(200, map[string]any{
-		"gindog_version": v,
+		"peng_version": v,
 		"api_version":    1,
 	})
 }
@@ -84,8 +84,8 @@ func handleInfo(_ *server.Request, _ *Deps) server.Response {
 	// the Provider plumb-through lands.
 	return server.JSON(200, map[string]any{
 		"dialect":          "postgres",
-		"migrations_dir":   ".gindog/migrations",
-		"seeds_dir":        ".gindog/seeds",
+		"migrations_dir":   ".peng/migrations",
+		"seeds_dir":        ".peng/seeds",
 		"live_dsn_summary": "",
 		"has_scratch":      false,
 		"locker":           "advisory",

@@ -1,8 +1,8 @@
-package gindog
+package peng
 
 import "time"
 
-// MigrationRecord is one row in a dialect's gindog_migrations table.
+// MigrationRecord is one row in a dialect's peng_migrations table.
 // Dialect Store implementations construct and return these.
 type MigrationRecord struct {
 	Version    string
@@ -11,11 +11,11 @@ type MigrationRecord struct {
 	DurationMs int64
 	// Checksum is the SHA-256 (hex) of the up.sql content at the
 	// time the migration was applied. Empty for migrations applied
-	// by versions of gindog before checksums were tracked.
+	// by versions of peng before checksums were tracked.
 	Checksum string
 }
 
-// SeedRecord is one row in a dialect's gindog_seeds table.
+// SeedRecord is one row in a dialect's peng_seeds table.
 type SeedRecord struct {
 	Version    string
 	Name       string
@@ -50,14 +50,14 @@ type MigrationStatus struct {
 	OutOfOrder bool
 }
 
-// DriftKind discriminates the three drift conditions gindog detects.
+// DriftKind discriminates the three drift conditions peng detects.
 type DriftKind int
 
 const (
 	// DriftChecksumChanged: an applied migration's file has been
 	// modified since it was applied.
 	DriftChecksumChanged DriftKind = iota
-	// DriftOrphaned: an applied row in gindog_migrations has no
+	// DriftOrphaned: an applied row in peng_migrations has no
 	// matching .up.sql on disk.
 	DriftOrphaned
 	// DriftOutOfOrder: a pending migration's version is older than
@@ -103,7 +103,7 @@ const (
 	// out-of-order pendings.
 	OutOfOrderError OutOfOrderPolicy = iota
 	// OutOfOrderWarn: Up logs a warning and applies the migration
-	// anyway. The gindog_migrations row records applied_at = now()
+	// anyway. The peng_migrations row records applied_at = now()
 	// so the audit trail captures the apply.
 	OutOfOrderWarn
 )

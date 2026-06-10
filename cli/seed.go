@@ -10,9 +10,9 @@ import (
 
 	flag "github.com/spf13/pflag"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/generator"
-	"github.com/2kims/gindog/pg"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/generator"
+	"github.com/2kims/peng/pg"
 )
 
 func runSeed(ctx context.Context, args []string) error {
@@ -35,16 +35,16 @@ func runSeed(ctx context.Context, args []string) error {
 // ── seed create ────────────────────────────────────────────────
 
 // sqlSeedTemplate is the body for a top-level <version>_<name>.sql
-// seed. Runs inline in a gindog-managed transaction; the comment
+// seed. Runs inline in a peng-managed transaction; the comment
 // header is just a hint to the author.
 const sqlSeedTemplate = `-- Seed: %s
 --
--- This file runs inside a gindog-managed transaction. Return non-zero
+-- This file runs inside a peng-managed transaction. Return non-zero
 -- (any SQL error) to abort; the seed will not be recorded as applied.
 `
 
 // goSeedRunnerTemplate is seed.go for a Go seed package. It is
-// compiled into the gindog-build seed-runner; the runner opens the
+// compiled into the peng-build seed-runner; the runner opens the
 // pgx connection and calls Run(ctx, conn).
 const goSeedRunnerTemplate = `package %s
 
@@ -54,8 +54,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Run is the seed entry point. gindog's seed-runner opens a pgx
-// connection from GINDOG_DSN and invokes Run. Return nil to mark
+// Run is the seed entry point. peng's seed-runner opens a pgx
+// connection from PENG_DSN and invokes Run. Return nil to mark
 // the seed as applied; any error leaves the seed pending so a
 // re-run can retry after the underlying issue is fixed.
 //
@@ -75,8 +75,8 @@ func Run(ctx context.Context, conn *pgx.Conn) error {
 
 // goSeedQueryTemplate is the optional query.sql for sqlc generation
 // inside a Go seed package. Users who don't need sqlc can delete it;
-// `gindog generate` then skips the package.
-const goSeedQueryTemplate = `-- Queries used by the %s seed. Edit, then run ` + "`gindog generate`" + `
+// `peng generate` then skips the package.
+const goSeedQueryTemplate = `-- Queries used by the %s seed. Edit, then run ` + "`peng generate`" + `
 -- to regenerate query.sql.go in this package. Delete this file if
 -- you don't want sqlc-generated code for this seed.
 
@@ -97,11 +97,11 @@ func runSeedCreateTo(ctx context.Context, w io.Writer, args []string) error {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf("seed create: name is required\nusage: gindog seed create [--go] <name>")
+		return fmt.Errorf("seed create: name is required\nusage: peng seed create [--go] <name>")
 	}
 	name := fs.Arg(0)
-	if !gindog.MigrationNamePattern.MatchString(name) {
-		return fmt.Errorf("seed create: %q is not a valid seed name (must match %s — also a valid Go identifier)", name, gindog.MigrationNamePattern.String())
+	if !peng.MigrationNamePattern.MatchString(name) {
+		return fmt.Errorf("seed create: %q is not a valid seed name (must match %s — also a valid Go identifier)", name, peng.MigrationNamePattern.String())
 	}
 
 	seedsDir, migrationsDir := resolveSeedsAndMigrationsDirs()
@@ -126,7 +126,7 @@ func scaffoldSQLSeed(w io.Writer, seedsDir, version, name string) error {
 	}
 	fmt.Fprintf(w, "  ✓  Created %s\n", path)
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Edit the file, then apply with:  gindog seed apply", name)
+	fmt.Fprintln(w, "Edit the file, then apply with:  peng seed apply", name)
 	return nil
 }
 
@@ -154,10 +154,10 @@ func scaffoldGoSeed(ctx context.Context, w io.Writer, seedsDir, migrationsDir, v
 	if err := g.WriteConfig(); err != nil {
 		return fmt.Errorf("update sqlc config: %w", err)
 	}
-	fmt.Fprintln(w, "  ✓  Regenerated .gindog/sqlc.yaml")
+	fmt.Fprintln(w, "  ✓  Regenerated .peng/sqlc.yaml")
 
 	if skipGenerate {
-		fmt.Fprintln(w, "\nSkipped `sqlc generate` (--skip-generate). Run `gindog generate` when ready.")
+		fmt.Fprintln(w, "\nSkipped `sqlc generate` (--skip-generate). Run `peng generate` when ready.")
 		return nil
 	}
 	if err := g.Run(ctx); err != nil {
@@ -167,8 +167,8 @@ func scaffoldGoSeed(ctx context.Context, w io.Writer, seedsDir, migrationsDir, v
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Next steps:")
 	fmt.Fprintln(w, "  1. Edit", seedPath)
-	fmt.Fprintln(w, "  2. Build the seed-runner:        gindog build")
-	fmt.Fprintln(w, "  3. Apply the seed:               gindog seed apply", name)
+	fmt.Fprintln(w, "  2. Build the seed-runner:        peng build")
+	fmt.Fprintln(w, "  3. Apply the seed:               peng seed apply", name)
 	return nil
 }
 
@@ -188,9 +188,9 @@ func runSeedApplyTo(ctx context.Context, w io.Writer, args []string) error {
 		return err
 	}
 
-	opts := []gindog.ApplySeedOption{}
+	opts := []peng.ApplySeedOption{}
 	if *force {
-		opts = append(opts, gindog.WithForce())
+		opts = append(opts, peng.WithForce())
 	}
 
 	if !*all && fs.NArg() < 1 {
@@ -216,11 +216,11 @@ func runSeedApplyTo(ctx context.Context, w io.Writer, args []string) error {
 		if err != nil {
 			return err
 		}
-		return printSeedResults(w, *asJSON, []gindog.SeedRunResult{*result})
+		return printSeedResults(w, *asJSON, []peng.SeedRunResult{*result})
 	})
 }
 
-func printSeedResults(w io.Writer, asJSON bool, results []gindog.SeedRunResult) error {
+func printSeedResults(w io.Writer, asJSON bool, results []peng.SeedRunResult) error {
 	if asJSON {
 		return writeJSON(w, struct {
 			Results []seedRunOut `json:"results"`
@@ -297,7 +297,7 @@ func runSeedStatusTo(ctx context.Context, w io.Writer, args []string) error {
 // a rebuild is needed but `go` isn't on PATH.
 func ensureSeedRunnerFresh(ctx context.Context, w io.Writer) error {
 	seedsDir, _ := resolveSeedsAndMigrationsDirs()
-	gindogDir := filepath.Dir(seedsDir)
+	pengDir := filepath.Dir(seedsDir)
 
 	seeds, err := pg.DiscoverSeeds(seedsDir)
 	if err != nil {
@@ -314,7 +314,7 @@ func ensureSeedRunnerFresh(ctx context.Context, w io.Writer) error {
 		return nil
 	}
 
-	stale, err := seedRunnerIsStale(gindogDir, seedsDir)
+	stale, err := seedRunnerIsStale(pengDir, seedsDir)
 	if err != nil {
 		return err
 	}
@@ -322,15 +322,15 @@ func ensureSeedRunnerFresh(ctx context.Context, w io.Writer) error {
 		return nil
 	}
 	if !goAvailable() {
-		return fmt.Errorf("seed-runner binary missing or stale and `go` toolchain not on PATH — run `gindog build` on a Go-capable host first")
+		return fmt.Errorf("seed-runner binary missing or stale and `go` toolchain not on PATH — run `peng build` on a Go-capable host first")
 	}
 	fmt.Fprintln(w, "  •  Seed-runner is stale; rebuilding…")
 	return runBuildTo(ctx, w, nil)
 }
 
 func resolveSeedsAndMigrationsDirs() (seedsDir, migrationsDir string) {
-	seedsDir = gindog.DefaultSeedsDir
-	migrationsDir = gindog.DefaultMigrationsDir
+	seedsDir = peng.DefaultSeedsDir
+	migrationsDir = peng.DefaultMigrationsDir
 	if cfg, err := loadFileConfig(defaultConfigPath); err == nil {
 		if cfg.SeedsDir != "" {
 			seedsDir = cfg.SeedsDir

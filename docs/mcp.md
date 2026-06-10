@@ -1,6 +1,6 @@
 # MCP server
 
-`gindog mcp` exposes 12 tools over the Model Context Protocol's stdio transport. Every Provider method becomes a tool; the CLI and the MCP server are sibling wrappers over the same library.
+`peng mcp` exposes 12 tools over the Model Context Protocol's stdio transport. Every Provider method becomes a tool; the CLI and the MCP server are sibling wrappers over the same library.
 
 ## Tool surface
 
@@ -35,7 +35,7 @@ func requireConfirm(req mcp.CallToolRequest) error {
 
 The handler returns this as an `mcp.NewToolResultError` (not a transport-level error), so the LLM sees an actionable message rather than a protocol failure. The intent: the LLM should be allowed to **try** these tools (it's how it discovers the gate) but never **execute** them without the gate satisfied.
 
-This is one of the few places gindog does protocol-aware UX. Everywhere else, the LLM is treated like any other client.
+This is one of the few places peng does protocol-aware UX. Everywhere else, the LLM is treated like any other client.
 
 ## JSON-shaped results
 
@@ -106,14 +106,14 @@ The user's MCP client config:
 {
   "mcpServers": {
     "myapp-db": {
-      "command": "/path/to/my-project/bin/gindog",
+      "command": "/path/to/my-project/bin/peng",
       "args": ["mcp"]
     }
   }
 }
 ```
 
-The binary path is **the user's own** built gindog (with the seed registry blank-imported), not the upstream `gindog` from `go install`. See [distribution.md](distribution.md) for why.
+The binary path is **the user's own** built peng (with the seed registry blank-imported), not the upstream `peng` from `go install`. See [distribution.md](distribution.md) for why.
 
 ## Cross-references
 

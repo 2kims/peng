@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
 func TestIndentBlock_AddsIndentToEveryLine(t *testing.T) {
@@ -33,8 +33,8 @@ func TestIndentBlock_TrimsTrailingNewline(t *testing.T) {
 
 func TestPrintMigrationPreview_IncludesVersionNameAndSQL(t *testing.T) {
 	var buf bytes.Buffer
-	m := gindog.MigrationStatus{
-		Migration: gindog.Migration{
+	m := peng.MigrationStatus{
+		Migration: peng.Migration{
 			Version: "20260604010000",
 			Name:    "add_users",
 			UpSQL:   "CREATE TABLE users (id BIGSERIAL PRIMARY KEY);",

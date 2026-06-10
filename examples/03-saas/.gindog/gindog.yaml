@@ -1,4 +1,0 @@
-dialect: postgres
-# gindog expands ${GINDOG_DATABASE_URL} so a global DATABASE_URL set
-# by direnv/.zshrc for some other project can't hijack gindog.
-database_url: ${GINDOG_DATABASE_URL}

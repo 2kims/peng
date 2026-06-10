@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
 // migrationOut is the minimal JSON shape for a migration in mutating
@@ -40,11 +40,11 @@ type seedRunOut struct {
 	DurationMs int64  `json:"duration_ms"`
 }
 
-func migrationToOut(m gindog.Migration) migrationOut {
+func migrationToOut(m peng.Migration) migrationOut {
 	return migrationOut{Version: m.Version, Name: m.Name}
 }
 
-func migrationsToOut(ms []gindog.Migration) []migrationOut {
+func migrationsToOut(ms []peng.Migration) []migrationOut {
 	out := make([]migrationOut, len(ms))
 	for i, m := range ms {
 		out[i] = migrationToOut(m)
@@ -52,7 +52,7 @@ func migrationsToOut(ms []gindog.Migration) []migrationOut {
 	return out
 }
 
-func statusesToOut(ss []gindog.MigrationStatus) []entryOut {
+func statusesToOut(ss []peng.MigrationStatus) []entryOut {
 	out := make([]entryOut, len(ss))
 	for i, s := range ss {
 		out[i] = entryOut{
@@ -68,7 +68,7 @@ func statusesToOut(ss []gindog.MigrationStatus) []entryOut {
 	return out
 }
 
-func seedResultsToOut(rs []gindog.SeedRunResult) []seedRunOut {
+func seedResultsToOut(rs []peng.SeedRunResult) []seedRunOut {
 	out := make([]seedRunOut, len(rs))
 	for i, r := range rs {
 		out[i] = seedRunOut{
@@ -79,7 +79,7 @@ func seedResultsToOut(rs []gindog.SeedRunResult) []seedRunOut {
 	return out
 }
 
-func seedStatusesToOut(ss []gindog.SeedStatus) []entryOut {
+func seedStatusesToOut(ss []peng.SeedStatus) []entryOut {
 	out := make([]entryOut, len(ss))
 	for i, s := range ss {
 		out[i] = entryOut{

@@ -1,4 +1,4 @@
-package gindog
+package peng
 
 // Migration is a single pairing of an up.sql and down.sql file under
 // the migrations directory. SQL bodies are loaded lazily by the

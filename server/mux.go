@@ -1,4 +1,4 @@
-// Package server is gindog's transport-agnostic request mux.
+// Package server is peng's transport-agnostic request mux.
 //
 // Handlers receive a [Request] and return a [Response]. The mux maps
 // (method, path) tuples to handlers and exposes a single [Mux.Dispatch]
@@ -43,7 +43,7 @@ type Response struct {
 	Stream  Stream
 }
 
-// Handler is the signature every gindog operation implements. Handlers
+// Handler is the signature every peng operation implements. Handlers
 // are pure functions of their [Request]; they don't know which transport
 // invoked them.
 type Handler func(req *Request) Response

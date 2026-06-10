@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/2kims/gindog"
-	"github.com/2kims/gindog/eventbus"
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng"
+	"github.com/2kims/peng/eventbus"
+	"github.com/2kims/peng/server"
 )
 
 // RegisterMigrations installs the migration handlers viz uses. Apply
@@ -72,7 +72,7 @@ func RegisterMigrations(m *server.Mux, d *Deps) {
 func handleListMigrations(req *server.Request, d *Deps) server.Response {
 	if d.Provider == nil {
 		return server.Problem(503, "provider unavailable",
-			"gindog serve was started without a database connection")
+			"peng serve was started without a database connection")
 	}
 	statuses, err := d.Provider.Status(req.Ctx)
 	if err != nil {
@@ -89,7 +89,7 @@ func handleMigrationsHead(req *server.Request, d *Deps) server.Response {
 	if err != nil {
 		return server.Problem(500, "status query failed", err.Error())
 	}
-	var head *gindog.MigrationStatus
+	var head *peng.MigrationStatus
 	for i := range statuses {
 		s := &statuses[i]
 		if s.Applied && (head == nil || s.Migration.Version > head.Migration.Version) {
@@ -118,7 +118,7 @@ func handleDrift(req *server.Request, d *Deps) server.Response {
 
 func handleGetMigration(req *server.Request, d *Deps) server.Response {
 	version := req.Params["version"]
-	migs, err := gindog.CollectMigrations(d.MigrationsDir)
+	migs, err := peng.CollectMigrations(d.MigrationsDir)
 	if err != nil {
 		return server.Problem(500, "collect migrations", err.Error())
 	}
@@ -171,10 +171,10 @@ func handleCreateMigration(req *server.Request, d *Deps) server.Response {
 		return server.Problem(400, "name is required",
 			"POST /migrations needs a non-empty name")
 	}
-	m, err := gindog.CreateMigration(d.MigrationsDir, body.Name,
-		&gindog.CreateMigrationOptions{UpSQL: body.UpSQL, DownSQL: body.DownSQL})
+	m, err := peng.CreateMigration(d.MigrationsDir, body.Name,
+		&peng.CreateMigrationOptions{UpSQL: body.UpSQL, DownSQL: body.DownSQL})
 	if err != nil {
-		if errors.Is(err, gindog.ErrInvalidMigrationName) {
+		if errors.Is(err, peng.ErrInvalidMigrationName) {
 			return server.Problem(400, "invalid name", err.Error())
 		}
 		return server.Problem(500, "create migration failed", err.Error())
@@ -209,11 +209,11 @@ func handleUpdateMigration(req *server.Request, d *Deps) server.Response {
 			"PUT body must include up_sql and/or down_sql")
 	}
 
-	migs, err := gindog.CollectMigrations(d.MigrationsDir)
+	migs, err := peng.CollectMigrations(d.MigrationsDir)
 	if err != nil {
 		return server.Problem(500, "collect migrations", err.Error())
 	}
-	var found *gindog.Migration
+	var found *peng.Migration
 	for i := range migs {
 		if migs[i].Version == version {
 			found = &migs[i]
@@ -285,7 +285,7 @@ func handleDeleteMigration(req *server.Request, d *Deps) server.Response {
 			}
 		}
 	}
-	migs, err := gindog.CollectMigrations(d.MigrationsDir)
+	migs, err := peng.CollectMigrations(d.MigrationsDir)
 	if err != nil {
 		return server.Problem(500, "collect migrations", err.Error())
 	}

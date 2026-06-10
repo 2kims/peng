@@ -12,14 +12,14 @@ import (
 
 	flag "github.com/spf13/pflag"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
-// schemaModelProvider is the cli.Provider subset needed by `gindog tui`.
+// schemaModelProvider is the cli.Provider subset needed by `peng tui`.
 // Postgres satisfies it via pg.Provider.SchemaModel.
 type schemaModelProvider interface {
 	Provider
-	SchemaModel(ctx context.Context) (*gindog.Schema, error)
+	SchemaModel(ctx context.Context) (*peng.Schema, error)
 }
 
 func runTUI(ctx context.Context, args []string) error {
@@ -29,13 +29,13 @@ func runTUI(ctx context.Context, args []string) error {
 func runTUITo(ctx context.Context, w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
 	fs.SetOutput(w)
-	format := fs.String("format", "auto", "output format: auto | ascii | json | tui (auto = tui if gindog-tui is installed, else ascii)")
+	format := fs.String("format", "auto", "output format: auto | ascii | json | tui (auto = tui if peng-tui is installed, else ascii)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
 	// Re-load the config here (in addition to withProvider's internal
-	// load) so we can pass the resolved DSN to gindog-tui for its
+	// load) so we can pass the resolved DSN to peng-tui for its
 	// query-execution pane. The loadFileConfig call is cheap (just a
 	// YAML parse) so the duplicate isn't worth refactoring around.
 	cfg, err := loadFileConfig(defaultConfigPath)
@@ -55,7 +55,7 @@ func runTUITo(ctx context.Context, w io.Writer, args []string) error {
 
 		chosen := *format
 		if chosen == "auto" {
-			if _, err := findGindogTUI(); err == nil {
+			if _, err := findPengTUI(); err == nil {
 				chosen = "tui"
 			} else {
 				chosen = "ascii"
@@ -68,30 +68,30 @@ func runTUITo(ctx context.Context, w io.Writer, args []string) error {
 		case "ascii":
 			return writeSchemaASCII(w, schema)
 		case "tui":
-			return runGindogTUIBinary(ctx, w, schema, cfg.DatabaseURL)
+			return runPengTUIBinary(ctx, w, schema, cfg.DatabaseURL)
 		default:
 			return fmt.Errorf("tui: unknown format %q (expected auto | ascii | json | tui)", chosen)
 		}
 	})
 }
 
-func writeSchemaJSON(w io.Writer, s *gindog.Schema) error {
+func writeSchemaJSON(w io.Writer, s *peng.Schema) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(s)
 }
 
-// runGindogTUIBinary invokes the bundled gindog-tui binary, passing the
+// runPengTUIBinary invokes the bundled peng-tui binary, passing the
 // schema via a temp-file `--schema` flag (see below for why) and the
-// connection string via the GINDOG_DATABASE_URL env var (gindog-tui
-// uses this to execute queries from its editor pane). If gindog-tui
-// is not on PATH (or next to the gindog binary), prints a hint and
+// connection string via the PENG_DATABASE_URL env var (peng-tui
+// uses this to execute queries from its editor pane). If peng-tui
+// is not on PATH (or next to the peng binary), prints a hint and
 // falls back to ASCII output.
-func runGindogTUIBinary(ctx context.Context, w io.Writer, schema *gindog.Schema, dbURL string) error {
-	tuiPath, err := findGindogTUI()
+func runPengTUIBinary(ctx context.Context, w io.Writer, schema *peng.Schema, dbURL string) error {
+	tuiPath, err := findPengTUI()
 	if err != nil {
-		fmt.Fprintln(w, "gindog-tui (the TUI companion) was not found.")
-		fmt.Fprintln(w, "Install via the bundled release archive or `cargo install gindog-tui`.")
+		fmt.Fprintln(w, "peng-tui (the TUI companion) was not found.")
+		fmt.Fprintln(w, "Install via the bundled release archive or `cargo install peng-tui`.")
 		fmt.Fprintln(w, "Falling back to static ASCII output:")
 		fmt.Fprintln(w)
 		return writeSchemaASCII(w, schema)
@@ -102,9 +102,9 @@ func runGindogTUIBinary(ctx context.Context, w io.Writer, schema *gindog.Schema,
 	// input is unreliable when stdin is a pipe on some macOS terminals
 	// (surfaces as "Failed to initialize input reader"); keeping stdin
 	// free as a TTY is the structural fix.
-	schemaFile, err := os.CreateTemp("", "gindog-schema-*.json")
+	schemaFile, err := os.CreateTemp("", "peng-schema-*.json")
 	if err != nil {
-		return fmt.Errorf("gindog-tui schema tempfile: %w", err)
+		return fmt.Errorf("peng-tui schema tempfile: %w", err)
 	}
 	defer os.Remove(schemaFile.Name())
 	if err := json.NewEncoder(schemaFile).Encode(schema); err != nil {
@@ -116,60 +116,60 @@ func runGindogTUIBinary(ctx context.Context, w io.Writer, schema *gindog.Schema,
 	}
 
 	cmd := exec.CommandContext(ctx, tuiPath, "--schema", schemaFile.Name())
-	// Inherit ALL three std streams so gindog-tui has a real TTY for
+	// Inherit ALL three std streams so peng-tui has a real TTY for
 	// crossterm's input reader.
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	// Pass the resolved DB URL via a dedicated env var so gindog-tui's
-	// query editor knows where to connect. Using GINDOG_DATABASE_URL
+	// Pass the resolved DB URL via a dedicated env var so peng-tui's
+	// query editor knows where to connect. Using PENG_DATABASE_URL
 	// instead of inheriting the user's DATABASE_URL avoids "I have
-	// multiple Postgres URLs in my env and gindog-tui connected to
+	// multiple Postgres URLs in my env and peng-tui connected to
 	// the wrong one" surprises.
 	//
-	// Also pass GINDOG_MIGRATIONS_DIR (resolved to an absolute path)
-	// so gindog-tui's migration panel can read the local migration
-	// files. Absolute path because gindog-tui inherits our cwd but
+	// Also pass PENG_MIGRATIONS_DIR (resolved to an absolute path)
+	// so peng-tui's migration panel can read the local migration
+	// files. Absolute path because peng-tui inherits our cwd but
 	// we shouldn't depend on that staying constant.
 	env := os.Environ()
 	if dbURL != "" {
-		env = append(env, "GINDOG_DATABASE_URL="+dbURL)
+		env = append(env, "PENG_DATABASE_URL="+dbURL)
 	}
 	// resolveMigrationsDir is defined in create.go; returns the
 	// configured dir as an absolute path (empty string on error).
 	if dir := resolveMigrationsDir(); dir != "" {
 		if abs, absErr := filepath.Abs(dir); absErr == nil {
-			env = append(env, "GINDOG_MIGRATIONS_DIR="+abs)
+			env = append(env, "PENG_MIGRATIONS_DIR="+abs)
 		}
 	}
 	if dir := resolveQueriesDir(); dir != "" {
 		if abs, absErr := filepath.Abs(dir); absErr == nil {
-			env = append(env, "GINDOG_QUERIES_DIR="+abs)
+			env = append(env, "PENG_QUERIES_DIR="+abs)
 		}
 	}
 	cmd.Env = env
 	return cmd.Run()
 }
 
-// findGindogTUI returns the path to the gindog-tui executable.
-// Checks (1) sibling to the running gindog binary, then (2) $PATH.
+// findPengTUI returns the path to the peng-tui executable.
+// Checks (1) sibling to the running peng binary, then (2) $PATH.
 // The sibling check matters because release archives extract both
 // binaries to the same directory; users may add the archive dir to
 // PATH or not.
-func findGindogTUI() (string, error) {
+func findPengTUI() (string, error) {
 	exe, err := os.Executable()
 	if err == nil {
-		sibling := filepath.Join(filepath.Dir(exe), "gindog-tui")
+		sibling := filepath.Join(filepath.Dir(exe), "peng-tui")
 		if info, err := os.Stat(sibling); err == nil && !info.IsDir() {
 			return sibling, nil
 		}
 	}
-	return exec.LookPath("gindog-tui")
+	return exec.LookPath("peng-tui")
 }
 
 // writeSchemaASCII renders the schema as labeled boxes with FKs
 // listed below. No layout / no arrows; works in any terminal.
-func writeSchemaASCII(w io.Writer, s *gindog.Schema) error {
+func writeSchemaASCII(w io.Writer, s *peng.Schema) error {
 	if len(s.Tables) == 0 {
 		fmt.Fprintln(w, "(no tables found)")
 		return nil
@@ -208,7 +208,7 @@ func writeSchemaASCII(w io.Writer, s *gindog.Schema) error {
 	return nil
 }
 
-func writeTableBox(w io.Writer, t gindog.Table) {
+func writeTableBox(w io.Writer, t peng.Table) {
 	// Compute a width wide enough for the longest "  name  type" line
 	// + a 2-char margin on each side.
 	header := t.Qualified()

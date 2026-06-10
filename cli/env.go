@@ -8,9 +8,9 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// EnvVar is the env variable gindog reads to select which .env.<name>
+// EnvVar is the env variable peng reads to select which .env.<name>
 // file (if any) to load. Set by --env=<name> on the CLI when present.
-const EnvVar = "GINDOG_ENV"
+const EnvVar = "PENG_ENV"
 
 // loadDotenvFiles loads .env files into the process environment using
 // godotenv.Load — which does NOT overwrite existing variables. Files
@@ -18,18 +18,18 @@ const EnvVar = "GINDOG_ENV"
 // to set a variable wins.
 //
 // Each tier is checked in two locations: the cwd (project root) and
-// .gindog/. cwd wins over .gindog/ because a project-root .env is
-// typically shared with the application; .gindog/ is the "private"
-// location for env vars that only gindog should see.
+// .peng/. cwd wins over .peng/ because a project-root .env is
+// typically shared with the application; .peng/ is the "private"
+// location for env vars that only peng should see.
 //
 // Priority, highest to lowest:
 //  1. Existing process environment (never replaced)
 //  2. .env.local           (project-root, machine-local, gitignored)
-//  3. .gindog/.env.local   (gindog-only, machine-local, gitignored)
+//  3. .peng/.env.local   (peng-only, machine-local, gitignored)
 //  4. .env.<env>           (project-root, env-specific, e.g. .env.staging)
-//  5. .gindog/.env.<env>   (gindog-only, env-specific)
+//  5. .peng/.env.<env>   (peng-only, env-specific)
 //  6. .env                 (project-root, committed defaults)
-//  7. .gindog/.env         (gindog-only, committed defaults)
+//  7. .peng/.env         (peng-only, committed defaults)
 //
 // env may be empty — in that case .env.<env> tiers are skipped.
 func loadDotenvFiles(env string) {
@@ -42,12 +42,12 @@ func loadDotenvFiles(env string) {
 	tiers = append(tiers, ".env")
 
 	for _, name := range tiers {
-		for _, dir := range []string{".", ".gindog"} {
+		for _, dir := range []string{".", ".peng"} {
 			path := filepath.Join(dir, name)
 			if _, err := os.Stat(path); err != nil {
 				continue
 			}
-			// Best-effort: a malformed .env file shouldn't crash gindog.
+			// Best-effort: a malformed .env file shouldn't crash peng.
 			// godotenv prints to its own log on error; we ignore.
 			_ = godotenv.Load(path)
 		}

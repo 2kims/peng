@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -179,7 +179,7 @@ func TestHandleSeedCreate_RejectsInvalidName(t *testing.T) {
 // ── pure-function helpers ────────────────────────────────────────
 
 func TestSeedResultsToOut(t *testing.T) {
-	in := []gindog.SeedRunResult{
+	in := []peng.SeedRunResult{
 		{Version: "v1", Name: "a", Applied: true, DurationMs: 42},
 		{Version: "v2", Name: "b", Applied: false, DurationMs: 0},
 	}

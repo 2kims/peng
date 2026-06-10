@@ -1,4 +1,4 @@
-module github.com/2kims/gindog
+module github.com/2kims/peng
 
 go 1.25.5
 

@@ -36,8 +36,8 @@ func TestRunCreate_WritesUpAndDownFilesWithTimestampPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Default migrations dir is .gindog/migrations
-	migDir := filepath.Join(dir, ".gindog", "migrations")
+	// Default migrations dir is .peng/migrations
+	migDir := filepath.Join(dir, ".peng", "migrations")
 	entries, err := os.ReadDir(migDir)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestRunCreate_BothFilesHaveNameHeader(t *testing.T) {
 	if err := runCreateTo(&bytes.Buffer{}, []string{"add_widgets"}); err != nil {
 		t.Fatal(err)
 	}
-	matches, _ := filepath.Glob(filepath.Join(dir, ".gindog", "migrations", "*_add_widgets.up.sql"))
+	matches, _ := filepath.Glob(filepath.Join(dir, ".peng", "migrations", "*_add_widgets.up.sql"))
 	if len(matches) != 1 {
 		t.Fatalf("expected 1 up file, got %d", len(matches))
 	}

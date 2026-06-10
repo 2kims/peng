@@ -13,26 +13,26 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pmezard/go-difflib/difflib"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
 // SchemaDump shells out to pg_dump to produce a schema-only snapshot
-// of the target database. The bookkeeping tables (gindog_migrations,
-// gindog_seeds) are excluded; the snapshot represents only the user
+// of the target database. The bookkeeping tables (peng_migrations,
+// peng_seeds) are excluded; the snapshot represents only the user
 // schema.
 //
 // Requires pg_dump on PATH. dsn must be a Postgres connection
 // string that pg_dump understands (the same one used to build the
 // pgxpool is fine).
-func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*gindog.Snapshot, error) {
+func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*peng.Snapshot, error) {
 	if dsn == "" {
-		return nil, fmt.Errorf("gindog/pg: SchemaDump requires a non-empty dsn")
+		return nil, fmt.Errorf("peng/pg: SchemaDump requires a non-empty dsn")
 	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	// Find the head version (largest version in gindog_migrations).
+	// Find the head version (largest version in peng_migrations).
 	var headVersion string
 	var dbVersion string
 	err := p.withConnAndLock(ctx, func(conn pgxConn) error {
@@ -59,8 +59,8 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*gindog.Snapshot
 		"--no-owner",
 		"--no-privileges",
 		"--no-comments",
-		"--exclude-table=gindog_migrations",
-		"--exclude-table=gindog_seeds",
+		"--exclude-table=peng_migrations",
+		"--exclude-table=peng_seeds",
 		dsn,
 	)
 	var stderr bytes.Buffer
@@ -70,8 +70,8 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*gindog.Snapshot
 		return nil, fmt.Errorf("pg_dump failed: %w\n%s", err, stderr.String())
 	}
 
-	return &gindog.Snapshot{
-		Dialect:     gindog.DialectPostgres,
+	return &peng.Snapshot{
+		Dialect:     peng.DialectPostgres,
 		HeadVersion: headVersion,
 		DumpedAt:    time.Now(),
 		DBVersion:   dbVersion,
@@ -79,8 +79,8 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*gindog.Snapshot
 	}, nil
 }
 
-// SchemaPreview shows what running `gindog up` would do to the live
-// schema, without touching live. It mirrors live (schema + gindog
+// SchemaPreview shows what running `peng up` would do to the live
+// schema, without touching live. It mirrors live (schema + peng
 // bookkeeping rows) to scratchDSN, captures that pre-state, applies
 // the pending migrations on scratch, captures the post-state, and
 // returns a unified diff.
@@ -89,14 +89,14 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*gindog.Snapshot
 // them produces no schema change (rare but possible — e.g. a
 // migration that only inserts data via a seed-like ALTER... DEFAULT).
 //
-// scratchDSN must point at an empty database gindog does NOT create
+// scratchDSN must point at an empty database peng does NOT create
 // or drop — caller's responsibility.
 func (p *Provider) SchemaPreview(ctx context.Context, liveDSN, scratchDSN string) (string, error) {
 	if liveDSN == "" || scratchDSN == "" {
-		return "", fmt.Errorf("gindog/pg: SchemaPreview requires non-empty liveDSN and scratchDSN")
+		return "", fmt.Errorf("peng/pg: SchemaPreview requires non-empty liveDSN and scratchDSN")
 	}
 	if liveDSN == scratchDSN {
-		return "", fmt.Errorf("gindog/pg: SchemaPreview: liveDSN and scratchDSN must be different databases")
+		return "", fmt.Errorf("peng/pg: SchemaPreview: liveDSN and scratchDSN must be different databases")
 	}
 
 	scratchPool, err := pgxpool.New(ctx, scratchDSN)
@@ -105,8 +105,8 @@ func (p *Provider) SchemaPreview(ctx context.Context, liveDSN, scratchDSN string
 	}
 	defer scratchPool.Close()
 
-	// Step 1: Mirror live's state (schema + gindog_migrations rows)
-	// onto scratch. After this, scratch == live; gindog sees the
+	// Step 1: Mirror live's state (schema + peng_migrations rows)
+	// onto scratch. After this, scratch == live; peng sees the
 	// same set of applied migrations.
 	if err := p.mirrorLiveToScratch(ctx, scratchPool, liveDSN); err != nil {
 		return "", fmt.Errorf("mirror live → scratch: %w", err)
@@ -149,7 +149,7 @@ func (p *Provider) SchemaPreview(ctx context.Context, liveDSN, scratchDSN string
 }
 
 // SchemaPreviewModels is [SchemaPreview] plus the typed schema models
-// from both sides. Used by gindog-tui's diagram-diff modal so the
+// from both sides. Used by peng-tui's diagram-diff modal so the
 // client can render a colored "after" diagram + per-table delta drawer
 // without re-issuing introspection requests.
 //
@@ -158,13 +158,13 @@ func (p *Provider) SchemaPreview(ctx context.Context, liveDSN, scratchDSN string
 // pending migrations have been applied. Auto-scratch handling stays
 // with the caller (handlers wrap this in [WithAutoScratch] when no
 // scratch DSN is configured).
-func (p *Provider) SchemaPreviewModels(ctx context.Context, liveDSN, scratchDSN string) (diff string, before, after *gindog.Schema, err error) {
+func (p *Provider) SchemaPreviewModels(ctx context.Context, liveDSN, scratchDSN string) (diff string, before, after *peng.Schema, err error) {
 	if liveDSN == "" || scratchDSN == "" {
-		err = fmt.Errorf("gindog/pg: SchemaPreviewModels requires non-empty liveDSN and scratchDSN")
+		err = fmt.Errorf("peng/pg: SchemaPreviewModels requires non-empty liveDSN and scratchDSN")
 		return
 	}
 	if liveDSN == scratchDSN {
-		err = fmt.Errorf("gindog/pg: SchemaPreviewModels: liveDSN and scratchDSN must be different databases")
+		err = fmt.Errorf("peng/pg: SchemaPreviewModels: liveDSN and scratchDSN must be different databases")
 		return
 	}
 
@@ -198,7 +198,7 @@ func (p *Provider) SchemaPreviewModels(ctx context.Context, liveDSN, scratchDSN 
 }
 
 // mirrorLiveToScratch loads live's schema into scratch and copies
-// live's gindog_migrations rows so scratch's Provider sees the same
+// live's peng_migrations rows so scratch's Provider sees the same
 // "what's already applied" set.
 func (p *Provider) mirrorLiveToScratch(ctx context.Context, scratchPool *pgxpool.Pool, liveDSN string) error {
 	schema, err := pgDumpToString(ctx, liveDSN)
@@ -223,9 +223,9 @@ func (p *Provider) mirrorLiveToScratch(ctx context.Context, scratchPool *pgxpool
 		return fmt.Errorf("restore search_path: %w", err)
 	}
 
-	// Copy gindog_migrations rows from live to scratch so scratch's
+	// Copy peng_migrations rows from live to scratch so scratch's
 	// Provider.Up sees the same "already applied" set.
-	var applied []gindog.MigrationRecord
+	var applied []peng.MigrationRecord
 	err = p.withConnAndLock(ctx, func(lconn pgxConn) error {
 		if err := p.store.EnsureTables(ctx, lconn); err != nil {
 			return err
@@ -249,9 +249,9 @@ func (p *Provider) mirrorLiveToScratch(ctx context.Context, scratchPool *pgxpool
 	return nil
 }
 
-// SchemaDiff compares the live database to what gindog's migrations
+// SchemaDiff compares the live database to what peng's migrations
 // declare. It applies every migration against scratchDSN (which must
-// point at an empty database gindog does NOT create or drop —
+// point at an empty database peng does NOT create or drop —
 // caller's responsibility), pg_dumps both databases, normalizes
 // pg_dump's noise out, and returns a unified diff.
 //
@@ -262,16 +262,16 @@ func (p *Provider) mirrorLiveToScratch(ctx context.Context, scratchPool *pgxpool
 // migrations but not live (unapplied migrations or manual deletions
 // from live).
 //
-// Requires pg_dump on PATH. The gindog bookkeeping tables
-// (gindog_migrations, gindog_seeds) are excluded from both dumps
+// Requires pg_dump on PATH. The peng bookkeeping tables
+// (peng_migrations, peng_seeds) are excluded from both dumps
 // because their differences are noise — they exist on both sides
 // with different contents (apply order, durations).
 func (p *Provider) SchemaDiff(ctx context.Context, liveDSN, scratchDSN string) (string, error) {
 	if liveDSN == "" || scratchDSN == "" {
-		return "", fmt.Errorf("gindog/pg: SchemaDiff requires non-empty liveDSN and scratchDSN")
+		return "", fmt.Errorf("peng/pg: SchemaDiff requires non-empty liveDSN and scratchDSN")
 	}
 	if liveDSN == scratchDSN {
-		return "", fmt.Errorf("gindog/pg: SchemaDiff: liveDSN and scratchDSN must point to different databases (the scratch is destructively populated with migrations)")
+		return "", fmt.Errorf("peng/pg: SchemaDiff: liveDSN and scratchDSN must point to different databases (the scratch is destructively populated with migrations)")
 	}
 
 	// Apply migrations against the scratch database.
@@ -314,7 +314,7 @@ func (p *Provider) SchemaDiff(ctx context.Context, liveDSN, scratchDSN string) (
 }
 
 // pgDumpToString runs pg_dump --schema-only against dsn and returns
-// the output as a string. gindog bookkeeping tables are excluded.
+// the output as a string. peng bookkeeping tables are excluded.
 // The output is sanitized for replay against the same server:
 //   - psql metacommands (\restrict, \unrestrict) always stripped
 //   - SETs targeting GUCs the server doesn't support (e.g.
@@ -326,8 +326,8 @@ func pgDumpToString(ctx context.Context, dsn string) (string, error) {
 		"--no-owner",
 		"--no-privileges",
 		"--no-comments",
-		"--exclude-table=gindog_migrations",
-		"--exclude-table=gindog_seeds",
+		"--exclude-table=peng_migrations",
+		"--exclude-table=peng_seeds",
 		dsn,
 	)
 	var stderr bytes.Buffer
@@ -482,18 +482,18 @@ func isForbiddenSet(line string, names []string) bool {
 }
 
 // SchemaApply runs a snapshot against a fresh database. Refuses if
-// gindog_migrations already has any rows (use `gindog up` to advance
+// peng_migrations already has any rows (use `peng up` to advance
 // a non-fresh database). On success, every migration on disk with
 // version <= snapshot.HeadVersion is recorded with an empty checksum
 // — a sentinel meaning "applied via snapshot, not via Up." Drift
 // detection ignores empty checksums, so backfilled rows don't
 // trigger false positives.
-func (p *Provider) SchemaApply(ctx context.Context, snap *gindog.Snapshot) error {
+func (p *Provider) SchemaApply(ctx context.Context, snap *peng.Snapshot) error {
 	if snap == nil {
-		return fmt.Errorf("gindog/pg: snapshot must not be nil")
+		return fmt.Errorf("peng/pg: snapshot must not be nil")
 	}
-	if snap.Dialect != gindog.DialectPostgres {
-		return fmt.Errorf("gindog/pg: snapshot dialect %q is not postgres", snap.Dialect)
+	if snap.Dialect != peng.DialectPostgres {
+		return fmt.Errorf("peng/pg: snapshot dialect %q is not postgres", snap.Dialect)
 	}
 
 	p.mu.Lock()
@@ -508,7 +508,7 @@ func (p *Provider) SchemaApply(ctx context.Context, snap *gindog.Snapshot) error
 			return fmt.Errorf("list applied: %w", err)
 		}
 		if len(existing) > 0 {
-			return fmt.Errorf("gindog/pg: refusing to apply snapshot to a non-fresh database (gindog_migrations already has %d row(s)). Use `gindog up` to advance an existing database", len(existing))
+			return fmt.Errorf("peng/pg: refusing to apply snapshot to a non-fresh database (peng_migrations already has %d row(s)). Use `peng up` to advance an existing database", len(existing))
 		}
 
 		tx, err := conn.Begin(ctx)
@@ -523,12 +523,12 @@ func (p *Provider) SchemaApply(ctx context.Context, snap *gindog.Snapshot) error
 		// pg_dump emits SET search_path = '' at the top of its output
 		// (a hardening default since pg 14). Reset to public for the
 		// rest of this tx so InsertMigration's "INSERT INTO
-		// gindog_migrations" can find the table.
+		// peng_migrations" can find the table.
 		if _, err := tx.Exec(ctx, "SET LOCAL search_path = public"); err != nil {
 			return fmt.Errorf("restore search_path: %w", err)
 		}
 
-		all, err := gindog.CollectMigrations(p.cfg.MigrationsDir)
+		all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
 		if err != nil {
 			return err
 		}
@@ -543,7 +543,7 @@ func (p *Provider) SchemaApply(ctx context.Context, snap *gindog.Snapshot) error
 			backfilled++
 		}
 		if backfilled == 0 && snap.HeadVersion != "" {
-			p.logger.Warn("gindog/pg: snapshot has head_version but no migration files match — backfilled 0 rows",
+			p.logger.Warn("peng/pg: snapshot has head_version but no migration files match — backfilled 0 rows",
 				"head_version", snap.HeadVersion)
 		}
 

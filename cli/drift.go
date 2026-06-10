@@ -8,7 +8,7 @@ import (
 
 	flag "github.com/spf13/pflag"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
 func runDrift(ctx context.Context, args []string) error {
@@ -20,7 +20,7 @@ func runDrift(ctx context.Context, args []string) error {
 // force every dialect to implement it before that dialect ships).
 type driftProvider interface {
 	Provider
-	Drift(ctx context.Context) (gindog.DriftReport, error)
+	Drift(ctx context.Context) (peng.DriftReport, error)
 }
 
 func runDriftTo(ctx context.Context, w io.Writer, args []string) error {
@@ -47,7 +47,7 @@ func runDriftTo(ctx context.Context, w io.Writer, args []string) error {
 	})
 }
 
-func printDriftText(w io.Writer, report gindog.DriftReport) error {
+func printDriftText(w io.Writer, report peng.DriftReport) error {
 	if len(report.Issues) == 0 {
 		fmt.Fprintln(w, "✓  No drift detected.")
 		return nil
@@ -61,13 +61,13 @@ func printDriftText(w io.Writer, report gindog.DriftReport) error {
 	return fmt.Errorf("drift detected — %d issue(s)", len(report.Issues))
 }
 
-func driftMarker(k gindog.DriftKind) string {
+func driftMarker(k peng.DriftKind) string {
 	switch k {
-	case gindog.DriftChecksumChanged:
+	case peng.DriftChecksumChanged:
 		return "⚠"
-	case gindog.DriftOrphaned:
+	case peng.DriftOrphaned:
 		return "✗"
-	case gindog.DriftOutOfOrder:
+	case peng.DriftOutOfOrder:
 		return "⊘"
 	default:
 		return "•"
@@ -81,7 +81,7 @@ type driftIssueOut struct {
 	Detail  string `json:"detail"`
 }
 
-func driftReportToOut(r gindog.DriftReport) struct {
+func driftReportToOut(r peng.DriftReport) struct {
 	Issues []driftIssueOut `json:"issues"`
 	Count  int             `json:"count"`
 } {

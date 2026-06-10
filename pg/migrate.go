@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
 // Up applies every pending migration in version order. When an
@@ -16,20 +16,20 @@ import (
 // head), behavior depends on the Provider's OutOfOrderPolicy:
 // OutOfOrderError (default) returns an error before applying any
 // pendings; OutOfOrderWarn logs a warning and applies anyway.
-func (p *Provider) Up(ctx context.Context) ([]gindog.Migration, error) {
+func (p *Provider) Up(ctx context.Context) ([]peng.Migration, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	if p.store == nil {
-		return nil, fmt.Errorf("gindog/pg: no store configured")
+		return nil, fmt.Errorf("peng/pg: no store configured")
 	}
 
-	var applied []gindog.Migration
+	var applied []peng.Migration
 	err := p.withConnAndLock(ctx, func(conn pgxConn) error {
 		if err := p.store.EnsureTables(ctx, conn); err != nil {
 			return fmt.Errorf("ensure tables: %w", err)
 		}
-		all, err := gindog.CollectMigrations(p.cfg.MigrationsDir)
+		all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
 		if err != nil {
 			return err
 		}
@@ -47,7 +47,7 @@ func (p *Provider) Up(ctx context.Context) ([]gindog.Migration, error) {
 		}
 
 		// Pre-pass: detect out-of-order pendings.
-		var ooo []gindog.Migration
+		var ooo []peng.Migration
 		for _, m := range all {
 			if appliedSet[m.Version] {
 				continue
@@ -57,16 +57,16 @@ func (p *Provider) Up(ctx context.Context) ([]gindog.Migration, error) {
 			}
 		}
 		if len(ooo) > 0 {
-			if p.outOfOrder == gindog.OutOfOrderError {
+			if p.outOfOrder == peng.OutOfOrderError {
 				names := make([]string, len(ooo))
 				for i, m := range ooo {
 					names[i] = m.Version + "_" + m.Name
 				}
-				return fmt.Errorf("gindog/pg: out-of-order migration(s) rejected (current head: %s): %s — rebase them to a version > %s, or construct the Provider with pg.WithOutOfOrder(gindog.OutOfOrderWarn) to apply anyway",
+				return fmt.Errorf("peng/pg: out-of-order migration(s) rejected (current head: %s): %s — rebase them to a version > %s, or construct the Provider with pg.WithOutOfOrder(peng.OutOfOrderWarn) to apply anyway",
 					maxApplied, strings.Join(names, ", "), maxApplied)
 			}
 			for _, m := range ooo {
-				p.logger.Warn("gindog/pg: applying out-of-order migration",
+				p.logger.Warn("peng/pg: applying out-of-order migration",
 					"version", m.Version, "name", m.Name, "head", maxApplied)
 			}
 		}
@@ -89,15 +89,15 @@ func (p *Provider) Up(ctx context.Context) ([]gindog.Migration, error) {
 }
 
 // Down reverts the most recently applied migration (by version).
-func (p *Provider) Down(ctx context.Context) (*gindog.Migration, error) {
+func (p *Provider) Down(ctx context.Context) (*peng.Migration, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	if p.store == nil {
-		return nil, fmt.Errorf("gindog/pg: no store configured")
+		return nil, fmt.Errorf("peng/pg: no store configured")
 	}
 
-	var reverted *gindog.Migration
+	var reverted *peng.Migration
 	err := p.withConnAndLock(ctx, func(conn pgxConn) error {
 		if err := p.store.EnsureTables(ctx, conn); err != nil {
 			return fmt.Errorf("ensure tables: %w", err)
@@ -111,11 +111,11 @@ func (p *Provider) Down(ctx context.Context) (*gindog.Migration, error) {
 		}
 		last := applied[len(applied)-1]
 
-		all, err := gindog.CollectMigrations(p.cfg.MigrationsDir)
+		all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
 		if err != nil {
 			return err
 		}
-		var target *gindog.Migration
+		var target *peng.Migration
 		for i := range all {
 			if all[i].Version == last.Version {
 				target = &all[i]
@@ -142,15 +142,15 @@ func (p *Provider) Down(ctx context.Context) (*gindog.Migration, error) {
 // directory paired with its applied record (if any), plus drift
 // flags (ChecksumChanged, OutOfOrder). Orphaned applied rows do not
 // appear here — use Drift to surface them.
-func (p *Provider) Status(ctx context.Context) ([]gindog.MigrationStatus, error) {
+func (p *Provider) Status(ctx context.Context) ([]peng.MigrationStatus, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	if p.store == nil {
-		return nil, fmt.Errorf("gindog/pg: no store configured")
+		return nil, fmt.Errorf("peng/pg: no store configured")
 	}
 
-	var out []gindog.MigrationStatus
+	var out []peng.MigrationStatus
 	err := p.withConnAndLock(ctx, func(conn pgxConn) error {
 		var err error
 		out, _, err = p.statusInternal(ctx, conn)
@@ -161,15 +161,15 @@ func (p *Provider) Status(ctx context.Context) ([]gindog.MigrationStatus, error)
 
 // Drift collects every drift condition: checksum mismatches,
 // orphaned applied rows, and out-of-order pendings.
-func (p *Provider) Drift(ctx context.Context) (gindog.DriftReport, error) {
+func (p *Provider) Drift(ctx context.Context) (peng.DriftReport, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	if p.store == nil {
-		return gindog.DriftReport{}, fmt.Errorf("gindog/pg: no store configured")
+		return peng.DriftReport{}, fmt.Errorf("peng/pg: no store configured")
 	}
 
-	var report gindog.DriftReport
+	var report peng.DriftReport
 	err := p.withConnAndLock(ctx, func(conn pgxConn) error {
 		statuses, applied, err := p.statusInternal(ctx, conn)
 		if err != nil {
@@ -184,11 +184,11 @@ func (p *Provider) Drift(ctx context.Context) (gindog.DriftReport, error) {
 // statusInternal is the shared core of Status and Drift. Caller must
 // hold p.mu and pass a connection that already has EnsureTables run
 // against it.
-func (p *Provider) statusInternal(ctx context.Context, conn pgxConn) ([]gindog.MigrationStatus, []gindog.MigrationRecord, error) {
+func (p *Provider) statusInternal(ctx context.Context, conn pgxConn) ([]peng.MigrationStatus, []peng.MigrationRecord, error) {
 	if err := p.store.EnsureTables(ctx, conn); err != nil {
 		return nil, nil, fmt.Errorf("ensure tables: %w", err)
 	}
-	all, err := gindog.CollectMigrations(p.cfg.MigrationsDir)
+	all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -198,7 +198,7 @@ func (p *Provider) statusInternal(ctx context.Context, conn pgxConn) ([]gindog.M
 	}
 
 	maxApplied := ""
-	appliedMap := make(map[string]gindog.MigrationRecord, len(applied))
+	appliedMap := make(map[string]peng.MigrationRecord, len(applied))
 	for _, r := range applied {
 		appliedMap[r.Version] = r
 		if r.Version > maxApplied {
@@ -206,9 +206,9 @@ func (p *Provider) statusInternal(ctx context.Context, conn pgxConn) ([]gindog.M
 		}
 	}
 
-	out := make([]gindog.MigrationStatus, len(all))
+	out := make([]peng.MigrationStatus, len(all))
 	for i, m := range all {
-		s := gindog.MigrationStatus{
+		s := peng.MigrationStatus{
 			Migration:       m,
 			CurrentChecksum: hashSQL(m.UpSQL),
 		}
@@ -229,14 +229,14 @@ func (p *Provider) statusInternal(ctx context.Context, conn pgxConn) ([]gindog.M
 	return out, applied, nil
 }
 
-func buildDriftReport(statuses []gindog.MigrationStatus, applied []gindog.MigrationRecord) gindog.DriftReport {
-	var issues []gindog.DriftIssue
+func buildDriftReport(statuses []peng.MigrationStatus, applied []peng.MigrationRecord) peng.DriftReport {
+	var issues []peng.DriftIssue
 	diskVersions := make(map[string]bool, len(statuses))
 	for _, s := range statuses {
 		diskVersions[s.Migration.Version] = true
 		if s.ChecksumChanged {
-			issues = append(issues, gindog.DriftIssue{
-				Kind:    gindog.DriftChecksumChanged,
+			issues = append(issues, peng.DriftIssue{
+				Kind:    peng.DriftChecksumChanged,
 				Version: s.Migration.Version,
 				Name:    s.Migration.Name,
 				Detail: fmt.Sprintf("applied checksum %s, current file %s",
@@ -244,8 +244,8 @@ func buildDriftReport(statuses []gindog.MigrationStatus, applied []gindog.Migrat
 			})
 		}
 		if s.OutOfOrder {
-			issues = append(issues, gindog.DriftIssue{
-				Kind:    gindog.DriftOutOfOrder,
+			issues = append(issues, peng.DriftIssue{
+				Kind:    peng.DriftOutOfOrder,
 				Version: s.Migration.Version,
 				Name:    s.Migration.Name,
 				Detail:  "version older than current head",
@@ -254,15 +254,15 @@ func buildDriftReport(statuses []gindog.MigrationStatus, applied []gindog.Migrat
 	}
 	for _, r := range applied {
 		if !diskVersions[r.Version] {
-			issues = append(issues, gindog.DriftIssue{
-				Kind:    gindog.DriftOrphaned,
+			issues = append(issues, peng.DriftIssue{
+				Kind:    peng.DriftOrphaned,
 				Version: r.Version,
 				Name:    r.Name,
 				Detail:  "applied row has no matching .up.sql file on disk",
 			})
 		}
 	}
-	return gindog.DriftReport{Issues: issues}
+	return peng.DriftReport{Issues: issues}
 }
 
 func shortHash(s string) string {
@@ -272,7 +272,7 @@ func shortHash(s string) string {
 	return s[:8]
 }
 
-func (p *Provider) applyMigration(ctx context.Context, conn pgxConn, m gindog.Migration) error {
+func (p *Provider) applyMigration(ctx context.Context, conn pgxConn, m peng.Migration) error {
 	if isEffectivelyEmpty(m.UpSQL) {
 		return fmt.Errorf("%s is empty — add SQL or `SELECT 1;` for a deliberate no-op", m.UpPath)
 	}
@@ -296,7 +296,7 @@ func (p *Provider) applyMigration(ctx context.Context, conn pgxConn, m gindog.Mi
 	return tx.Commit(ctx)
 }
 
-func (p *Provider) revertMigration(ctx context.Context, conn pgxConn, m gindog.Migration) error {
+func (p *Provider) revertMigration(ctx context.Context, conn pgxConn, m peng.Migration) error {
 	if isEffectivelyEmpty(m.DownSQL) {
 		return fmt.Errorf("%s is empty — add SQL or `SELECT 1;` for a deliberate no-op", m.DownPath)
 	}
@@ -328,7 +328,7 @@ func isEffectivelyEmpty(sql string) bool {
 }
 
 // hashSQL returns the SHA-256 of s as a hex string. Stored in
-// gindog_migrations.checksum to detect post-apply edits.
+// peng_migrations.checksum to detect post-apply edits.
 func hashSQL(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])

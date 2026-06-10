@@ -9,7 +9,7 @@ import (
 
 	flag "github.com/spf13/pflag"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
 func runQuery(ctx context.Context, args []string) error {
@@ -32,7 +32,7 @@ func runQueryTo(ctx context.Context, w io.Writer, args []string) error {
 
 func runQueryList(ctx context.Context, w io.Writer) error {
 	queriesDir := resolveQueriesDir()
-	queries, err := gindog.DiscoverQueries(queriesDir)
+	queries, err := peng.DiscoverQueries(queriesDir)
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func runQueryRun(ctx context.Context, w io.Writer, args []string) error {
 
 	queriesDir := resolveQueriesDir()
 	path := fmt.Sprintf("%s/%s.sql", queriesDir, name)
-	qd, err := gindog.ParseQueryFile(path)
+	qd, err := peng.ParseQueryFile(path)
 	if err != nil {
 		return fmt.Errorf("query %q: %w", name, err)
 	}
@@ -115,7 +115,7 @@ func runQueryRun(ctx context.Context, w io.Writer, args []string) error {
 	})
 }
 
-func printQueryResult(w io.Writer, r *gindog.QueryResult) {
+func printQueryResult(w io.Writer, r *peng.QueryResult) {
 	if len(r.Columns) == 0 {
 		fmt.Fprintln(w, "(no columns returned)")
 		return
@@ -164,5 +164,5 @@ func resolveQueriesDir() string {
 	if cfg, err := loadFileConfig(defaultConfigPath); err == nil && cfg.QueriesDir != "" {
 		return cfg.QueriesDir
 	}
-	return gindog.DefaultQueriesDir
+	return peng.DefaultQueriesDir
 }

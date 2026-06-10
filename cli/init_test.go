@@ -40,11 +40,11 @@ func TestRunInit_CreatesScaffold(t *testing.T) {
 	}
 
 	wantFiles := []string{
-		".gindog/migrations/.gitkeep",
-		".gindog/seeds/.gitkeep",
-		".gindog/gindog.yaml",
-		".gindog/go.mod",
-		".gindog/.gitignore",
+		".peng/migrations/.gitkeep",
+		".peng/seeds/.gitkeep",
+		".peng/peng.yaml",
+		".peng/go.mod",
+		".peng/.gitignore",
 	}
 	for _, p := range wantFiles {
 		full := filepath.Join(dir, p)
@@ -64,17 +64,17 @@ func TestRunInit_GoModDeclaresStandaloneModule(t *testing.T) {
 	if err := runInitTo(&bytes.Buffer{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	body, err := os.ReadFile(filepath.Join(dir, ".gindog", "go.mod"))
+	body, err := os.ReadFile(filepath.Join(dir, ".peng", "go.mod"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The module name is decoupled from the parent's module path so the
 	// seed-runner build survives parent module renames.
-	if !strings.Contains(string(body), "module gindog-cli") {
-		t.Errorf(".gindog/go.mod should declare module gindog-cli:\n%s", body)
+	if !strings.Contains(string(body), "module peng-cli") {
+		t.Errorf(".peng/go.mod should declare module peng-cli:\n%s", body)
 	}
 	if !strings.Contains(string(body), "github.com/jackc/pgx/v5") {
-		t.Errorf(".gindog/go.mod should require pgx:\n%s", body)
+		t.Errorf(".peng/go.mod should require pgx:\n%s", body)
 	}
 }
 
@@ -102,20 +102,20 @@ func TestRunInit_ForceOverwrites(t *testing.T) {
 	if err := runInitTo(&bytes.Buffer{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	// Modify .gindog/gindog.yaml and re-init with --force
+	// Modify .peng/peng.yaml and re-init with --force
 	custom := []byte("custom content\n")
-	if err := os.WriteFile(filepath.Join(dir, ".gindog", "gindog.yaml"), custom, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".peng", "peng.yaml"), custom, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := runInitTo(&bytes.Buffer{}, []string{"--force"}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(filepath.Join(dir, ".gindog", "gindog.yaml"))
+	got, err := os.ReadFile(filepath.Join(dir, ".peng", "peng.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(got) == "custom content\n" {
-		t.Error("--force did not overwrite .gindog/gindog.yaml")
+		t.Error("--force did not overwrite .peng/peng.yaml")
 	}
 }
 

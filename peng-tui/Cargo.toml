@@ -1,0 +1,33 @@
+[package]
+name = "peng-tui"
+version = "0.1.0"
+edition = "2021"
+description = "Terminal UI companion for peng — interactive schema explorer + (planned) live query editor"
+license = "MIT"
+repository = "https://github.com/2kims/peng"
+readme = "README.md"
+
+# Single binary; defaults from [package].name produce `peng-tui`.
+
+[dependencies]
+ratatui = "0.29"
+crossterm = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+# Multi-line text editor widget for the query editor pane. Handles
+# cursor / selection / line numbers / undo for us.
+tui-textarea = "0.7"
+# As of Phase 3.5 the postgres + chrono crates are gone — viz no longer
+# opens its own connection. All DB access (migration list, schema
+# introspection, schema diff, arbitrary query execution) goes through
+# the IPC client to `peng serve --ipc`. That removes tokio-postgres'
+# Apple-framework link dependencies and makes the macOS cross-build
+# work from a Linux runner again. See docs/server-design-WIP.md.
+
+[profile.release]
+# Optimize for size since this gets bundled into release archives.
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

@@ -4,7 +4,7 @@ go 1.25.5
 
 require (
 	github.com/jackc/pgx/v5 v5.10.0
-	github.com/2kims/gindog v0.0.0
+	github.com/2kims/peng v0.0.0
 )
 
 require (
@@ -16,4 +16,4 @@ require (
 	golang.org/x/text v0.34.0 // indirect
 )
 
-replace github.com/2kims/gindog => ../..
+replace github.com/2kims/peng => ../..

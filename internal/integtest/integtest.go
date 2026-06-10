@@ -1,7 +1,7 @@
 //go:build integration
 
 // Package integtest provides a testcontainers-backed Postgres helper
-// shared by gindog's integration tests. It is build-tagged so it
+// shared by peng's integration tests. It is build-tagged so it
 // (and its testcontainers dependency chain) only compiles under
 // `go test -tags=integration`.
 package integtest
@@ -28,9 +28,9 @@ func StartPostgres(t *testing.T) *pgxpool.Pool {
 
 	container, err := postgres.Run(ctx,
 		"postgres:17-alpine",
-		postgres.WithDatabase("gindog_test"),
-		postgres.WithUsername("gindog"),
-		postgres.WithPassword("gindog"),
+		postgres.WithDatabase("peng_test"),
+		postgres.WithUsername("peng"),
+		postgres.WithPassword("peng"),
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").
 				WithOccurrence(2).

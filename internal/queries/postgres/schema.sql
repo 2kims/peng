@@ -1,4 +1,4 @@
-CREATE TABLE gindog_migrations (
+CREATE TABLE peng_migrations (
     version     TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
     applied_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -6,7 +6,7 @@ CREATE TABLE gindog_migrations (
     checksum    TEXT NOT NULL DEFAULT ''
 );
 
-CREATE TABLE gindog_seeds (
+CREATE TABLE peng_seeds (
     version     TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
     applied_at  TIMESTAMPTZ NOT NULL DEFAULT now(),

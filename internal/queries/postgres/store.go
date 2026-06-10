@@ -6,10 +6,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
-// Store implements gindog/pg's Store interface for PostgreSQL.
+// Store implements peng/pg's Store interface for PostgreSQL.
 type Store struct{}
 
 // NewStore returns a Postgres Store. The zero value is also usable.
@@ -21,7 +21,7 @@ func NewStore() *Store { return &Store{} }
 // is defense against connections inheriting an empty search_path
 // (which can happen after a pg_dump-style hardening reset).
 const ensureTablesSQL = `
-CREATE TABLE IF NOT EXISTS public.gindog_migrations (
+CREATE TABLE IF NOT EXISTS public.peng_migrations (
     version     TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
     applied_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -29,9 +29,9 @@ CREATE TABLE IF NOT EXISTS public.gindog_migrations (
     checksum    TEXT NOT NULL DEFAULT ''
 );
 
-ALTER TABLE public.gindog_migrations ADD COLUMN IF NOT EXISTS checksum TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.peng_migrations ADD COLUMN IF NOT EXISTS checksum TEXT NOT NULL DEFAULT '';
 
-CREATE TABLE IF NOT EXISTS public.gindog_seeds (
+CREATE TABLE IF NOT EXISTS public.peng_seeds (
     version     TEXT PRIMARY KEY,
     name        TEXT NOT NULL,
     applied_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -57,7 +57,7 @@ func (*Store) DeleteMigration(ctx context.Context, db DBTX, version string) erro
 	return New(db).DeleteMigration(ctx, version)
 }
 
-func (*Store) GetMigration(ctx context.Context, db DBTX, version string) (*gindog.MigrationRecord, error) {
+func (*Store) GetMigration(ctx context.Context, db DBTX, version string) (*peng.MigrationRecord, error) {
 	row, err := New(db).GetMigration(ctx, version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -69,12 +69,12 @@ func (*Store) GetMigration(ctx context.Context, db DBTX, version string) (*gindo
 	return &rec, nil
 }
 
-func (*Store) ListMigrations(ctx context.Context, db DBTX) ([]gindog.MigrationRecord, error) {
+func (*Store) ListMigrations(ctx context.Context, db DBTX) ([]peng.MigrationRecord, error) {
 	rows, err := New(db).ListMigrations(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]gindog.MigrationRecord, len(rows))
+	out := make([]peng.MigrationRecord, len(rows))
 	for i, r := range rows {
 		out[i] = migrationFromRow(r)
 	}
@@ -93,7 +93,7 @@ func (*Store) DeleteSeed(ctx context.Context, db DBTX, version string) error {
 	return New(db).DeleteSeed(ctx, version)
 }
 
-func (*Store) GetSeed(ctx context.Context, db DBTX, version string) (*gindog.SeedRecord, error) {
+func (*Store) GetSeed(ctx context.Context, db DBTX, version string) (*peng.SeedRecord, error) {
 	row, err := New(db).GetSeed(ctx, version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -105,20 +105,20 @@ func (*Store) GetSeed(ctx context.Context, db DBTX, version string) (*gindog.See
 	return &rec, nil
 }
 
-func (*Store) ListSeeds(ctx context.Context, db DBTX) ([]gindog.SeedRecord, error) {
+func (*Store) ListSeeds(ctx context.Context, db DBTX) ([]peng.SeedRecord, error) {
 	rows, err := New(db).ListSeeds(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]gindog.SeedRecord, len(rows))
+	out := make([]peng.SeedRecord, len(rows))
 	for i, r := range rows {
 		out[i] = seedFromRow(r)
 	}
 	return out, nil
 }
 
-func migrationFromRow(r GindogMigration) gindog.MigrationRecord {
-	return gindog.MigrationRecord{
+func migrationFromRow(r PengMigration) peng.MigrationRecord {
+	return peng.MigrationRecord{
 		Version:    r.Version,
 		Name:       r.Name,
 		AppliedAt:  r.AppliedAt,
@@ -127,8 +127,8 @@ func migrationFromRow(r GindogMigration) gindog.MigrationRecord {
 	}
 }
 
-func seedFromRow(r GindogSeed) gindog.SeedRecord {
-	return gindog.SeedRecord{
+func seedFromRow(r PengSeed) peng.SeedRecord {
+	return peng.SeedRecord{
 		Version:    r.Version,
 		Name:       r.Name,
 		AppliedAt:  r.AppliedAt,

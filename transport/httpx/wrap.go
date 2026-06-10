@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/2kims/gindog/server"
+	"github.com/2kims/peng/server"
 )
 
 // Wrap returns an http.Handler that proxies every request into the
@@ -37,7 +37,7 @@ func Wrap(m *server.Mux) http.Handler {
 // handlers — they're a transport concern, not a request concern.
 func pickHeaders(h http.Header) map[string]string {
 	out := map[string]string{}
-	for _, k := range []string{"Authorization", "Idempotency-Key", "X-Gindog-API"} {
+	for _, k := range []string{"Authorization", "Idempotency-Key", "X-Peng-API"} {
 		if v := h.Get(k); v != "" {
 			out[k] = v
 		}

@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/2kims/gindog"
+	"github.com/2kims/peng"
 )
 
 // newFakePool returns a pgxpool that's been constructed (so it's
@@ -32,28 +32,28 @@ type fakeStore struct{ Store }
 var errSentinel = errors.New("sentinel non-retryable error")
 
 func TestNewProvider_RequiresDialect(t *testing.T) {
-	_, err := NewProvider(gindog.Config{}, newFakePool(t))
+	_, err := NewProvider(peng.Config{}, newFakePool(t))
 	if err == nil {
 		t.Fatal("expected error for missing dialect, got nil")
 	}
 }
 
 func TestNewProvider_RejectsUnknownDialect(t *testing.T) {
-	_, err := NewProvider(gindog.Config{Dialect: "oracle"}, newFakePool(t))
+	_, err := NewProvider(peng.Config{Dialect: "oracle"}, newFakePool(t))
 	if err == nil {
 		t.Fatal("expected error for unknown dialect, got nil")
 	}
 }
 
 func TestNewProvider_RequiresPool(t *testing.T) {
-	_, err := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, nil)
+	_, err := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, nil)
 	if err == nil {
 		t.Fatal("expected error for nil pool, got nil")
 	}
 }
 
 func TestNewProvider_AcceptsPostgres(t *testing.T) {
-	p, err := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t))
+	p, err := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -63,22 +63,22 @@ func TestNewProvider_AcceptsPostgres(t *testing.T) {
 }
 
 func TestNewProvider_AppliesDefaults(t *testing.T) {
-	p, err := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t))
+	p, err := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := p.Config()
-	if cfg.MigrationsDir != gindog.DefaultMigrationsDir {
-		t.Errorf("MigrationsDir = %q, want %q", cfg.MigrationsDir, gindog.DefaultMigrationsDir)
+	if cfg.MigrationsDir != peng.DefaultMigrationsDir {
+		t.Errorf("MigrationsDir = %q, want %q", cfg.MigrationsDir, peng.DefaultMigrationsDir)
 	}
-	if cfg.SeedsDir != gindog.DefaultSeedsDir {
-		t.Errorf("SeedsDir = %q, want %q", cfg.SeedsDir, gindog.DefaultSeedsDir)
+	if cfg.SeedsDir != peng.DefaultSeedsDir {
+		t.Errorf("SeedsDir = %q, want %q", cfg.SeedsDir, peng.DefaultSeedsDir)
 	}
 }
 
 func TestNewProvider_PreservesUserConfig(t *testing.T) {
-	cfg := gindog.Config{
-		Dialect:       gindog.DialectPostgres,
+	cfg := peng.Config{
+		Dialect:       peng.DialectPostgres,
 		MigrationsDir: "custom/m",
 		SeedsDir:      "custom/s",
 	}
@@ -94,7 +94,7 @@ func TestNewProvider_PreservesUserConfig(t *testing.T) {
 
 func TestWithLogger(t *testing.T) {
 	custom := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	p, err := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t), WithLogger(custom))
+	p, err := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t), WithLogger(custom))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestWithLogger(t *testing.T) {
 }
 
 func TestWithLogger_RejectsNil(t *testing.T) {
-	_, err := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t), WithLogger(nil))
+	_, err := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t), WithLogger(nil))
 	if err == nil {
 		t.Fatal("expected error for nil logger")
 	}
@@ -112,7 +112,7 @@ func TestWithLogger_RejectsNil(t *testing.T) {
 
 func TestWithStore(t *testing.T) {
 	s := &fakeStore{}
-	p, err := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t), WithStore(s))
+	p, err := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t), WithStore(s))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,14 +122,14 @@ func TestWithStore(t *testing.T) {
 }
 
 func TestWithStore_RejectsNil(t *testing.T) {
-	_, err := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t), WithStore(nil))
+	_, err := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t), WithStore(nil))
 	if err == nil {
 		t.Fatal("expected error for nil store")
 	}
 }
 
 func TestWithIsolationLevel(t *testing.T) {
-	p, err := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t),
+	p, err := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t),
 		WithIsolationLevel("serializable"))
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestWithIsolationLevel(t *testing.T) {
 }
 
 func TestWithRetry_RejectsNegative(t *testing.T) {
-	_, err := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t),
+	_, err := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t),
 		WithRetry(RetryPolicy{MaxAttempts: -1}))
 	if err == nil {
 		t.Fatal("expected error for negative MaxAttempts")
@@ -148,7 +148,7 @@ func TestWithRetry_RejectsNegative(t *testing.T) {
 }
 
 func TestWithRetry_RunsOnceWhenNoError(t *testing.T) {
-	p, _ := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t),
+	p, _ := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t),
 		WithRetry(RetryPolicy{MaxAttempts: 5, InitialDelay: 0}))
 	calls := 0
 	err := p.withRetry(context.Background(), func() error {
@@ -164,7 +164,7 @@ func TestWithRetry_RunsOnceWhenNoError(t *testing.T) {
 }
 
 func TestWithRetry_DoesNotRetryPermanentErrors(t *testing.T) {
-	p, _ := NewProvider(gindog.Config{Dialect: gindog.DialectPostgres}, newFakePool(t),
+	p, _ := NewProvider(peng.Config{Dialect: peng.DialectPostgres}, newFakePool(t),
 		WithRetry(RetryPolicy{MaxAttempts: 5, InitialDelay: 0}))
 	calls := 0
 	err := p.withRetry(context.Background(), func() error {

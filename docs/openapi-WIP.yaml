@@ -1,12 +1,12 @@
 openapi: 3.1.0
 
 info:
-  title: Gindog API
+  title: Peng API
   version: 0.1.0-draft
   summary: |
-    Transport-agnostic handler catalog for gindog. The same operations are
+    Transport-agnostic handler catalog for peng. The same operations are
     exposed over three transports: IPC (framed JSON-RPC over stdio for
-    embedding hosts like gindog-tui), HTTP (this REST surface for remote
+    embedding hosts like peng-tui), HTTP (this REST surface for remote
     clients), and MCP (a subset of mutating handlers as tool calls).
   description: |
     See docs/rest-api-design-WIP.md for the design background. This spec
@@ -23,7 +23,7 @@ info:
 
 servers:
   - url: http://127.0.0.1:0
-    description: ephemeral localhost binding (default for `gindog serve --http`)
+    description: ephemeral localhost binding (default for `peng serve --http`)
 
 security:
   - bearerAuth: []
@@ -41,7 +41,7 @@ tags:
   - name: codegen
     description: sqlc regeneration + validation.
   - name: bootstrap
-    description: Project scaffolding (gindog init).
+    description: Project scaffolding (peng init).
   - name: sessions
     description: v2 staging workspaces (per-user / per-client).
   - name: jobs
@@ -60,7 +60,7 @@ paths:
       summary: Live schema as typed JSON
       description: |
         Tables, views, functions, enums, foreign keys. Wire contract shared
-        with gindog-tui.
+        with peng-tui.
       operationId: getSchemaModel
       x-mcp: { name: schema_model, confirm: false }
       responses:
@@ -98,7 +98,7 @@ paths:
       tags: [schema]
       summary: Apply a snapshot to a fresh DB (DESTRUCTIVE)
       description: |
-        Loads a snapshot into the live DSN and backfills gindog_migrations
+        Loads a snapshot into the live DSN and backfills peng_migrations
         rows for every version ≤ head_version. Refuses non-empty target.
       operationId: applySchema
       x-mcp: { name: schema_apply, confirm: true }
@@ -179,7 +179,7 @@ paths:
       description: |
         Allocates a 14-digit UTC-timestamp version. `up_sql` / `down_sql`
         are optional; omitted means empty template files. Mapped to a
-        hoisted `gindog.CreateMigration` library helper.
+        hoisted `peng.CreateMigration` library helper.
       operationId: createMigration
       x-mcp: { name: migrate_create, confirm: false }
       requestBody:
@@ -376,14 +376,14 @@ paths:
                   name: { type: string }
         default: { $ref: '#/components/responses/Problem' }
 
-  # ─── query (new — gindog today doesn't proxy SQL) ──────────────────────
+  # ─── query (new — peng today doesn't proxy SQL) ──────────────────────
 
   /query:
     post:
       tags: [query]
       summary: Run arbitrary SQL against the configured live DSN
       description: |
-        Backs gindog-tui's editor pane. Not exposed as an MCP tool by
+        Backs peng-tui's editor pane. Not exposed as an MCP tool by
         default (LLM-issued arbitrary SQL is a footgun even with confirm:).
         Streamed chunked NDJSON when row_limit exceeds 5000.
       operationId: runQuery
@@ -574,7 +574,7 @@ paths:
               properties:
                 sqlc_config:
                   type: string
-                  default: gindog/sqlc.yaml
+                  default: peng/sqlc.yaml
       responses:
         '200':
           description: ok
@@ -588,10 +588,10 @@ paths:
   /init:
     post:
       tags: [bootstrap]
-      summary: Scaffold a gindog project
+      summary: Scaffold a peng project
       description: |
-        Writes gindog.yaml + cmd/gindog/main.go + gindog/migrations/ +
-        gindog/seeds/registry.go. Hoisted from the cli/init.go scaffolder.
+        Writes peng.yaml + cmd/peng/main.go + peng/migrations/ +
+        peng/seeds/registry.go. Hoisted from the cli/init.go scaffolder.
       operationId: initProject
       requestBody:
         required: false
@@ -993,9 +993,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [gindog_version, api_version]
+                required: [peng_version, api_version]
                 properties:
-                  gindog_version: { type: string, example: "0.2.0" }
+                  peng_version: { type: string, example: "0.2.0" }
                   api_version: { type: integer, example: 1 }
 
   /info:
@@ -1019,7 +1019,7 @@ components:
       scheme: bearer
       bearerFormat: opaque
       description: |
-        Token written to `~/.gindog/server.json` by `gindog serve --http`.
+        Token written to `~/.peng/server.json` by `peng serve --http`.
         IPC and MCP transports inherit the parent process's permission
         and do not use this scheme.
 
@@ -1193,7 +1193,7 @@ components:
       type: object
       description: |
         Typed schema model returned by p.SchemaModel(ctx). Wire contract
-        shared with gindog-tui (src/wire.rs). Detailed fields to be filled
+        shared with peng-tui (src/wire.rs). Detailed fields to be filled
         in once the wire shape is locked.
       properties:
         tables: { type: array, items: { type: object } }
