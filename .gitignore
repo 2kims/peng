@@ -4,12 +4,12 @@
 /gindog-mcp
 *.exe
 *.test
-# bin/ at any depth — e.g. examples/saas/bin/gindog
+# bin/ at any depth — e.g. examples/03-saas/bin/gindog
 bin/
 
 # go build in examples/ dirs produces a binary named after the package
-/examples/library-usage/library-usage
-/examples/embed-server/embed-server
+/examples/01-library-usage/library-usage
+/examples/02-embed-server/embed-server
 /examples/*/*.exe
 
 # Rust build artifacts
