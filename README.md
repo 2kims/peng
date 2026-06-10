@@ -142,6 +142,13 @@ your-project/
 | `gindog redo` | Down then up |
 | `gindog reset` | Revert every applied migration |
 | `gindog status` | Show migration state (text or `--json`) |
+| `gindog drift` | Detect checksum / orphan / out-of-order drift |
+| `gindog schema dump` | Snapshot the current schema to `gindog/schema.sql` |
+| `gindog schema apply` | Apply a snapshot to a fresh database, then `up` |
+| `gindog schema diff` | Diff the live database against cumulative migrations |
+| `gindog schema preview` | Show what pending migrations would change (live before/after) |
+| `gindog query list` | List available named queries in `.gindog/queries/` |
+| `gindog query <name>` | Run a named query (`--param=value` flags for `@params`) |
 | `gindog seed create <name>` | Scaffold a SQL seed (`--go` for a Go seed package) |
 | `gindog seed apply <name>` | Run a seed (`--force` to re-run, `--all` for everything) |
 | `gindog seed status` | Show seed state |
