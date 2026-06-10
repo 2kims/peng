@@ -4,14 +4,42 @@ All notable changes to gindog are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] — 2026-06-09
 
-## [1.1.0] — 2026-06-08
+The first tagged release. A complete Postgres migration + seed toolkit:
+library, CLI, MCP server, an interactive terminal UI (`gindog tui`), and
+a `gindog serve` IPC/HTTP server — shipped as a single binary bundle.
 
-Small, additive improvements to the env-loading + DSN story, plus a
-new collab example. No breaking changes.
+### Added — terminal UI (`gindog tui`)
 
-### Added
+- **`gindog tui`** (formerly `gindog schema viz`) — a ratatui-based
+  explorer for your schema, migrations, and named queries. `gindog`
+  with no subcommand launches it. The TUI spawns its own
+  `gindog serve --ipc` child process and drives every live operation
+  (migration status, schema preview/diff, drift, query execution,
+  file-watch events) over a framed-JSON IPC channel.
+- **Workspace tabs** — `Ctrl+T` opens a tab, `Ctrl+W` closes one, and
+  `{` / `}` (or `F2` / `F3`, or a click on the tab bar) switch between
+  them. Each tab keeps its own pane focus and selection.
+- **Migration panel** — file tree on the right, migration content on
+  the left.
+- **Query panel** (`Shift+Q`) — a named-query runner: query list on the
+  right, an editable `@param` form on the left, with a live SQL preview
+  above the form. Text params are auto-quoted on substitution.
+
+### Added — `gindog serve` and named queries
+
+- **`gindog serve`** — a long-lived server exposing migration, schema,
+  drift, and query operations over two independent, combinable
+  transports: `--ipc` (LSP-style framed JSON on stdin/stdout) and
+  `--http=<addr>` (REST). Three provider modes: `--no-db`,
+  `--live-dsn`, or `gindog.yaml`-based. Watches the migrations dir and
+  publishes add/modify/delete events.
+- **`gindog query`** — run named SQL queries from `.gindog/queries/`.
+  `gindog query list` enumerates them; `gindog query <name>` runs one,
+  with `--param=value` flags binding `@params`.
+
+### Added — env loading and configuration
 
 - **Env files are now loaded from `.gindog/` as well as the project
   root.** The cwd lookup happens first (so a project-root `.env` shared
@@ -39,13 +67,12 @@ new collab example. No breaking changes.
   `GINDOG_DATABASE_URL` in `gindog.yaml`, Makefile, READMEs, and
   `.env.example` files.
 
-## [1.0.0] — 2026-06-08
+### Breaking changes (vs. the 0.x prototype)
 
-This release reshapes the distribution model and the seed surface. See
+The 1.0.0 line reshaped the distribution model and the seed surface
+relative to the 0.x prototype. See
 [docs/upgrading-from-v0.x.md](docs/upgrading-from-v0.x.md) for the
 step-by-step migration path.
-
-### Breaking changes
 
 - **No per-project gindog binary.** `gindog init` no longer scaffolds
   `cmd/gindog/main.go`. The prebuilt CLI handles every operation,
@@ -348,5 +375,4 @@ docs under `docs/`.
 - No drift detection (no comparison between declared schema and
   live DB).
 
-[Unreleased]: https://github.com/2kims/gindog/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/2kims/gindog/releases/tag/v0.1.0
+[1.0.0]: https://github.com/2kims/gindog/releases/tag/v1.0.0
