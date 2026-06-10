@@ -3,7 +3,7 @@ name = "peng-tui"
 version = "0.1.0"
 edition = "2021"
 description = "Terminal UI companion for peng — interactive schema explorer + (planned) live query editor"
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/2kims/peng"
 readme = "README.md"
 
