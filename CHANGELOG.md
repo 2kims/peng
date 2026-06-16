@@ -4,6 +4,14 @@ All notable changes to peng are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] — 2026-06-16
+
+### Fixed
+
+- `peng-tui` now passes `cargo clippy --all-targets -- -D warnings`
+  again after tightening the diff input match arm and silencing the
+  still-unused query parameter description field.
+
 ## [1.2.0] — 2026-06-16
 
 ### Added

@@ -50,6 +50,7 @@ pub enum Focus {
 pub struct QueryParamInput {
     pub name: String,
     pub type_hint: String,
+    #[allow(dead_code)] // Kept for the query drawer UI; the current render path does not read it yet.
     pub description: String,
     pub value: String,
 }

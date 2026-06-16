@@ -586,14 +586,11 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
                 KeyCode::Char('+') | KeyCode::Char('=') => app.diff_diagram_zoom(true),
                 KeyCode::Char('-') | KeyCode::Char('_') => app.diff_diagram_zoom(false),
                 KeyCode::Char('p') => app.diff_diagram_toggle_pin(),
-                KeyCode::Enter => {
+                KeyCode::Enter if !app.commit_diff_diagram_tentative() => {
                     // Pan-cursor commit wins over drawer open: if the
-                    // user has panned and a tentative is set, Enter
-                    // commits it (and re-centers). Otherwise it falls
-                    // back to opening the per-table delta drawer.
-                    if !app.commit_diff_diagram_tentative() {
-                        app.diff_diagram_open_drawer();
-                    }
+                    // user has panned and no tentative exists, Enter
+                    // falls back to opening the per-table delta drawer.
+                    app.diff_diagram_open_drawer();
                 }
                 _ => {}
             }
