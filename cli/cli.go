@@ -65,6 +65,8 @@ func Dispatch(ctx context.Context, args []string) error {
 		return nil
 	case "init":
 		return runInit(ctx, rest)
+	case "adopt":
+		return runAdopt(ctx, rest)
 	case "create":
 		return runCreate(ctx, rest)
 	case "up":
@@ -113,6 +115,7 @@ Usage:
 
 Commands:
   init                 Bootstrap peng in the current directory
+  adopt <dir>          Adopt an existing golang-migrate/goose folder (or --mode=baseline)
   create <name>        Create a new migration (.up.sql + .down.sql)
   up                   Preview pending migrations + confirm + apply (use --no-preview to skip)
   down                 Revert the most recently applied migration

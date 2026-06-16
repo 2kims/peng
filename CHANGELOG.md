@@ -4,6 +4,39 @@ All notable changes to peng are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] — 2026-06-16
+
+### Added
+
+- **`peng adopt`** — onboard a project that already uses
+  [golang-migrate](https://github.com/golang-migrate/migrate) or
+  [goose](https://github.com/pressly/goose) onto peng without touching
+  the existing database. Two modes:
+  - **import** — reads the source migration folder, detects the tool's
+    layout, converts each migration to a peng `.up.sql` / `.down.sql`
+    pair, writes them to `.peng/migrations/`, and records them in
+    `peng_migrations` as already-applied (no SQL is run against the DB).
+  - **baseline** — when the source can't be cleanly translated (e.g.
+    goose Go migrations), dumps the live schema via `pg_dump` into a
+    single `<timestamp>_baseline.up.sql`, writes it, and records it.
+  - `--mode=auto` (default) picks import when possible, else falls back
+    to baseline. `--mode=import` or `--mode=baseline` forces a choice.
+  - `--yes` skips the confirmation prompt; `--force` proceeds on a
+    non-empty migrations directory or a DB that already has rows.
+- **`pg.Provider.MarkApplied`** — new method used by `peng adopt` to
+  backfill `peng_migrations` with real checksums so adopted migrations
+  are immediately drift-clean.
+
+### Fixed
+
+- `peng` (no args) in a directory without a `peng.yaml` now prints a
+  helpful hint ("Run `peng init` to set up peng in this directory")
+  instead of returning a raw "file not found" error.
+
+### Changed
+
+- License changed from MIT to Apache 2.0.
+
 ## [1.1.0] — 2026-06-09
 
 **The project is renamed from `gindog` to `peng`.** Same tool, new name.

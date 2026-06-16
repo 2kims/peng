@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -40,6 +41,12 @@ func runTUITo(ctx context.Context, w io.Writer, args []string) error {
 	// YAML parse) so the duplicate isn't worth refactoring around.
 	cfg, err := loadFileConfig(defaultConfigPath)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(w, "No peng.yaml found. Run `peng init` to set up peng in this directory.")
+			fmt.Fprintln(w)
+			printHelp()
+			return nil
+		}
 		return err
 	}
 
