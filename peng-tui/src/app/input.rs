@@ -414,15 +414,13 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
         }
         // `r` refreshes the active right-panel tab.
         KeyCode::Char('r')
-            if app.right_panel_visible
-                && app.right_panel_tab == RightPanelTab::Migrations =>
+            if app.right_panel_visible && app.right_panel_tab == RightPanelTab::Migrations =>
         {
             app.reload_migrations();
             return Action::None;
         }
         KeyCode::Char('r')
-            if app.right_panel_visible
-                && app.right_panel_tab == RightPanelTab::Queries =>
+            if app.right_panel_visible && app.right_panel_tab == RightPanelTab::Queries =>
         {
             app.reload_named_queries();
             return Action::None;
@@ -713,9 +711,7 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> Action {
 
         // QueryList: Enter jumps into the param form (or runs directly
         // if the selected query has no params).
-        KeyCode::Enter | KeyCode::Right | KeyCode::Char('l')
-            if app.focus == Focus::QueryList =>
-        {
+        KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') if app.focus == Focus::QueryList => {
             if app.query_param_inputs.is_empty() {
                 app.run_named_query();
             } else {

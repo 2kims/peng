@@ -6,7 +6,9 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Tabs, Wrap},
+    widgets::{
+        Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph, Tabs, Wrap,
+    },
     Frame,
 };
 
@@ -23,7 +25,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // chunks[2] = 1-row status / search bar at the bottom
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(1), Constraint::Length(1)])
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(1),
+        ])
         .split(f.area());
 
     render_tab_bar(f, chunks[0], app);
@@ -33,24 +39,23 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             // When the right panel is open, split 50:50 between the
             // schema half (tree + workspace) and the right panel.
             // Within the schema half, tree stays a fixed 32 cols.
-            let (tree_area, workspace_area, right_panel_area) =
-                if app.right_panel_visible {
-                    let halves = Layout::default()
-                        .direction(Direction::Horizontal)
-                        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-                        .split(chunks[1]);
-                    let schema_inner = Layout::default()
-                        .direction(Direction::Horizontal)
-                        .constraints([Constraint::Length(32), Constraint::Min(10)])
-                        .split(halves[0]);
-                    (schema_inner[0], schema_inner[1], Some(halves[1]))
-                } else {
-                    let cols = Layout::default()
-                        .direction(Direction::Horizontal)
-                        .constraints([Constraint::Length(32), Constraint::Min(20)])
-                        .split(chunks[1]);
-                    (cols[0], cols[1], None)
-                };
+            let (tree_area, workspace_area, right_panel_area) = if app.right_panel_visible {
+                let halves = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+                    .split(chunks[1]);
+                let schema_inner = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints([Constraint::Length(32), Constraint::Min(10)])
+                    .split(halves[0]);
+                (schema_inner[0], schema_inner[1], Some(halves[1]))
+            } else {
+                let cols = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints([Constraint::Length(32), Constraint::Min(20)])
+                    .split(chunks[1]);
+                (cols[0], cols[1], None)
+            };
 
             // Workspace stack: Detail is always shown. Editor +
             // Results are toggleable (Shift+E / Shift+R). Build the
@@ -1985,7 +1990,11 @@ fn render_query_panel(f: &mut Frame, area: Rect, app: &App) {
 fn render_query_list(f: &mut Frame, area: Rect, app: &App) {
     use crate::app::state::Focus;
     let focused = app.focus == Focus::QueryList;
-    let border_color = if focused { Color::Cyan } else { Color::DarkGray };
+    let border_color = if focused {
+        Color::Cyan
+    } else {
+        Color::DarkGray
+    };
 
     let (title, items): (String, Vec<ListItem<'static>>) = match app.named_queries.as_ref() {
         None => (
@@ -2047,9 +2056,7 @@ fn render_query_list(f: &mut Frame, area: Rect, app: &App) {
     let mut state = ListState::default();
     if let Some(queries) = app.named_queries.as_ref() {
         if !queries.is_empty() {
-            state.select(Some(
-                app.query_list_cursor.min(queries.len() - 1),
-            ));
+            state.select(Some(app.query_list_cursor.min(queries.len() - 1)));
         }
     }
     f.render_stateful_widget(list, area, &mut state);
@@ -2058,7 +2065,11 @@ fn render_query_list(f: &mut Frame, area: Rect, app: &App) {
 fn render_query_params(f: &mut Frame, area: Rect, app: &App) {
     use crate::app::state::Focus;
     let focused = app.focus == Focus::QueryParams;
-    let border_color = if focused { Color::Cyan } else { Color::DarkGray };
+    let border_color = if focused {
+        Color::Cyan
+    } else {
+        Color::DarkGray
+    };
 
     let selected_query = app
         .named_queries
@@ -2189,7 +2200,9 @@ fn render_query_params(f: &mut Frame, area: Rect, app: &App) {
         .map(|(i, p)| {
             let is_active = form_focused && i == app.query_params_cursor;
             let label_style = if is_active {
-                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::White)
             };

@@ -43,9 +43,7 @@ impl From<NamedQueryContent> for NamedQuery {
 
 /// Fetch all named queries (with SQL) from the server.
 pub fn discover_queries(client: &Client) -> Result<Vec<NamedQuery>, String> {
-    let summaries = client
-        .list_queries()
-        .map_err(|e| format!("{e:#}"))?;
+    let summaries = client.list_queries().map_err(|e| format!("{e:#}"))?;
 
     let mut out = Vec::with_capacity(summaries.len());
     for s in summaries {

@@ -467,9 +467,7 @@ impl App {
         Self::with_env(
             schema,
             std::env::var("PENG_DATABASE_URL").ok(),
-            std::env::var("PENG_MIGRATIONS_DIR")
-                .ok()
-                .map(PathBuf::from),
+            std::env::var("PENG_MIGRATIONS_DIR").ok().map(PathBuf::from),
         )
     }
 
@@ -2266,7 +2264,7 @@ impl App {
         self.results_row_cursor = tab.results_row_cursor;
         self.query_state = tab.query_state;
         self.query_receiver = None; // cancel any in-flight query
-        // Focus / mode / view
+                                    // Focus / mode / view
         self.focus = tab.focus;
         self.mode = tab.mode;
         self.view = tab.view;

@@ -19,11 +19,7 @@ use super::conn::Conn;
 fn locate_peng() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let candidate = dir.join(if cfg!(windows) {
-                "peng.exe"
-            } else {
-                "peng"
-            });
+            let candidate = dir.join(if cfg!(windows) { "peng.exe" } else { "peng" });
             if candidate.is_file() {
                 return Some(candidate);
             }
@@ -46,9 +42,8 @@ fn which(name: &str) -> Option<PathBuf> {
 
 /// Spawn a peng server child and return a wired Conn.
 pub fn spawn() -> Result<Arc<Conn>> {
-    let bin = locate_peng().ok_or_else(|| {
-        anyhow!("peng binary not found (looked next to peng-tui and on $PATH)")
-    })?;
+    let bin = locate_peng()
+        .ok_or_else(|| anyhow!("peng binary not found (looked next to peng-tui and on $PATH)"))?;
     let mut cmd = Command::new(&bin);
     cmd.arg("serve").arg("--ipc");
 

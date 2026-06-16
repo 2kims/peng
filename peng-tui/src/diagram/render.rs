@@ -208,8 +208,7 @@ impl<'a> Widget for SchemaDiagram<'a> {
         // Plan routes first, then paint. Highlighted FKs route first
         // so they get first crack at clear corridors; non-highlighted
         // see those cells as obstacles and detour around them.
-        let mut occupied: std::collections::HashSet<(i32, i32)> =
-            std::collections::HashSet::new();
+        let mut occupied: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
         let mut hi_routes: Vec<FkRoute> = Vec::new();
         let mut other_routes: Vec<FkRoute> = Vec::new();
         for fk in &self.schema.foreign_keys {
@@ -955,7 +954,13 @@ fn paint_fk_route_body(
 /// Walk back from (ex, ey) toward (sx, sy) along the L-route's final
 /// segment, stopping at the first cell that's inside `area`. Returns
 /// (ex, ey) unchanged when it's already inside.
-fn walk_back_to_visible(sx: i32, sy: i32, ex: i32, ey: i32, inside: impl Fn(i32, i32) -> bool) -> (i32, i32) {
+fn walk_back_to_visible(
+    sx: i32,
+    sy: i32,
+    ex: i32,
+    ey: i32,
+    inside: impl Fn(i32, i32) -> bool,
+) -> (i32, i32) {
     if inside(ex, ey) {
         return (ex, ey);
     }
@@ -1050,10 +1055,7 @@ fn paint_pane(buf: &mut Buffer, area: Rect, px: i32, py: i32, ch: char, style: S
     // visible from either side. ┼ already there stays ┼.
     let crossing = matches!(
         (ch, existing_s),
-        ('─', Some("│"))
-            | ('│', Some("─"))
-            | ('─', Some("┼"))
-            | ('│', Some("┼"))
+        ('─', Some("│")) | ('│', Some("─")) | ('─', Some("┼")) | ('│', Some("┼"))
     );
     if crossing {
         set_char(buf, x, y, '┼', style);
@@ -1346,9 +1348,9 @@ fn paint_string(buf: &mut Buffer, x: u16, y: u16, width: u16, s: &str, style: St
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 mod tests {
-    use super::*;
     use super::super::parse::{Edge, Node};
     use super::super::DetailLevel;
+    use super::*;
     use crate::wire::{Column, ForeignKey, Schema, Table};
     use ratatui::layout::Rect;
     use std::collections::HashSet;
@@ -1426,7 +1428,9 @@ mod tests {
     }
 
     fn cell_char(b: &Buffer, x: u16, y: u16) -> String {
-        b.cell((x, y)).map(|c| c.symbol().to_string()).unwrap_or_default()
+        b.cell((x, y))
+            .map(|c| c.symbol().to_string())
+            .unwrap_or_default()
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1466,15 +1470,27 @@ mod tests {
     #[test]
     fn table_column_row_finds_column_by_index() {
         let s = mk_schema(vec![mk_table("foo", &["a", "b", "c"])], vec![]);
-        assert_eq!(table_column_row(&s, "public.foo", Some(&"a".into())), Some(0));
-        assert_eq!(table_column_row(&s, "public.foo", Some(&"b".into())), Some(1));
-        assert_eq!(table_column_row(&s, "public.foo", Some(&"c".into())), Some(2));
+        assert_eq!(
+            table_column_row(&s, "public.foo", Some(&"a".into())),
+            Some(0)
+        );
+        assert_eq!(
+            table_column_row(&s, "public.foo", Some(&"b".into())),
+            Some(1)
+        );
+        assert_eq!(
+            table_column_row(&s, "public.foo", Some(&"c".into())),
+            Some(2)
+        );
     }
 
     #[test]
     fn table_column_row_missing_returns_none() {
         let s = mk_schema(vec![mk_table("foo", &["a"])], vec![]);
-        assert_eq!(table_column_row(&s, "public.foo", Some(&"missing".into())), None);
+        assert_eq!(
+            table_column_row(&s, "public.foo", Some(&"missing".into())),
+            None
+        );
         assert_eq!(table_column_row(&s, "public.nope", Some(&"a".into())), None);
         assert_eq!(table_column_row(&s, "public.foo", None), None);
     }
@@ -1482,7 +1498,8 @@ mod tests {
     #[test]
     fn collect_obstacles_excludes_named_nodes() {
         let layout = mk_layout(
-            20.0, 20.0,
+            20.0,
+            20.0,
             vec![
                 mk_node("a", 1.0, 18.0, 1.0, 1.0),
                 mk_node("b", 5.0, 10.0, 1.0, 1.0),
@@ -1501,18 +1518,36 @@ mod tests {
     #[test]
     fn seg_clear_v_handles_overlap_and_disjoint() {
         let obstacle = vec![(0, 5, 10, 5)]; // x=[0,9] y=[5,9]
-        assert!(seg_clear_v(5, 0, 3, &obstacle), "V above obstacle stays clear");
-        assert!(!seg_clear_v(5, 2, 8, &obstacle), "V intersecting obstacle is blocked");
-        assert!(seg_clear_v(20, 5, 9, &obstacle), "V to the right of obstacle is clear");
+        assert!(
+            seg_clear_v(5, 0, 3, &obstacle),
+            "V above obstacle stays clear"
+        );
+        assert!(
+            !seg_clear_v(5, 2, 8, &obstacle),
+            "V intersecting obstacle is blocked"
+        );
+        assert!(
+            seg_clear_v(20, 5, 9, &obstacle),
+            "V to the right of obstacle is clear"
+        );
         assert!(seg_clear_v(5, 0, 100, &[]), "no obstacles => always clear");
     }
 
     #[test]
     fn seg_clear_h_handles_overlap_and_disjoint() {
         let obstacle = vec![(10, 5, 10, 5)]; // x=[10,19] y=[5,9]
-        assert!(seg_clear_h(0, 9, 7, &obstacle), "H ending before card stays clear");
-        assert!(!seg_clear_h(0, 25, 7, &obstacle), "H crossing card is blocked");
-        assert!(seg_clear_h(0, 50, 0, &obstacle), "H above card's y is clear");
+        assert!(
+            seg_clear_h(0, 9, 7, &obstacle),
+            "H ending before card stays clear"
+        );
+        assert!(
+            !seg_clear_h(0, 25, 7, &obstacle),
+            "H crossing card is blocked"
+        );
+        assert!(
+            seg_clear_h(0, 50, 0, &obstacle),
+            "H above card's y is clear"
+        );
     }
 
     #[test]
@@ -1612,7 +1647,12 @@ mod tests {
     #[test]
     fn route_cells_same_row_is_single_segment() {
         let r = FkRoute {
-            sx: 0, sy: 5, vx: 4, ex: 5, ey: 5, highlight: false,
+            sx: 0,
+            sy: 5,
+            vx: 4,
+            ex: 5,
+            ey: 5,
+            highlight: false,
         };
         let cells = route_cells(&r);
         // sy == ey: should be a single H from sx to ex
@@ -1632,7 +1672,8 @@ mod tests {
         // FK source y = 23 + 2 + 1 = 26. Hmm but card height of 5 might constrain.
         // Just assert the row math gets used, not exact values.
         let layout = mk_layout(
-            30.0, 10.0,
+            30.0,
+            10.0,
             vec![
                 mk_node("public.src", 3.0, 5.0, 2.0, 1.0),
                 mk_node("public.tgt", 15.0, 5.0, 2.0, 1.0),
@@ -1674,7 +1715,8 @@ mod tests {
     #[test]
     fn fk_endpoints_pill_level_uses_card_center() {
         let layout = mk_layout(
-            30.0, 10.0,
+            30.0,
+            10.0,
             vec![
                 mk_node("public.src", 3.0, 5.0, 2.0, 1.0),
                 mk_node("public.tgt", 15.0, 5.0, 2.0, 1.0),
@@ -1686,8 +1728,9 @@ mod tests {
         );
         let fk = mk_fk("public.src", "c", "public.tgt", "id");
         let area = Rect::new(0, 0, 500, 100);
-        let (_, sy_pill, _, _) = fk_endpoints(&fk, &schema, &layout, DetailLevel::Pill, (0, 0), area)
-            .expect("endpoints");
+        let (_, sy_pill, _, _) =
+            fk_endpoints(&fk, &schema, &layout, DetailLevel::Pill, (0, 0), area)
+                .expect("endpoints");
         let (_, sy_full, _, _) =
             fk_endpoints(&fk, &schema, &layout, DetailLevel::Full, (0, 0), area)
                 .expect("endpoints");
@@ -1713,7 +1756,8 @@ mod tests {
     #[test]
     fn plan_fk_route_returns_clear_vx_when_no_obstacles() {
         let layout = mk_layout(
-            30.0, 10.0,
+            30.0,
+            10.0,
             vec![
                 mk_node("public.src", 3.0, 5.0, 2.0, 1.0),
                 mk_node("public.tgt", 15.0, 5.0, 2.0, 1.0),
@@ -1737,7 +1781,8 @@ mod tests {
     #[test]
     fn plan_fk_route_detours_when_occupied() {
         let layout = mk_layout(
-            30.0, 10.0,
+            30.0,
+            10.0,
             vec![
                 mk_node("public.src", 3.0, 5.0, 2.0, 1.0),
                 mk_node("public.tgt", 15.0, 5.0, 2.0, 1.0),
@@ -1752,22 +1797,21 @@ mod tests {
         let mut occ = HashSet::new();
         let area = Rect::new(0, 0, 500, 100);
         let (_, _, vx1, _, _) =
-            plan_fk_route(fk, &schema, &layout, DetailLevel::Full, (0, 0), area, &occ)
-                .unwrap();
+            plan_fk_route(fk, &schema, &layout, DetailLevel::Full, (0, 0), area, &occ).unwrap();
         // Mark vx1's column as occupied in the y-range.
         for y in 0..50 {
             occ.insert((vx1, y));
         }
         let (_, _, vx2, _, _) =
-            plan_fk_route(fk, &schema, &layout, DetailLevel::Full, (0, 0), area, &occ)
-                .unwrap();
+            plan_fk_route(fk, &schema, &layout, DetailLevel::Full, (0, 0), area, &occ).unwrap();
         assert_ne!(vx1, vx2, "second route should pick a different vx");
     }
 
     #[test]
     fn node_near_viewport_center_picks_closest() {
         let layout = mk_layout(
-            10.0, 10.0,
+            10.0,
+            10.0,
             vec![
                 mk_node("a", 1.0, 8.0, 1.0, 1.0), // canvas ~(10, 10)
                 mk_node("b", 5.0, 5.0, 1.0, 1.0), // canvas ~(50, 25)
@@ -1842,7 +1886,11 @@ mod tests {
         // source_on_left + target_above: ┘ at (vx, sy), ┌ at (vx, ey)
         let mut b = buf(40, 20);
         paint_fk_route_body(2, 10, 8, 10, 2, area, &mut b, style);
-        assert_eq!(cell_char(&b, 8, 10), "┘", "top corner with source_on_left + target_above");
+        assert_eq!(
+            cell_char(&b, 8, 10),
+            "┘",
+            "top corner with source_on_left + target_above"
+        );
         assert_eq!(cell_char(&b, 8, 2), "┌", "bottom corner same orientation");
 
         // source_on_left + target_below: ┐ + └
@@ -1900,13 +1948,27 @@ mod tests {
         let area = Rect::new(0, 0, 30, 10);
         // source_on_left (vx < ex) → arrow ▶
         let mut b = buf(30, 10);
-        let r = FkRoute { sx: 0, sy: 5, vx: 10, ex: 15, ey: 5, highlight: false };
+        let r = FkRoute {
+            sx: 0,
+            sy: 5,
+            vx: 10,
+            ex: 15,
+            ey: 5,
+            highlight: false,
+        };
         paint_route_arrow(&r, area, &mut b, false);
         assert_eq!(cell_char(&b, 15, 5), "▶");
 
         // source_on_right (vx > ex) → arrow ◀
         let mut b = buf(30, 10);
-        let r = FkRoute { sx: 25, sy: 5, vx: 15, ex: 10, ey: 5, highlight: false };
+        let r = FkRoute {
+            sx: 25,
+            sy: 5,
+            vx: 15,
+            ex: 10,
+            ey: 5,
+            highlight: false,
+        };
         paint_route_arrow(&r, area, &mut b, false);
         assert_eq!(cell_char(&b, 10, 5), "◀");
     }
@@ -1916,7 +1978,14 @@ mod tests {
         let area = Rect::new(0, 0, 10, 10);
         // ex=15 is outside area.width=10. Should walk back to x=9.
         let mut b = buf(10, 10);
-        let r = FkRoute { sx: 0, sy: 5, vx: 8, ex: 15, ey: 5, highlight: false };
+        let r = FkRoute {
+            sx: 0,
+            sy: 5,
+            vx: 8,
+            ex: 15,
+            ey: 5,
+            highlight: false,
+        };
         paint_route_arrow(&r, area, &mut b, false);
         // Arrow lands at last visible cell along H2 (x=9).
         assert_eq!(cell_char(&b, 9, 5), "▶");
@@ -1930,7 +1999,8 @@ mod tests {
     /// (no FK), tgt. Used as a fixture for detour + crossing tests.
     fn detour_fixture() -> (Layout, Schema) {
         let layout = mk_layout(
-            50.0, 10.0,
+            50.0,
+            10.0,
             vec![
                 mk_node("public.src", 3.0, 5.0, 2.0, 1.0),
                 mk_node("public.mid", 20.0, 5.0, 2.0, 1.0),
@@ -1989,12 +2059,13 @@ mod tests {
         // We just verify ┼ appears SOMEWHERE in the rendered output when a known
         // intersection setup is used.
         let layout = mk_layout(
-            40.0, 30.0,
+            40.0,
+            30.0,
             vec![
-                mk_node("public.a", 3.0, 25.0, 2.0, 1.0), // top-left
-                mk_node("public.b", 3.0, 5.0, 2.0, 1.0),  // bottom-left
+                mk_node("public.a", 3.0, 25.0, 2.0, 1.0),  // top-left
+                mk_node("public.b", 3.0, 5.0, 2.0, 1.0),   // bottom-left
                 mk_node("public.c", 30.0, 25.0, 2.0, 1.0), // top-right
-                mk_node("public.d", 30.0, 5.0, 2.0, 1.0), // bottom-right
+                mk_node("public.d", 30.0, 5.0, 2.0, 1.0),  // bottom-right
             ],
         );
         let schema = mk_schema(
@@ -2012,8 +2083,13 @@ mod tests {
         let area = Rect::new(0, 0, 500, 200);
         let mut b = buf(500, 200);
         let widget = SchemaDiagram {
-            layout: &layout, schema: &schema, pan: (0, 0),
-            level: DetailLevel::Pill, selected: None, tentative: None, diff: None,
+            layout: &layout,
+            schema: &schema,
+            pan: (0, 0),
+            level: DetailLevel::Pill,
+            selected: None,
+            tentative: None,
+            diff: None,
         };
         Widget::render(widget, area, &mut b);
         let mut has_crossing = false;
@@ -2030,9 +2106,14 @@ mod tests {
         // the two glyphs); if they don't, we accept that the detour succeeded.
         if !has_crossing {
             // Detour likely succeeded; just ensure both lines drew SOMEWHERE.
-            let any_line = (0..500).any(|x| (0..200).any(|y| {
-                matches!(cell_char(&b, x, y).as_str(), "─" | "│" | "┘" | "┐" | "└" | "┌")
-            }));
+            let any_line = (0..500).any(|x| {
+                (0..200).any(|y| {
+                    matches!(
+                        cell_char(&b, x, y).as_str(),
+                        "─" | "│" | "┘" | "┐" | "└" | "┌"
+                    )
+                })
+            });
             assert!(any_line, "at least some line ink should exist");
         }
     }
@@ -2043,7 +2124,8 @@ mod tests {
         // routes to converge near the target. Selected source's outgoing
         // FK should win at any contested cell.
         let layout = mk_layout(
-            20.0, 10.0,
+            20.0,
+            10.0,
             vec![
                 mk_node("public.a", 2.0, 8.0, 2.0, 1.0),
                 mk_node("public.b", 2.0, 2.0, 2.0, 1.0),
@@ -2064,10 +2146,19 @@ mod tests {
         let area = Rect::new(0, 0, 300, 100);
         let mut b = buf(300, 100);
         // Select `public.a` so its outgoing FK is highlighted (yellow).
-        let a_idx = layout.nodes.iter().position(|n| n.name == "public.a").unwrap();
+        let a_idx = layout
+            .nodes
+            .iter()
+            .position(|n| n.name == "public.a")
+            .unwrap();
         let widget = SchemaDiagram {
-            layout: &layout, schema: &schema, pan: (0, 0),
-            level: DetailLevel::Pill, selected: Some(a_idx), tentative: None, diff: None,
+            layout: &layout,
+            schema: &schema,
+            pan: (0, 0),
+            level: DetailLevel::Pill,
+            selected: Some(a_idx),
+            tentative: None,
+            diff: None,
         };
         Widget::render(widget, area, &mut b);
         // Scan for any cell with Yellow fg in the body region — confirms
@@ -2083,7 +2174,10 @@ mod tests {
                 }
             }
         }
-        assert!(found_yellow, "highlighted FK should produce yellow ink somewhere");
+        assert!(
+            found_yellow,
+            "highlighted FK should produce yellow ink somewhere"
+        );
     }
 
     #[test]
@@ -2091,7 +2185,8 @@ mod tests {
         // A simple two-card FK; the arrow at target's border should be visible
         // (not the card's `│` glyph).
         let layout = mk_layout(
-            20.0, 10.0,
+            20.0,
+            10.0,
             vec![
                 mk_node("public.src", 3.0, 5.0, 2.0, 1.0),
                 mk_node("public.tgt", 15.0, 5.0, 2.0, 1.0),
@@ -2104,8 +2199,13 @@ mod tests {
         let area = Rect::new(0, 0, 300, 100);
         let mut b = buf(300, 100);
         let widget = SchemaDiagram {
-            layout: &layout, schema: &schema, pan: (0, 0),
-            level: DetailLevel::Pill, selected: None, tentative: None, diff: None,
+            layout: &layout,
+            schema: &schema,
+            pan: (0, 0),
+            level: DetailLevel::Pill,
+            selected: None,
+            tentative: None,
+            diff: None,
         };
         Widget::render(widget, area, &mut b);
         // Find at least one arrow glyph in the buffer.
@@ -2118,14 +2218,18 @@ mod tests {
                 }
             }
         }
-        assert!(has_arrow, "arrowhead should be visible after the three-pass render");
+        assert!(
+            has_arrow,
+            "arrowhead should be visible after the three-pass render"
+        );
     }
 
     #[test]
     fn render_full_level_endpoints_land_on_column_rows() {
         // Specific schema with known column positions.
         let layout = mk_layout(
-            30.0, 10.0,
+            30.0,
+            10.0,
             vec![
                 mk_node("public.src", 3.0, 5.0, 2.0, 1.4),
                 mk_node("public.tgt", 25.0, 5.0, 2.0, 1.4),
@@ -2154,20 +2258,20 @@ mod tests {
     #[test]
     fn render_tentative_card_paints_distinct_style() {
         let layout = mk_layout(
-            10.0, 10.0,
+            10.0,
+            10.0,
             vec![
                 mk_node("public.a", 1.0, 8.0, 2.0, 1.0),
                 mk_node("public.b", 8.0, 2.0, 2.0, 1.0),
             ],
         );
-        let schema = mk_schema(
-            vec![mk_table("a", &["id"]), mk_table("b", &["id"])],
-            vec![],
-        );
+        let schema = mk_schema(vec![mk_table("a", &["id"]), mk_table("b", &["id"])], vec![]);
         let area = Rect::new(0, 0, 200, 100);
         let mut b = buf(200, 100);
         let widget = SchemaDiagram {
-            layout: &layout, schema: &schema, pan: (0, 0),
+            layout: &layout,
+            schema: &schema,
+            pan: (0, 0),
             level: DetailLevel::Pill,
             selected: Some(0),
             tentative: Some(1), // different from selected
@@ -2181,8 +2285,12 @@ mod tests {
         for x in 0..200 {
             for y in 0..100 {
                 if let Some(c) = b.cell((x, y)) {
-                    if c.bg == Color::Yellow { has_yellow_bg = true; }
-                    if c.fg == Color::Magenta { has_magenta_fg = true; }
+                    if c.bg == Color::Yellow {
+                        has_yellow_bg = true;
+                    }
+                    if c.fg == Color::Magenta {
+                        has_magenta_fg = true;
+                    }
                 }
             }
         }
@@ -2212,7 +2320,8 @@ mod tests {
         // Render the `after` schema with the diff overlay and assert
         // an Added table renders with LightGreen bg.
         let layout = mk_layout(
-            10.0, 10.0,
+            10.0,
+            10.0,
             vec![
                 mk_node("public.kept", 2.0, 8.0, 2.0, 1.0),
                 mk_node("public.added", 8.0, 2.0, 2.0, 1.0),
@@ -2221,8 +2330,12 @@ mod tests {
         let area = Rect::new(0, 0, 200, 100);
         let mut b = buf(200, 100);
         let widget = SchemaDiagram {
-            layout: &layout, schema: &after, pan: (0, 0),
-            level: DetailLevel::Pill, selected: None, tentative: None,
+            layout: &layout,
+            schema: &after,
+            pan: (0, 0),
+            level: DetailLevel::Pill,
+            selected: None,
+            tentative: None,
             diff: Some(&diff),
         };
         Widget::render(widget, area, &mut b);
@@ -2230,10 +2343,15 @@ mod tests {
         for x in 0..200 {
             for y in 0..100 {
                 if let Some(c) = b.cell((x, y)) {
-                    if c.bg == Color::LightGreen { has_light_green_bg = true; }
+                    if c.bg == Color::LightGreen {
+                        has_light_green_bg = true;
+                    }
                 }
             }
         }
-        assert!(has_light_green_bg, "Added table should paint with LightGreen bg");
+        assert!(
+            has_light_green_bg,
+            "Added table should paint with LightGreen bg"
+        );
     }
 }
