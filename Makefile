@@ -10,6 +10,7 @@
 _CANDIDATES := $(HOME)/.local/bin $(HOME)/bin /usr/local/bin
 _LIVE_DIR   := $(firstword $(foreach d,$(_CANDIDATES),$(if $(wildcard $(d)/peng),$(d),)))
 BINDIR      ?= $(if $(_LIVE_DIR),$(_LIVE_DIR),/usr/local/bin)
+CARGO       ?= cargo
 
 build: build-peng build-tui
 
@@ -17,7 +18,7 @@ build-peng:
 	go build -o bin/peng ./cmd/peng
 
 build-tui:
-	cd peng-tui && /Users/mk/.cargo/bin/cargo build --release
+	cd peng-tui && $(CARGO) build --release
 
 # Static graphviz `dot` for Diagram mode. Slow (2-5 min) — only run
 # when you actually want the bundle. Output: dist-dot/<host>/dot.
@@ -54,19 +55,19 @@ test-integration:
 	TESTCONTAINERS_RYUK_DISABLED=true go test -race -tags=integration ./...
 
 test-viz:
-	cd peng-tui && /Users/mk/.cargo/bin/cargo test
+	cd peng-tui && $(CARGO) test
 
 lint:
 	golangci-lint run
 
 lint-viz:
-	cd peng-tui && /Users/mk/.cargo/bin/cargo fmt --check && cargo clippy --all-targets -- -D warnings
+	cd peng-tui && $(CARGO) fmt --check && $(CARGO) clippy --all-targets -- -D warnings
 
 fmt:
 	gofmt -w -s .
 
 fmt-viz:
-	cd peng-tui && /Users/mk/.cargo/bin/cargo fmt
+	cd peng-tui && $(CARGO) fmt
 
 tidy:
 	go mod tidy
@@ -76,4 +77,4 @@ generate:
 
 clean:
 	rm -rf bin/ coverage.* dist-tui/ dist-dot/ build/
-	cd peng-tui && /Users/mk/.cargo/bin/cargo clean
+	cd peng-tui && $(CARGO) clean

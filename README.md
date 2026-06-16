@@ -15,15 +15,22 @@ Migration tools usually treat seeds as an afterthought — a bash script, an ad-
 
 ## Install
 
-peng ships as a single CLI binary. There is no per-project binary to build.
+The GitHub release archives ship `peng`, `peng-tui`, and bundled
+Graphviz `dot` binaries together. Keep them in the same directory so
+`peng tui` can find its companion tools.
 
 ```sh
-# Option 1 — go install (needs Go on PATH)
-go install github.com/2kims/peng/cmd/peng@latest
-
-# Option 2 — prebuilt binary from GitHub Releases
+# Option 1 — prebuilt archive from GitHub Releases
 #   https://github.com/2kims/peng/releases
-#   Extract the archive for your platform; place `peng` on PATH.
+#   Extract the archive for your platform; place peng, peng-tui, and dot on PATH.
+
+# Option 2 — install from source into a user-writable bin directory
+git clone https://github.com/2kims/peng.git
+cd peng
+make install BINDIR=$HOME/.local/bin
+
+# Option 3 — Go CLI only; does not install peng-tui or bundled dot
+go install github.com/2kims/peng/cmd/peng@latest
 ```
 
 You also need [sqlc](https://docs.sqlc.dev/) on your PATH if you use Go seeds (peng shells out to it for sqlc code generation). For Go seeds you also need the Go toolchain on the host that runs `peng build` (apply hosts don't need it once the seed-runner is compiled).
