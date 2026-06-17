@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -87,7 +88,10 @@ func runInitTo(w io.Writer, args []string) error {
 
 	moduleRoot, _, err := modpath.Find(cwd)
 	if err != nil {
-		return fmt.Errorf("%w\nrun `go mod init <module-path>` first", err)
+		if !errors.Is(err, modpath.ErrNotFound) {
+			return err
+		}
+		moduleRoot = cwd
 	}
 
 	pengDir := filepath.Join(moduleRoot, ".peng")

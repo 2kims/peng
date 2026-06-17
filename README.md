@@ -79,7 +79,7 @@ PENG_ENV=prod peng mcp
 ## Quick start
 
 ```sh
-# In any directory with a go.mod
+# In your project directory
 peng init
 
 # Edit .peng/peng.yaml to point at your Postgres

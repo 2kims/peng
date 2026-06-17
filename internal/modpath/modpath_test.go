@@ -1,6 +1,7 @@
 package modpath
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -58,5 +59,7 @@ func TestFind_WalksUp(t *testing.T) {
 func TestFind_ErrorWithoutGoMod(t *testing.T) {
 	if _, _, err := Find(t.TempDir()); err == nil {
 		t.Fatal("expected error when no go.mod present")
+	} else if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }

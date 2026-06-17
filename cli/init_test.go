@@ -119,7 +119,7 @@ func TestRunInit_ForceOverwrites(t *testing.T) {
 	}
 }
 
-func TestRunInit_ErrorsWithoutGoMod(t *testing.T) {
+func TestRunInit_UsesCwdWithoutGoMod(t *testing.T) {
 	prev, _ := os.Getwd()
 	dir := t.TempDir() // no go.mod
 	if err := os.Chdir(dir); err != nil {
@@ -127,11 +127,20 @@ func TestRunInit_ErrorsWithoutGoMod(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 
-	err := runInitTo(&bytes.Buffer{}, nil)
-	if err == nil {
-		t.Fatal("expected error when no go.mod present")
+	if err := runInitTo(&bytes.Buffer{}, nil); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(err.Error(), "go mod init") {
-		t.Errorf("error should mention `go mod init`, got: %v", err)
+
+	wantFiles := []string{
+		".peng/migrations/.gitkeep",
+		".peng/seeds/.gitkeep",
+		".peng/peng.yaml",
+		".peng/go.mod",
+		".peng/.gitignore",
+	}
+	for _, p := range wantFiles {
+		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
+			t.Errorf("expected file not created without go.mod: %s (%v)", p, err)
+		}
 	}
 }

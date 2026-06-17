@@ -1,11 +1,14 @@
 package modpath
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+var ErrNotFound = errors.New("go.mod not found")
 
 // Find walks up from startDir looking for go.mod. Returns the
 // directory containing it and the module path declared inside.
@@ -22,7 +25,7 @@ func Find(startDir string) (root, modulePath string, err error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", "", fmt.Errorf("go.mod not found in %s or any parent", startDir)
+			return "", "", fmt.Errorf("%w in %s or any parent", ErrNotFound, startDir)
 		}
 		dir = parent
 	}
