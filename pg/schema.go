@@ -392,14 +392,6 @@ func normalizeDump(s string) string {
 	return sb.String()
 }
 
-// stripPsqlMetacommands strips backslash-prefixed psql session
-// controls (`\restrict`, `\unrestrict`, …) from `s`. pgx + any non-psql
-// executor chokes on them. Kept narrow for callers that don't have a
-// server version handy — most should call sanitizePgDumpOutput instead.
-func stripPsqlMetacommands(s string) string {
-	return sanitizePgDumpOutput(s, versionNumUnknown)
-}
-
 // sanitizePgDumpOutput strips both psql metacommands AND `SET <guc>`
 // lines for GUCs the target server doesn't support. The latter avoids
 // "unrecognized configuration parameter" errors when replaying a dump
