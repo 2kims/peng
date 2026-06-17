@@ -145,6 +145,15 @@ jobs:
         with:
           go-version: '1.25.11'
 
+      - name: Require Homebrew tap token
+        env:
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_GITHUB_TOKEN" ]; then
+            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is required to publish the Homebrew cask before creating a GitHub release."
+            exit 1
+          fi
+
       # Pull the per-arch dot binaries from the matrix above. upload-artifact
       # zips the files, and unzip doesn't preserve executable bits — chmod +x
       # after reassembly so goreleaser bundles them executable.
