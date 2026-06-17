@@ -83,6 +83,8 @@ func Dispatch(ctx context.Context, args []string) error {
 		return runDrift(ctx, rest)
 	case "schema":
 		return runSchema(ctx, rest)
+	case "squash":
+		return runSquash(ctx, rest)
 	case "seed":
 		return runSeed(ctx, rest)
 	case "build":
@@ -125,6 +127,9 @@ Commands:
   schema apply         Apply a snapshot to a fresh database (then 'up')
   schema diff          Diff the live database against cumulative migrations
   schema preview       Show what pending migrations would change (live before/after)
+  squash plan          Preview a migration squash
+  squash create        Create one schema-dump baseline and archive old migrations
+  squash mark-applied  Replace DB bookkeeping with the squashed baseline checksum
   query list           List available named queries in .peng/queries/
   query <name>         Run a named query (pass @params as --param=value flags)
   tui                  Launch the interactive TUI (peng-tui if installed, else ASCII)

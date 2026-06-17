@@ -36,6 +36,9 @@ use std::process::{Command, Stdio};
 /// `Command::new` will resolve via PATH (and turn into DotNotFound if
 /// nothing's there).
 fn locate_dot() -> PathBuf {
+    if let Some(candidate) = dot_from_peng_dot(std::env::var_os("PENG_DOT")) {
+        return candidate;
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let candidate = dir.join(if cfg!(windows) { "dot.exe" } else { "dot" });
@@ -45,6 +48,15 @@ fn locate_dot() -> PathBuf {
         }
     }
     PathBuf::from("dot")
+}
+
+fn dot_from_peng_dot(path: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let candidate = PathBuf::from(path?);
+    if candidate.is_file() {
+        Some(candidate)
+    } else {
+        None
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -304,5 +316,19 @@ stop
         let input = "graph 1 1 1\nfoo bar baz\nstop\n";
         let layout = parse_plain(input).expect("should not error on unknown rows");
         assert_eq!(layout.nodes.len(), 0);
+    }
+
+    #[test]
+    fn locate_dot_prefers_peng_dot_env() {
+        let dir = std::env::temp_dir().join(format!("peng-dot-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let dot = dir.join("dot");
+        std::fs::write(&dot, b"#!/bin/sh\n").expect("write dot");
+
+        assert_eq!(
+            dot_from_peng_dot(Some(dot.clone().into_os_string())),
+            Some(dot)
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

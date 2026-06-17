@@ -62,6 +62,23 @@ checksum:
   name_template: checksums.txt
   algorithm: sha256
 
+homebrew_casks:
+  - name: peng
+    repository:
+      owner: 2kims
+      name: homebrew-tap
+      token: '{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}'
+    directory: Casks
+    homepage: https://github.com/2kims/peng
+    description: Postgres migrations and seeds with sqlc and MCP
+    license: MIT
+    binaries:
+      - peng
+      - peng-tui
+      - dot
+    url:
+      verified: github.com/2kims/peng/releases/download
+
 changelog:
   use: github
   sort: asc

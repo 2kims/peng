@@ -84,8 +84,37 @@ The lock is **session-level, not transaction-level**, because we run multiple tr
 | `reset` | Loop `down` until nothing applied | One tx per migration |
 | `status` | Read-only: disk migrations × applied state | No tx (queries only) |
 | `create <name>` | Filesystem-only: write up/down templates | No DB at all |
+| `squash plan` | Preview a schema-dump squash and safety checks | Read-only |
+| `squash create` | Dump live schema into one baseline migration and archive old files | Filesystem write + read-only DB dump |
+| `squash mark-applied` | Replace `peng_migrations` rows with the squashed baseline checksum | One tx |
 
-The CLI gates none of these (it'll happily run `down`); the **MCP server** gates `down`, `redo`, `reset` with `confirm:true`. See [mcp.md](mcp.md).
+Most CLI migration commands are direct operations; `squash create` and `squash mark-applied` prompt unless `--confirm` is passed because they rewrite migration history. The **MCP server** gates `down`, `redo`, `reset` with `confirm:true`. See [mcp.md](mcp.md).
+
+## Squashing old migrations
+
+`peng squash` compresses a long migration history into one schema-dump baseline. It does **not** concatenate old `.up.sql` files; it uses the live database schema as the source of truth, excluding peng bookkeeping tables.
+
+Recommended workflow:
+
+```sh
+peng squash plan
+peng squash create
+peng squash mark-applied
+```
+
+`squash create` prompts for `squash` before writing files. Pass `--confirm` to skip the prompt in automation. It refuses to run with pending migrations or detected drift unless `--skip-drift-check` is passed. When `--scratch-dsn` is provided, it also checks the live schema against cumulative migrations before writing the baseline.
+
+`squash create` writes a new `<version>_squashed.up.sql`, writes a manual placeholder `.down.sql`, and moves the old migration files under `.peng/migrations/archive/<version>/`. It does not change database bookkeeping.
+
+Existing databases then run:
+
+```sh
+peng squash mark-applied
+```
+
+That command prompts unless `--confirm` is passed, computes the checksum of the active squashed `.up.sql`, and replaces `peng_migrations` with the single squashed baseline row without executing the SQL. This avoids orphaned drift from the archived files while preserving checksum drift detection for the new baseline.
+
+Fresh databases just run `peng up`; the squashed baseline is applied like any other migration.
 
 ## Failure scenarios
 

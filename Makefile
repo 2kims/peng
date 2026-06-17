@@ -1,6 +1,6 @@
 .PHONY: build build-peng build-tui build-dot install install-peng install-tui install-dot \
         test test-integration test-viz lint lint-viz fmt fmt-viz \
-        tidy generate clean
+        release-check tidy generate clean
 
 # Auto-detect install dir: check known locations for an existing `peng`
 # binary (in priority order) so reinstalls always land next to the active
@@ -62,6 +62,9 @@ lint:
 
 lint-viz:
 	cd peng-tui && $(CARGO) fmt --check && $(CARGO) clippy --all-targets -- -D warnings
+
+release-check:
+	docker run --rm -v $(CURDIR):/work -w /work goreleaser/goreleaser:v2.16.0 check
 
 fmt:
 	gofmt -w -s .

@@ -6,6 +6,42 @@ For Go seeds, `peng build` compiles a separate **seed-runner** binary into `.pen
 
 This page explains why the design landed here, after rejecting three alternatives.
 
+## Install channels
+
+Normal users should install a prebuilt release. Those archives include:
+
+- `peng`
+- `peng-tui`
+- bundled Graphviz `dot`
+
+Install script:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/2kims/peng/main/install.sh | sh
+```
+
+The script detects OS/arch, downloads the matching GitHub release archive, verifies `checksums.txt`, and installs all three binaries. It defaults to `$HOME/.local/bin` and accepts overrides:
+
+```sh
+VERSION=v0.1.0 BINDIR=/usr/local/bin sh install.sh
+```
+
+Homebrew:
+
+```sh
+brew install --cask 2kims/tap/peng
+```
+
+The Homebrew cask installs `peng`, `peng-tui`, and the bundled `dot` on PATH.
+
+Source installs remain available for contributors:
+
+```sh
+make install BINDIR=$HOME/.local/bin
+```
+
+Source installs require Go and Rust because they build locally. Prebuilt installs do not.
+
 ## What the user sees
 
 After `peng init`:

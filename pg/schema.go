@@ -54,20 +54,9 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*peng.Snapshot, 
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, "pg_dump",
-		"--schema-only",
-		"--no-owner",
-		"--no-privileges",
-		"--no-comments",
-		"--exclude-table=peng_migrations",
-		"--exclude-table=peng_seeds",
-		dsn,
-	)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	sql, err := pgDumpToString(ctx, dsn)
 	if err != nil {
-		return nil, fmt.Errorf("pg_dump failed: %w\n%s", err, stderr.String())
+		return nil, fmt.Errorf("pg_dump failed: %w", err)
 	}
 
 	return &peng.Snapshot{
@@ -75,7 +64,7 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*peng.Snapshot, 
 		HeadVersion: headVersion,
 		DumpedAt:    time.Now(),
 		DBVersion:   dbVersion,
-		SQL:         stripPsqlMetacommands(string(out)),
+		SQL:         sql,
 	}, nil
 }
 

@@ -8,6 +8,7 @@ package integtest
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,6 +39,11 @@ func StartPostgres(t *testing.T) *pgxpool.Pool {
 		),
 	)
 	if err != nil {
+		if strings.Contains(err.Error(), "Docker not found") ||
+			strings.Contains(err.Error(), "Cannot connect to the Docker daemon") ||
+			strings.Contains(err.Error(), "failed to create Docker provider") {
+			t.Skipf("docker unavailable for integration test: %v", err)
+		}
 		t.Fatalf("start postgres container: %v", err)
 	}
 	t.Cleanup(func() {

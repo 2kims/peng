@@ -20,16 +20,25 @@ Graphviz `dot` binaries together. Keep them in the same directory so
 `peng tui` can find its companion tools.
 
 ```sh
-# Option 1 — prebuilt archive from GitHub Releases
+# Option 1 — install script (prebuilt release, checksum verified)
+curl -fsSL https://raw.githubusercontent.com/2kims/peng/main/install.sh | sh
+
+# Optional overrides:
+VERSION=v0.1.0 BINDIR=$HOME/.local/bin sh install.sh
+
+# Option 2 — Homebrew
+brew install --cask 2kims/tap/peng
+
+# Option 3 — prebuilt archive from GitHub Releases
 #   https://github.com/2kims/peng/releases
 #   Extract the archive for your platform; place peng, peng-tui, and dot on PATH.
 
-# Option 2 — install from source into a user-writable bin directory
+# Option 4 — install from source into a user-writable bin directory
 git clone https://github.com/2kims/peng.git
 cd peng
 make install BINDIR=$HOME/.local/bin
 
-# Option 3 — Go CLI only; does not install peng-tui or bundled dot
+# Option 5 — Go CLI only; does not install peng-tui or bundled dot
 go install github.com/2kims/peng/cmd/peng@latest
 ```
 
@@ -154,6 +163,9 @@ your-project/
 | `peng schema apply` | Apply a snapshot to a fresh database, then `up` |
 | `peng schema diff` | Diff the live database against cumulative migrations |
 | `peng schema preview` | Show what pending migrations would change (live before/after) |
+| `peng squash plan` | Preview a schema-dump migration squash |
+| `peng squash create` | Create one squashed baseline and archive old migrations |
+| `peng squash mark-applied` | Replace DB bookkeeping with the squashed baseline checksum |
 | `peng query list` | List available named queries in `.peng/queries/` |
 | `peng query <name>` | Run a named query (`--param=value` flags for `@params`) |
 | `peng seed create <name>` | Scaffold a SQL seed (`--go` for a Go seed package) |
