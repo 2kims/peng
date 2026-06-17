@@ -145,13 +145,16 @@ jobs:
         with:
           go-version: '1.25.11'
 
-      - name: Require Homebrew tap token
+      - name: Choose GoReleaser publish mode
+        id: goreleaser
         env:
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
         run: |
           if [ -z "$HOMEBREW_TAP_GITHUB_TOKEN" ]; then
-            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is required to publish the Homebrew cask before creating a GitHub release."
-            exit 1
+            echo "::warning::HOMEBREW_TAP_GITHUB_TOKEN is not configured; publishing GitHub release assets without updating the Homebrew tap."
+            echo "args=release --clean --skip=homebrew" >> "$GITHUB_OUTPUT"
+          else
+            echo "args=release --clean" >> "$GITHUB_OUTPUT"
           fi
 
       # Pull the per-arch dot binaries from the matrix above. upload-artifact
@@ -200,7 +203,7 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --clean
+          args: ${{ steps.goreleaser.outputs.args }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
