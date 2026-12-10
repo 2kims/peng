@@ -173,16 +173,18 @@ fn fixture_corpus_passes_on_oracle() {
     cases.extend(run_scenarios(&o, &fixture("good"), None).expect("scenarios"));
     let failed = failures(&cases);
     assert!(failed.is_empty(), "{}", failed.join("\n"));
-    // 22 cases; dsn/relative-without-base-dir is unix-only.
-    assert!(
-        cases.len() == 22
-            || (cases.len() == 21
-                && !cases
-                    .iter()
-                    .any(|c| c.kind == "dsn" && c.id.starts_with("relative"))),
-        "{} cases",
-        cases.len()
-    );
+    // 23 cases, two of them unix-only (skipped, so absent, elsewhere).
+    let unix_only = ["dsn/relative-without-base-dir", "collect/one-pair-labels"];
+    let ran: Vec<String> = cases
+        .iter()
+        .map(|c| format!("{}/{}", c.kind, c.id))
+        .collect();
+    let skipped = unix_only
+        .iter()
+        .filter(|k| !ran.iter().any(|r| r == *k))
+        .count();
+    assert_eq!(ran.len() + skipped, 23, "{ran:?}");
+    assert!(skipped == 0 || skipped == unix_only.len(), "{ran:?}");
     // Digests are deterministic across runs (fresh roots, timestamps).
     let mut again = run_vectors(&o, &fixture("good"), &[]).expect("vectors");
     again.extend(run_scenarios(&o, &fixture("good"), None).expect("scenarios"));
