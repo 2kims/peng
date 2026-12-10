@@ -75,20 +75,26 @@ func handleVersion(_ *server.Request, d *Deps) server.Response {
 	}
 	return server.JSON(200, map[string]any{
 		"peng_version": v,
-		"api_version":    1,
+		"api_version":  1,
 	})
 }
 
-func handleInfo(_ *server.Request, _ *Deps) server.Response {
-	// Phase-1: returns shell only. Wire dialect/dirs/dsn-summary when
-	// the Provider plumb-through lands.
+func handleInfo(_ *server.Request, d *Deps) server.Response {
+	// dialect and locker come from the Provider's Describer; with no
+	// provider wired both are empty. Dirs/dsn-summary are still the
+	// Phase-1 shell values.
+	var dialect, locker string
+	if d != nil && d.Provider != nil {
+		dialect = d.Provider.Dialect()
+		locker = d.Provider.LockKind()
+	}
 	return server.JSON(200, map[string]any{
-		"dialect":          "postgres",
+		"dialect":          dialect,
 		"migrations_dir":   ".peng/migrations",
 		"seeds_dir":        ".peng/seeds",
 		"live_dsn_summary": "",
 		"has_scratch":      false,
-		"locker":           "advisory",
+		"locker":           locker,
 	})
 }
 
