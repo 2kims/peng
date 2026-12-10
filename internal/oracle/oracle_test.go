@@ -404,10 +404,9 @@ func (f *flushCounter) Flush() error { f.flushes++; return nil }
 func testStdioBatch(t *testing.T) {
 	p := newProject(t)
 	p.mig("1", "a", "CREATE TABLE a (x INTEGER);\n", "DROP TABLE a;\n")
-	rel, err := filepath.Rel(mustGetwd(t), p.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// collect's dir is relative to the working directory.
+	t.Chdir(p.root)
+	rel := "m"
 	reqs := []string{
 		`{"id":"f1","kind":"filename","input":"1_2_a.up.sql"}`,
 		`{"id":"f2","kind":"filename","input":"1_a.sql"}`,
@@ -537,13 +536,4 @@ func testStdioBatch(t *testing.T) {
 	for i, l := range strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n") {
 		keep("vector", "cli stdio line "+strconv.Itoa(i), []byte(l))
 	}
-}
-
-func mustGetwd(t *testing.T) string {
-	t.Helper()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return wd
 }
