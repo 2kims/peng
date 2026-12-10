@@ -29,7 +29,10 @@ func TestBaseline_MCPToolList(t *testing.T) {
 	dir := newProject(t)
 	mustPeng(t, dir, "init")
 
-	cmd := exec.Command(pengBin, "mcp")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, pengBin, "mcp")
+	cmd.WaitDelay = 10 * time.Second
 	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "PENG_DATABASE_URL="+dsn)
 	stdin, err := cmd.StdinPipe()

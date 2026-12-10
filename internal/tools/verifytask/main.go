@@ -512,6 +512,7 @@ func runGoTest(dir string, r GoTestRun) (Check, map[string]string) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	res := map[string]string{}
+	var failedPkgs []string
 	outputs := map[string]*strings.Builder{}
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		var e testEvent
@@ -530,6 +531,9 @@ func runGoTest(dir string, r GoTestRun) (Check, map[string]string) {
 		}
 		if e.Test != "" && (e.Action == "pass" || e.Action == "fail" || e.Action == "skip") {
 			res[key] = e.Action
+		}
+		if e.Test == "" && e.Action == "fail" {
+			failedPkgs = append(failedPkgs, e.Package)
 		}
 	}
 	c := Check{Name: "go test " + r.Name, Command: "go " + strings.Join(args, " "), OK: err == nil}
@@ -551,10 +555,24 @@ func runGoTest(dir string, r GoTestRun) (Check, map[string]string) {
 				b.WriteString(tail(o.String(), 12) + "\n")
 			}
 		}
+		// A package can fail with no failing test: a timeout panic, a
+		// crash in TestMain, a build error. Report what it was running.
+		var pkgOnly []string
+		for _, pkg := range failedPkgs {
+			if !hasFailedTestIn(failed, pkg) {
+				pkgOnly = append(pkgOnly, pkg)
+				if o := outputs[pkg]; o != nil {
+					b.WriteString(pkg + ":\n" + packageFailureSummary(o.String()) + "\n")
+				}
+			}
+		}
 		if b.Len() == 0 {
 			b.WriteString(tail(stderr.String()+string(out), 30))
 		}
 		c.Detail = fmt.Sprintf("%d failing: %s", len(failed), strings.Join(firstN(failed, 8), ", "))
+		if len(pkgOnly) > 0 {
+			c.Detail += fmt.Sprintf("; packages failed outside any test: %s", strings.Join(pkgOnly, ", "))
+		}
 		c.Tail = b.String()
 	}
 	return c, res
@@ -726,4 +744,30 @@ func expandPackages(dir string, r GoTestRun) []string {
 		args = append(args, a)
 	}
 	return args
+}
+
+func hasFailedTestIn(failed []string, pkg string) bool {
+	for _, f := range failed {
+		if strings.HasPrefix(f, pkg+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// packageFailureSummary picks the useful part of a package's output:
+// for a timeout panic, the panic line and the tests still running;
+// otherwise the last lines.
+func packageFailureSummary(out string) string {
+	lines := strings.Split(out, "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, "panic: test timed out") {
+			end := i + 1
+			for end < len(lines) && end < i+12 && !strings.HasPrefix(lines[end], "goroutine ") {
+				end++
+			}
+			return strings.Join(lines[i:end], "\n")
+		}
+	}
+	return tail(out, 20)
 }

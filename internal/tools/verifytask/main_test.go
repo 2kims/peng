@@ -274,3 +274,11 @@ func TestFixture_UnformattedFileFails(t *testing.T) {
 		t.Fatal("an unformatted changed file must fail")
 	}
 }
+
+func TestPackageFailureSummary_TimeoutShowsRunningTests(t *testing.T) {
+	out := "=== RUN   TestA\npanic: test timed out after 30m0s\n\trunning tests:\n\t\tTestBaseline_MCPToolList (30m0s)\n\ngoroutine 1 [running]:\nmain.x()\n"
+	got := packageFailureSummary(out)
+	if !strings.Contains(got, "TestBaseline_MCPToolList (30m0s)") || strings.Contains(got, "goroutine 1") {
+		t.Fatalf("summary = %q", got)
+	}
+}

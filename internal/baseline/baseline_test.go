@@ -11,6 +11,7 @@
 package baseline
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/2kims/peng/generator"
 )
@@ -81,10 +83,18 @@ func golden(t *testing.T, name, got string) {
 // runPeng runs the built binary in dir and returns combined output.
 func runPeng(t *testing.T, dir string, env []string, args ...string) (string, error) {
 	t.Helper()
-	cmd := exec.Command(pengBin, args...)
+	// Bound every peng run so a hang fails this test with a message
+	// instead of stalling the package until go test's global timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, pengBin, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
+	cmd.WaitDelay = 10 * time.Second
 	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return string(out), fmt.Errorf("peng %s: timed out after 3m: %w", strings.Join(args, " "), err)
+	}
 	return string(out), err
 }
 
