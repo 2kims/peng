@@ -81,7 +81,14 @@ function options (flags) {
   const o = { dsn: flags.dsn, dir: flags.dir }
   if ('base-dir' in flags) o.baseDir = flags['base-dir']
   if ('out-of-order' in flags) o.outOfOrder = flags['out-of-order']
-  if ('lock-timeout-ms' in flags) o.lockTimeoutMs = Number(flags['lock-timeout-ms'])
+  if ('lock-timeout-ms' in flags) {
+    // As peng-migrate: digits that fit a u64. Above 2^53-1 ms (285,000
+    // years) the wait is unbounded either way, so the add-on gets the
+    // largest exact JS integer.
+    const ms = BigInt(flags['lock-timeout-ms'])
+    if (ms > 18446744073709551615n) fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
+    o.lockTimeoutMs = ms > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(ms)
+  }
   return o
 }
 
