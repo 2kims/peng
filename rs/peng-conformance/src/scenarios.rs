@@ -1291,21 +1291,25 @@ mod tests {
         symlink(real.join("data").to_str().unwrap(), &real.join("link")).unwrap();
         // The file does not exist: the directory is resolved.
         assert_eq!(
-            lock_path(&tmp.path().join("link/app.db")),
-            real.join("data/app.db.peng-lock")
+            lock_path(&tmp.path().join("link").join("app.db")),
+            real.join("data").join("app.db.peng-lock")
         );
         // A dangling symlink chain is followed by hand.
-        symlink("data/real.db", &real.join("a.db")).unwrap();
+        symlink(
+            Path::new("data").join("real.db").to_str().unwrap(),
+            &real.join("a.db"),
+        )
+        .unwrap();
         symlink("a.db", &real.join("b.db")).unwrap();
         assert_eq!(
             lock_path(&tmp.path().join("b.db")),
-            real.join("data/real.db.peng-lock")
+            real.join("data").join("real.db.peng-lock")
         );
         // An existing file through a symlink resolves fully.
-        fs::write(real.join("data/real.db"), b"").unwrap();
+        fs::write(real.join("data").join("real.db"), b"").unwrap();
         assert_eq!(
-            lock_path(&tmp.path().join("link/../b.db")),
-            real.join("data/real.db.peng-lock")
+            lock_path(&tmp.path().join("link").join("..").join("b.db")),
+            real.join("data").join("real.db.peng-lock")
         );
         // Nothing resolvable: unchanged.
         assert_eq!(
@@ -1317,7 +1321,7 @@ mod tests {
     #[test]
     fn holder_excludes_and_releases() {
         let tmp = tempfile::tempdir().unwrap();
-        let db = tmp.path().join("db/app.db");
+        let db = tmp.path().join("db").join("app.db");
         let start = Instant::now();
         let h = Holder::start(&db, 300).unwrap();
         let lock = lock_path(&db);
