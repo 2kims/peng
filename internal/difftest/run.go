@@ -338,12 +338,12 @@ func (r *sideRunner) checkFiles(res *StepResult, op string, before map[string]st
 	case "status", "drift":
 		var changed []string
 		for p, v := range after {
-			if before[p] != v {
+			if before[p] != v && !sqliteSidecarFile(p) {
 				changed = append(changed, p)
 			}
 		}
 		for p := range before {
-			if _, ok := after[p]; !ok && !strings.HasSuffix(p, "-journal") {
+			if _, ok := after[p]; !ok && !sqliteSidecarFile(p) {
 				changed = append(changed, p)
 			}
 		}
@@ -352,7 +352,9 @@ func (r *sideRunner) checkFiles(res *StepResult, op string, before map[string]st
 			res.Invariants["files.readonly"] = op + " changed " + strings.Join(changed, ", ")
 		}
 	case "up", "down":
-		if dsnErr == nil && cat != "dsn_invalid" && cat != "usage" {
+		// The sidecar is created first, so only a failure to take the
+		// lock (or an unusable DSN or command line) leaves none.
+		if dsnErr == nil && cat != "dsn_invalid" && cat != "usage" && cat != "lock" {
 			if _, err := os.Stat(lockSidecar(dbPath)); err != nil {
 				res.Invariants["files.sidecar"] = "no lock sidecar after " + op
 			}
@@ -366,12 +368,20 @@ func (r *sideRunner) checkFiles(res *StepResult, op string, before map[string]st
 	if err != nil {
 		return
 	}
-	base := filepath.Base(dbPath)
+	allowed := map[string]bool{}
+	for _, p := range []string{dbPath, resolveDBPath(dbPath)} {
+		if filepath.Dir(p) != dir && filepath.Dir(p) != resolveDir(dir) {
+			continue
+		}
+		b := filepath.Base(p)
+		for _, n := range []string{b, b + sqlite.LockSuffix, b + "-journal", b + "-wal", b + "-shm"} {
+			allowed[n] = true
+		}
+	}
 	var stray []string
 	for _, e := range entries {
 		n := e.Name()
-		switch n {
-		case base, base + sqlite.LockSuffix, base + "-journal", base + "-wal", base + "-shm":
+		if allowed[n] {
 			continue
 		}
 		rel := r.rel(filepath.Join(dir, n))
@@ -398,16 +408,6 @@ func (r *sideRunner) rel(p string) string {
 		}
 	}
 	return p
-}
-
-// lockSidecar is the sidecar of contract 5.8 for a database path.
-func lockSidecar(dbPath string) string {
-	if resolved, err := filepath.EvalSymlinks(dbPath); err == nil {
-		dbPath = resolved
-	} else if dir, err := filepath.EvalSymlinks(filepath.Dir(dbPath)); err == nil {
-		dbPath = filepath.Join(dir, filepath.Base(dbPath))
-	}
-	return sqlite.LockPath(dbPath)
 }
 
 // execSQL runs SQL out of band through the harness's own connection:
@@ -546,4 +546,54 @@ func (r *sideRunner) concurrentUp(ctx context.Context, s *Step, res *StepResult)
 	res.Process = procs
 	res.JSON = map[string]any{"total_applied": total, "all_ok": allOK}
 	return nil
+}
+
+// lockSidecar is the sidecar of contract 5.8 for a database path.
+func lockSidecar(dbPath string) string { return sqlite.LockPath(resolveDBPath(dbPath)) }
+
+// resolveDBPath resolves a database path as contract 5.8 does for the
+// lock: symlinks in the whole path; failing that (the file does not
+// exist yet) a dangling symlink chain followed by hand (at most 40
+// hops, relative targets joined to the link's directory); failing that
+// the directory only; failing that the path unchanged.
+func resolveDBPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	cur := p
+	for hop := 0; hop < 40; hop++ {
+		target, err := os.Readlink(cur)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(cur), target)
+		}
+		cur = target
+		if _, err := os.Lstat(cur); err != nil {
+			if dir, err := filepath.EvalSymlinks(filepath.Dir(cur)); err == nil {
+				return filepath.Join(dir, filepath.Base(cur))
+			}
+			return cur
+		}
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		return filepath.Join(dir, filepath.Base(p))
+	}
+	return p
+}
+
+// resolveDir resolves symlinks in a directory path (unchanged on error).
+func resolveDir(d string) string {
+	if r, err := filepath.EvalSymlinks(d); err == nil {
+		return r
+	}
+	return d
+}
+
+// sqliteSidecarFile reports SQLite's own files next to a database:
+// reading a WAL database creates -wal and -shm, and a reader rolls back
+// (removes) a hot -journal.
+func sqliteSidecarFile(p string) bool {
+	return strings.HasSuffix(p, "-journal") || strings.HasSuffix(p, "-wal") || strings.HasSuffix(p, "-shm")
 }
