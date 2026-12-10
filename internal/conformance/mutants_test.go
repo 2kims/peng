@@ -4,6 +4,10 @@ package conformance
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -18,10 +22,13 @@ import (
 type mutant struct {
 	name  string
 	build func(s *pgServer) Dialect
-	// retryCase, if set, is re-run up to retries times in total until
-	// it fails, for bugs that only show up in a race.
-	retryCase string
-	retries   int
+	// mustCatch, if set, is the case that has to catch this mutant;
+	// failures elsewhere do not count. It is the case written for this
+	// bug, so the test proves that case bites.
+	mustCatch string
+	// retries is how many times in total mustCatch may run until it
+	// fails, for bugs that only show up in a race.
+	retries int
 }
 
 func mutants() []mutant {
@@ -47,8 +54,22 @@ func mutants() []mutant {
 		{
 			name:      "without_locker",
 			build:     func(s *pgServer) Dialect { return s.dialect(pg.WithoutLocker()) },
-			retryCase: concurrentUpCase,
+			mustCatch: concurrentUpCase,
 			retries:   5,
+		},
+		{
+			name: "up_commits_sql_and_bookkeeping_separately",
+			build: func(s *pgServer) Dialect {
+				return wrapProvider(s.dialect(), func(p Provider) Provider { return twoTxUp{p, p.(*pg.Provider)} })
+			},
+			mustCatch: migrationAtomicityCase,
+		},
+		{
+			name: "seed_commits_sql_and_bookkeeping_separately",
+			build: func(s *pgServer) Dialect {
+				return wrapProvider(s.dialect(), func(p Provider) Provider { return twoTxSeed{p, p.(*pg.Provider)} })
+			},
+			mustCatch: seedAtomicityCase,
 		},
 		{
 			name: "up_swallows_errors",
@@ -66,8 +87,9 @@ func mutants() []mutant {
 }
 
 // TestMutants_EveryMutantIsCaught runs the whole case list against
-// each mutant with a recording reporter, and passes a mutant's subtest
-// only if at least one case failed.
+// each mutant with a recording reporter. A mutant's subtest passes only
+// if a case failed against it: its mustCatch case when it has one, any
+// case otherwise.
 func TestMutants_EveryMutantIsCaught(t *testing.T) {
 	srv := startPGServer(t)
 	cases := allCases()
@@ -78,32 +100,38 @@ func TestMutants_EveryMutantIsCaught(t *testing.T) {
 
 	for _, m := range mutants() {
 		t.Run(m.name, func(t *testing.T) {
+			if m.mustCatch != "" {
+				if _, ok := byName[m.mustCatch]; !ok {
+					t.Fatalf("mustCatch case %q does not exist", m.mustCatch)
+				}
+			}
 			d := m.build(srv)
+			caught := map[string]bool{}
 			var caughtBy []string
 			for _, c := range cases {
 				if fails := runRecorded(t, d, c); len(fails) > 0 {
+					caught[c.name] = true
 					caughtBy = append(caughtBy, c.name)
 					t.Logf("caught by %s: %s", c.name, fails[0])
 				}
 			}
-			if m.retryCase != "" && len(caughtBy) == 0 {
-				c, ok := byName[m.retryCase]
-				if !ok {
-					t.Fatalf("retry case %q does not exist", m.retryCase)
-				}
-				// The first run above counts as attempt 1.
-				for attempt := 2; attempt <= m.retries && len(caughtBy) == 0; attempt++ {
-					if fails := runRecorded(t, d, c); len(fails) > 0 {
-						caughtBy = append(caughtBy, c.name)
-						t.Logf("caught by %s on attempt %d: %s", c.name, attempt, fails[0])
-					}
+			// The run above is attempt 1 of the mustCatch case.
+			for attempt := 2; m.mustCatch != "" && !caught[m.mustCatch] && attempt <= m.retries; attempt++ {
+				if fails := runRecorded(t, d, byName[m.mustCatch]); len(fails) > 0 {
+					caught[m.mustCatch] = true
+					caughtBy = append(caughtBy, m.mustCatch)
+					t.Logf("caught by %s on attempt %d: %s", m.mustCatch, attempt, fails[0])
 				}
 			}
-			if len(caughtBy) == 0 {
+			switch {
+			case m.mustCatch != "" && !caught[m.mustCatch]:
+				t.Errorf("mutant %s survived %s (attempts: %d); other cases that failed: %v",
+					m.name, m.mustCatch, max(m.retries, 1), caughtBy)
+			case len(caughtBy) == 0:
 				t.Errorf("mutant %s survived: all %d cases passed against it", m.name, len(cases))
-				return
+			default:
+				t.Logf("mutant %s caught by %d case(s): %s", m.name, len(caughtBy), strings.Join(caughtBy, ", "))
 			}
-			t.Logf("mutant %s caught by %d case(s): %s", m.name, len(caughtBy), strings.Join(caughtBy, ", "))
 		})
 	}
 }
@@ -159,4 +187,96 @@ func (p runSQLDropsLastRow) RunSQL(ctx context.Context, sql string, rowLimit int
 		res.Rows = res.Rows[:len(res.Rows)-1]
 	}
 	return res, err
+}
+
+// twoTxUp applies each pending migration's SQL in one transaction and
+// records it in another, so a failure to record leaves the SQL
+// committed: the non-atomic Provider the atomicity case is for.
+type twoTxUp struct {
+	Provider
+	pg *pg.Provider
+}
+
+func (m twoTxUp) Up(ctx context.Context) ([]peng.Migration, error) {
+	st, err := m.Status(ctx) // also creates the bookkeeping tables
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range st {
+		if !s.Applied && s.OutOfOrder {
+			return nil, fmt.Errorf("out-of-order migration %s", s.Migration.Version)
+		}
+	}
+	var applied []peng.Migration
+	for _, s := range st {
+		if s.Applied {
+			continue
+		}
+		mig := s.Migration
+		// A multi-statement simple query is its own implicit
+		// transaction: the SQL commits here, before the bookkeeping.
+		if _, err := m.pg.Pool().Exec(ctx, mig.UpSQL); err != nil {
+			return applied, fmt.Errorf("apply %s: %w", mig.Version, err)
+		}
+		if err := m.pg.Store().InsertMigration(ctx, m.pg.Pool(), mig.Version, mig.Name, 0, sha256Hex(mig.UpSQL)); err != nil {
+			return applied, fmt.Errorf("record %s: %w", mig.Version, err)
+		}
+		applied = append(applied, mig)
+	}
+	return applied, nil
+}
+
+// twoTxSeed runs a SQL seed's body in one transaction and records it
+// in another (Go seeds go to the real Provider).
+type twoTxSeed struct {
+	Provider
+	pg *pg.Provider
+}
+
+func (m twoTxSeed) ApplySeed(ctx context.Context, name string, opts ...peng.ApplySeedOption) (*peng.SeedRunResult, error) {
+	seeds, err := peng.DiscoverSeeds(m.pg.Config().SeedsDir)
+	if err != nil {
+		return nil, err
+	}
+	var seed *peng.Seed
+	for i := range seeds {
+		if seeds[i].Name == name {
+			seed = &seeds[i]
+		}
+	}
+	if seed == nil || seed.Kind != peng.SeedSQL {
+		return m.Provider.ApplySeed(ctx, name, opts...)
+	}
+	if _, err := m.SeedStatus(ctx); err != nil { // creates the bookkeeping tables
+		return nil, err
+	}
+	pool, store := m.pg.Pool(), m.pg.Store()
+	existing, err := store.GetSeed(ctx, pool, seed.Version)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil && !peng.ResolveApplySeedOpts(opts).Force {
+		return &peng.SeedRunResult{Version: seed.Version, Name: seed.Name}, nil
+	}
+	body, err := os.ReadFile(seed.Path)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := pool.Exec(ctx, string(body)); err != nil {
+		return nil, fmt.Errorf("seed body: %w", err)
+	}
+	if existing != nil {
+		if err := store.DeleteSeed(ctx, pool, seed.Version); err != nil {
+			return nil, err
+		}
+	}
+	if err := store.InsertSeed(ctx, pool, seed.Version, seed.Name, 0); err != nil {
+		return nil, fmt.Errorf("record seed: %w", err)
+	}
+	return &peng.SeedRunResult{Version: seed.Version, Name: seed.Name, Applied: true}, nil
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }

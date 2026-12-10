@@ -3,6 +3,8 @@ package conformance
 import (
 	"errors"
 	"fmt"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -28,6 +30,7 @@ func runSQLCases() []caseDef {
 		{"run_sql_select_returns_columns_and_rows", caseRunSQLSelect},
 		{"run_sql_insert_reports_rows_affected", caseRunSQLRowsAffected},
 		{"run_sql_row_limit_truncates", caseRunSQLRowLimit},
+		{"run_sql_non_positive_limit_is_unlimited", caseRunSQLUnlimited},
 		{"run_sql_syntax_error_is_sql_error", caseRunSQLSyntaxError},
 		{"run_sql_missing_table_is_sql_error", caseRunSQLMissingTable},
 	}
@@ -79,13 +82,21 @@ func caseConcurrentUp(e *env) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			returned := false
 			defer func() {
 				if v := recover(); v != nil {
 					results[i].err = fmt.Errorf("panic in Up: %v", v)
+					return
+				}
+				if !returned {
+					// runtime.Goexit (e.g. t.FailNow inside Up) is not a
+					// successful no-op.
+					results[i].err = errors.New("goroutine exited (runtime.Goexit) before Up returned")
 				}
 			}()
 			<-start
 			results[i].applied, results[i].err = p.Up(e.ctx)
+			returned = true
 		}()
 	}
 	close(start)
@@ -130,6 +141,23 @@ func typeLike(dbType, family string) bool {
 	return strings.Contains(strings.ToLower(dbType), family)
 }
 
+// schemaNames is the schema each dialect puts user tables in.
+var schemaNames = map[string]string{
+	peng.DialectPostgres: "public",
+	peng.DialectSQLite:   "main",
+}
+
+// schemaName returns the dialect's schema name; an unknown dialect
+// must be added to schemaNames.
+func (e *env) schemaName() string {
+	e.r.Helper()
+	name, ok := schemaNames[e.d.Name]
+	if !ok {
+		e.r.Fatalf("no expected schema name for dialect %q: add it to schemaNames", e.d.Name)
+	}
+	return name
+}
+
 func (e *env) schemaModel() *peng.Schema {
 	e.r.Helper()
 	s, err := e.open(nil).SchemaModel(e.ctx)
@@ -151,8 +179,9 @@ func caseSchemaTables(e *env) {
 
 	tables := tablesByName(s)
 	e.eqStrings(sortedKeys(tables), []string{"authors", "book_tags", "books"}, "tables")
+	wantSchema := e.schemaName()
 	for _, t := range s.Tables {
-		e.check(t.Schema != "", "table %s has no schema name", t.Name)
+		e.check(t.Schema == wantSchema, "table %s has schema %q, want %q", t.Name, t.Schema, wantSchema)
 	}
 
 	type col struct {
@@ -226,15 +255,22 @@ func caseSchemaForeignKeys(e *env) {
 		e.r.Fatalf("foreign keys %+v do not come from %q and %q", s.ForeignKeys, books.Qualified(), tags.Qualified())
 		return
 	}
+	schema := e.schemaName()
+	e.check(books.Qualified() == schema+".books" && authors.Qualified() == schema+".authors" && tags.Qualified() == schema+".book_tags",
+		"qualified names %q, %q, %q are not in schema %q", books.Qualified(), authors.Qualified(), tags.Qualified(), schema)
 	e.eqStrings(fromBooks.FromColumns, []string{"author_id"}, "books FK from columns")
 	e.check(fromBooks.ToTable == authors.Qualified(), "books FK to %q, want %q", fromBooks.ToTable, authors.Qualified())
 	e.eqStrings(fromBooks.ToColumns, []string{"id"}, "books FK to columns")
-	e.check(strings.EqualFold(fromBooks.OnDelete, "CASCADE"), "books FK on_delete = %q, want CASCADE", fromBooks.OnDelete)
+	e.check(fromBooks.OnDelete == "CASCADE", "books FK on_delete = %q, want CASCADE", fromBooks.OnDelete)
+	// An action that is not declared is reported as the effective
+	// default.
+	e.check(fromBooks.OnUpdate == "NO ACTION", "books FK on_update = %q, want NO ACTION", fromBooks.OnUpdate)
 
 	e.eqStrings(fromTags.FromColumns, []string{"book_id"}, "book_tags FK from columns")
 	e.check(fromTags.ToTable == books.Qualified(), "book_tags FK to %q, want %q", fromTags.ToTable, books.Qualified())
 	e.eqStrings(fromTags.ToColumns, []string{"id"}, "book_tags FK to columns")
-	e.check(!strings.EqualFold(fromTags.OnDelete, "CASCADE"), "book_tags FK on_delete = %q, want not CASCADE", fromTags.OnDelete)
+	e.check(fromTags.OnDelete == "NO ACTION", "book_tags FK on_delete = %q, want NO ACTION", fromTags.OnDelete)
+	e.check(fromTags.OnUpdate == "NO ACTION", "book_tags FK on_update = %q, want NO ACTION", fromTags.OnUpdate)
 }
 
 // peng's own bookkeeping tables never appear in the schema model.
@@ -271,16 +307,32 @@ func peopleFixture(e *env) {
 	e.exec("INSERT INTO people (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, NULL);")
 }
 
-func rowStrings(rows [][]any) []string {
+// typedValue renders a result value with its Go kind, so integers
+// must come back as integers (any width), text as string and NULL as
+// nil: "int:1", "string:alice", "nil".
+func typedValue(v any) string {
+	if v == nil {
+		return "nil"
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return "int:" + strconv.FormatInt(rv.Int(), 10)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "int:" + strconv.FormatUint(rv.Uint(), 10)
+	case reflect.String:
+		return "string:" + rv.String()
+	default:
+		return fmt.Sprintf("%T:%v", v, v)
+	}
+}
+
+func typedRows(rows [][]any) []string {
 	out := make([]string, len(rows))
 	for i, r := range rows {
 		parts := make([]string, len(r))
 		for j, v := range r {
-			if v == nil {
-				parts[j] = "NULL"
-			} else {
-				parts[j] = fmt.Sprint(v)
-			}
+			parts[j] = typedValue(v)
 		}
 		out[i] = strings.Join(parts, "|")
 	}
@@ -303,7 +355,7 @@ func caseRunSQLSelect(e *env) {
 	e.check(res.Columns[0].Name == "id" && res.Columns[1].Name == "name", "column names = %+v", res.Columns)
 	e.check(typeLike(res.Columns[0].DBType, "int"), "id db_type %q is not an int type", res.Columns[0].DBType)
 	e.check(typeLike(res.Columns[1].DBType, "text"), "name db_type %q is not a text type", res.Columns[1].DBType)
-	e.eqStrings(rowStrings(res.Rows), []string{"1|alice", "2|bob", "3|NULL"}, "rows")
+	e.eqStrings(typedRows(res.Rows), []string{"int:1|string:alice", "int:2|string:bob", "int:3|nil"}, "typed rows")
 	e.check(!res.Truncated, "unlimited SELECT reported truncated")
 }
 
@@ -341,16 +393,17 @@ func caseRunSQLRowLimit(e *env) {
 	p := e.open(nil)
 	q := "SELECT n FROM nums ORDER BY n"
 
+	all := []string{"int:1", "int:2", "int:3", "int:4", "int:5"}
 	cases := []struct {
 		limit     int
 		rows      []string
 		truncated bool
 	}{
-		{2, []string{"1", "2"}, true},
-		{4, []string{"1", "2", "3", "4"}, true},
-		{5, []string{"1", "2", "3", "4", "5"}, false},
-		{10, []string{"1", "2", "3", "4", "5"}, false},
-		{0, []string{"1", "2", "3", "4", "5"}, false},
+		{1, all[:1], true},
+		{2, all[:2], true},
+		{4, all[:4], true},
+		{5, all, false},
+		{10, all, false},
 	}
 	for _, c := range cases {
 		res, err := p.RunSQL(e.ctx, q, c.limit)
@@ -359,8 +412,35 @@ func caseRunSQLRowLimit(e *env) {
 			e.r.Fatalf("RunSQL limit %d returned a nil result", c.limit)
 			return
 		}
-		e.eqStrings(rowStrings(res.Rows), c.rows, fmt.Sprintf("rows with limit %d", c.limit))
+		e.eqStrings(typedRows(res.Rows), c.rows, fmt.Sprintf("rows with limit %d", c.limit))
 		e.check(res.Truncated == c.truncated, "limit %d: Truncated = %v, want %v", c.limit, res.Truncated, c.truncated)
+	}
+}
+
+// unlimitedRows is more than any default row limit a caller might
+// apply, so a Provider that substitutes its own default is caught.
+const unlimitedRows = 2500
+
+// rowLimit <= 0 means unlimited (the SQLRunner contract): every row
+// comes back and nothing is reported truncated.
+func caseRunSQLUnlimited(e *env) {
+	e.exec("CREATE TABLE many (n INTEGER NOT NULL);")
+	e.exec(fmt.Sprintf("INSERT INTO many (n) WITH RECURSIVE c (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < %d) SELECT x FROM c;", unlimitedRows))
+	e.eqInt(e.count("many", ""), unlimitedRows, "fixture rows")
+	p := e.open(nil)
+	for _, limit := range []int{0, -1} {
+		res, err := p.RunSQL(e.ctx, "SELECT n FROM many ORDER BY n", limit)
+		e.must(err, fmt.Sprintf("RunSQL limit %d", limit))
+		if res == nil {
+			e.r.Fatalf("RunSQL limit %d returned a nil result", limit)
+			return
+		}
+		e.eqInt(int64(len(res.Rows)), unlimitedRows, fmt.Sprintf("rows with limit %d", limit))
+		e.check(!res.Truncated, "limit %d: reported truncated", limit)
+		if len(res.Rows) == unlimitedRows {
+			e.check(typedValue(res.Rows[0][0]) == "int:1" && typedValue(res.Rows[unlimitedRows-1][0]) == "int:"+strconv.Itoa(unlimitedRows),
+				"limit %d: first/last rows %v / %v", limit, res.Rows[0], res.Rows[unlimitedRows-1])
+		}
 	}
 }
 

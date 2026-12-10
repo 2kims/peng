@@ -75,22 +75,54 @@ func allCases() []caseDef {
 // "<d.Name>/<case>".
 func runCases(t *testing.T, d Dialect) {
 	t.Helper()
-	excl, err := parseExclusions(strings.NewReader(exclusionsFile))
+	dispatch(tSuite{t}, d, allCases(), exclusionsFile)
+}
+
+// suite is the part of *testing.T that dispatch uses. tSuite adapts
+// the real *testing.T; TestExclusions_DispatchPath passes a fake so it
+// can see which cases ran and what was logged.
+type suite interface {
+	Logf(format string, args ...any)
+	Fatalf(format string, args ...any)
+	// Run runs f as a subtest called name.
+	Run(name string, f func(s suite)) bool
+	// caseTB is used for database setup in a case; caseReporter
+	// receives the case's assertions.
+	caseTB() testing.TB
+	caseReporter() reporter
+}
+
+type tSuite struct{ t *testing.T }
+
+func (s tSuite) Logf(format string, args ...any)   { s.t.Logf(format, args...) }
+func (s tSuite) Fatalf(format string, args ...any) { s.t.Fatalf(format, args...) }
+func (s tSuite) caseTB() testing.TB                { return s.t }
+func (s tSuite) caseReporter() reporter            { return s.t }
+func (s tSuite) Run(name string, f func(s suite)) bool {
+	return s.t.Run(name, func(t *testing.T) { f(tSuite{t}) })
+}
+
+// dispatch parses exclusionsText, checks it names only known cases,
+// logs the cases it excludes for d and runs the rest under a d.Name
+// subtest.
+func dispatch(s suite, d Dialect, cases []caseDef, exclusionsText string) {
+	excl, err := parseExclusions(strings.NewReader(exclusionsText))
 	if err != nil {
-		t.Fatalf("exclusions.txt: %v", err)
+		s.Fatalf("exclusions.txt: %v", err)
+		return
 	}
-	cases := allCases()
 	if err := excl.validate(cases); err != nil {
-		t.Fatalf("exclusions.txt: %v", err)
+		s.Fatalf("exclusions.txt: %v", err)
+		return
 	}
 	run, excluded := excl.apply(d.Name, cases)
-	t.Run(d.Name, func(t *testing.T) {
+	s.Run(d.Name, func(s suite) {
 		for _, x := range excluded {
-			t.Logf("excluded %s/%s: %s", d.Name, x.name, x.reason)
+			s.Logf("excluded %s/%s: %s", d.Name, x.name, x.reason)
 		}
 		for _, c := range run {
-			t.Run(c.name, func(t *testing.T) {
-				runCase(t, t, d, c)
+			s.Run(c.name, func(s suite) {
+				runCase(s.caseTB(), s.caseReporter(), d, c)
 			})
 		}
 	})

@@ -22,6 +22,10 @@ func seedCases() []caseDef {
 		{"failing_go_seed_not_recorded", caseFailingGoSeed},
 		{"go_seed_without_runner_errors", caseGoSeedNoRunner},
 		{"seed_status_reflects_outcomes", caseSeedStatus},
+		{seedAtomicityCase, caseSQLSeedBookkeepingAtomic},
+		{"failed_forced_sql_seed_keeps_original_record", caseFailedForcedSQLSeed},
+		{"failed_forced_go_seed_keeps_original_record", caseFailedForcedGoSeed},
+		{"seed_applied_at_round_trips", caseSeedAppliedAtRoundTrips},
 	}
 }
 
@@ -30,6 +34,10 @@ func seedCases() []caseDef {
 func seedFixture(e *env) {
 	e.exec("CREATE TABLE seeded (label TEXT NOT NULL);")
 }
+
+// failSeededAtRuntime parses but fails when it executes (NOT NULL
+// violation), so a seed using it fails after earlier statements ran.
+const failSeededAtRuntime = "INSERT INTO seeded (label) VALUES (NULL);\n"
 
 func insertSeeded(label string) string {
 	return "INSERT INTO seeded (label) VALUES ('" + label + "');\n"
@@ -65,15 +73,23 @@ func (f *fakeRunner) Run(_ context.Context, s peng.Seed) error {
 	call := fakeRunnerCall{seed: s, recordedBefore: f.e.seedRecorded(s.Version)}
 	f.mu.Lock()
 	f.calls = append(f.calls, call)
+	failing := f.fail[s.Name]
 	f.mu.Unlock()
 	if s.Kind != peng.SeedGo {
 		return fmt.Errorf("fake runner called with a %s seed %q", s.Kind, s.Name)
 	}
-	if f.fail[s.Name] {
+	if failing {
 		return errBoom
 	}
 	f.e.exec(insertSeeded(s.Name))
 	return nil
+}
+
+// failFrom makes later runs of the named seed fail.
+func (f *fakeRunner) failFrom(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fail[name] = true
 }
 
 func (f *fakeRunner) callCount() int {
@@ -149,7 +165,7 @@ func caseSQLSeedForce(e *env) {
 // A SQL seed that fails partway leaves no data and no bookkeeping row.
 func caseFailingSQLSeed(e *env) {
 	seedFixture(e)
-	e.writeSQLSeed(v1, "broken", insertSeeded("partial")+"INSERT INTO no_such_table (x) VALUES (1);\n")
+	e.writeSQLSeed(v1, "broken", insertSeeded("partial")+failSeededAtRuntime)
 	p := e.open(nil)
 	_, err := p.ApplySeed(e.ctx, "broken")
 	e.mustFail(err, "ApplySeed of a failing seed")
@@ -167,7 +183,7 @@ func caseFailingSQLSeed(e *env) {
 func caseApplyAllStops(e *env) {
 	seedFixture(e)
 	e.writeSQLSeed(v3, "third", insertSeeded("third"))
-	e.writeSQLSeed(v2, "second", "INSERT INTO no_such_table (x) VALUES (1);\n")
+	e.writeSQLSeed(v2, "second", insertSeeded("before the failure")+failSeededAtRuntime)
 	e.writeSQLSeed(v1, "first", insertSeeded("first"))
 	p := e.open(nil)
 
@@ -179,6 +195,7 @@ func caseApplyAllStops(e *env) {
 	e.check(!e.seedRecorded(v3), "seed after the failure recorded")
 	e.eqInt(e.count("seeded", "label = 'first'"), 1, "rows from the first seed")
 	e.eqInt(e.count("seeded", "label = 'third'"), 0, "rows from the seed after the failure")
+	e.eqInt(e.count("seeded", "label = 'before the failure'"), 0, "rows from the failing seed (rolled back)")
 
 	e.writeSQLSeed(v2, "second", insertSeeded("second"))
 	rs, err = p.ApplyAllSeeds(e.ctx)
@@ -325,7 +342,7 @@ func caseGoSeedNoRunner(e *env) {
 func caseSeedStatus(e *env) {
 	seedFixture(e)
 	e.writeSQLSeed(v1, "sql_ok", insertSeeded("sql_ok"))
-	e.writeSQLSeed(v2, "sql_bad", "INSERT INTO no_such_table (x) VALUES (1);\n")
+	e.writeSQLSeed(v2, "sql_bad", insertSeeded("before the failure")+failSeededAtRuntime)
 	e.writeGoSeed(v3, "go_ok")
 	e.writeGoSeed(v4, "go_bad")
 	e.writeSQLSeed(v5, "never_applied", insertSeeded("never"))
@@ -374,4 +391,133 @@ func caseSeedStatus(e *env) {
 		}
 	}
 	e.eqInt(e.seedRows(), 2, "peng_seeds rows")
+	e.eqInt(e.count("seeded", "label = 'before the failure'"), 0, "rows from the failing SQL seed (rolled back)")
+}
+
+// seedAtomicityCase proves a SQL seed's data and its bookkeeping row
+// commit together; the mutant test requires it to catch a Provider
+// that commits them separately.
+const seedAtomicityCase = "sql_seed_bookkeeping_failure_rolls_back_data"
+
+// When a SQL seed's body succeeds but recording it fails, its data is
+// rolled back too. The seed forces the failure portably: it inserts
+// its own peng_seeds row, so peng's bookkeeping insert hits the
+// primary key.
+func caseSQLSeedBookkeepingAtomic(e *env) {
+	seedFixture(e)
+	e.writeSQLSeed(v1, "self_recording",
+		insertSeeded("atomic")+
+			"INSERT INTO peng_seeds (version, name, applied_at, duration_ms) "+
+			"VALUES ('"+v1+"', 'self_recording', '"+fixedAppliedAt+"', 0);\n")
+	p := e.open(nil)
+	// Bookkeeping tables exist before the seed body runs.
+	_, err := p.SeedStatus(e.ctx)
+	e.must(err, "SeedStatus")
+
+	_, err = p.ApplySeed(e.ctx, "self_recording")
+	e.mustFail(err, "ApplySeed where recording the seed fails")
+	e.eqInt(e.count("seeded", ""), 0, "rows written by the unrecorded seed")
+	e.check(!e.seedRecorded(v1), "seed has a bookkeeping row although it failed")
+	e.eqInt(e.seedRows(), 0, "peng_seeds rows")
+
+	st, err := p.SeedStatus(e.ctx)
+	e.must(err, "SeedStatus after the failure")
+	e.check(len(st) == 1 && !st[0].Applied, "SeedStatus after the failure = %+v", st)
+}
+
+// seedAppliedAt returns the seed's SeedStatus entry, failing the case
+// if it is missing or not applied.
+func (e *env) seedAppliedAt(p Provider, version string) peng.SeedStatus {
+	e.r.Helper()
+	st, err := p.SeedStatus(e.ctx)
+	e.must(err, "SeedStatus")
+	for _, s := range st {
+		if s.Version == version {
+			if !s.Applied {
+				e.r.Fatalf("seed %s is not applied: %+v", version, s)
+			}
+			return s
+		}
+	}
+	e.r.Fatalf("seed %s missing from SeedStatus %+v", version, st)
+	return peng.SeedStatus{}
+}
+
+// A forced re-run of an applied SQL seed that fails leaves the
+// original record (and its applied_at) and the original data alone.
+func caseFailedForcedSQLSeed(e *env) {
+	seedFixture(e)
+	e.writeSQLSeed(v1, "fill", insertSeeded("original"))
+	p := e.open(nil)
+	_, err := p.ApplySeed(e.ctx, "fill")
+	e.must(err, "ApplySeed")
+	before := e.seedAppliedAt(p, v1)
+
+	waitNextSecond()
+	e.writeSQLSeed(v1, "fill", insertSeeded("rerun")+failSeededAtRuntime)
+	_, err = p.ApplySeed(e.ctx, "fill", peng.WithForce())
+	e.mustFail(err, "forced re-run of a seed that now fails")
+
+	e.check(e.seedRecorded(v1), "the failed re-run removed the seed's bookkeeping row")
+	after := e.seedAppliedAt(p, v1)
+	e.check(storedTime(after.AppliedAt).Equal(storedTime(before.AppliedAt)),
+		"applied_at changed from %s to %s after a failed re-run", before.AppliedAt, after.AppliedAt)
+	e.eqInt(e.count("seeded", "label = 'original'"), 1, "rows from the original run")
+	e.eqInt(e.count("seeded", ""), 1, "seeded rows after the failed re-run")
+}
+
+// A forced re-run of an applied Go seed whose runner now fails leaves
+// the original record and its applied_at alone.
+func caseFailedForcedGoSeed(e *env) {
+	seedFixture(e)
+	e.writeGoSeed(v1, "go_fill")
+	runner := newFakeRunner(e)
+	p := e.open(runner)
+	_, err := p.ApplySeed(e.ctx, "go_fill")
+	e.must(err, "ApplySeed")
+	before := e.seedAppliedAt(p, v1)
+
+	waitNextSecond()
+	runner.failFrom("go_fill")
+	_, err = p.ApplySeed(e.ctx, "go_fill", peng.WithForce())
+	e.mustFail(err, "forced re-run of a Go seed whose runner now fails")
+	e.eqInt(int64(runner.callCount()), 2, "runner calls")
+
+	e.check(e.seedRecorded(v1), "the failed re-run removed the seed's bookkeeping row")
+	after := e.seedAppliedAt(p, v1)
+	e.check(storedTime(after.AppliedAt).Equal(storedTime(before.AppliedAt)),
+		"applied_at changed from %s to %s after a failed re-run", before.AppliedAt, after.AppliedAt)
+	e.eqInt(e.seedRows(), 1, "peng_seeds rows")
+}
+
+// A seed's applied_at round-trips through storage: a fresh Provider
+// (after the first is closed) reads the same times, in apply order.
+func caseSeedAppliedAtRoundTrips(e *env) {
+	seedFixture(e)
+	e.writeSQLSeed(v1, "first", insertSeeded("first"))
+	e.writeSQLSeed(v2, "second", insertSeeded("second"))
+	p := e.open(nil)
+	_, err := p.ApplySeed(e.ctx, "first")
+	e.must(err, "ApplySeed first")
+	waitNextSecond()
+	_, err = p.ApplySeed(e.ctx, "second")
+	e.must(err, "ApplySeed second")
+
+	first, err := p.SeedStatus(e.ctx)
+	e.must(err, "SeedStatus")
+	p.Close()
+	second, err := e.open(nil).SeedStatus(e.ctx)
+	e.must(err, "SeedStatus from a fresh Provider")
+	if len(first) != 2 || len(second) != 2 {
+		e.r.Fatalf("SeedStatus entries: first read %d, second read %d, want 2", len(first), len(second))
+		return
+	}
+	for i := range first {
+		e.check(first[i].Applied && second[i].Applied, "seed %s not applied", first[i].Name)
+		e.recentTime(first[i].AppliedAt, "AppliedAt of seed "+first[i].Name)
+		a, b := storedTime(first[i].AppliedAt), storedTime(second[i].AppliedAt)
+		e.check(a.Equal(b), "seed %s AppliedAt: %s, then %s from a fresh Provider", first[i].Name, a, b)
+	}
+	e.check(storedTime(second[0].AppliedAt).Before(storedTime(second[1].AppliedAt)),
+		"AppliedAt order: first %s is not before second %s (applied over a second later)", second[0].AppliedAt, second[1].AppliedAt)
 }
