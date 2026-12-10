@@ -117,12 +117,14 @@ fn argument_forms_resolve_to_the_same_directory() {
 }
 
 #[test]
-fn missing_directory_is_empty() {
-    let none = embed_migrations!("tests/fixtures/does_not_exist");
+fn directory_without_migrations_is_empty() {
+    // README.md only: the directory exists, so this is an empty source, not
+    // the missing-directory compile error.
+    let none = embed_migrations!("tests/fixtures/no_migrations");
     assert!(none.0.is_empty());
     assert!(none.load().unwrap().is_empty());
     assert!(
-        peng_core::collect(&fixture("does_not_exist"))
+        peng_core::collect(&fixture("no_migrations"))
             .unwrap()
             .is_empty()
     );
