@@ -21,7 +21,7 @@ pub(crate) fn respond(req: &Value) -> Value {
     resp
 }
 
-fn usage(id: Option<Value>, msg: &str) -> Value {
+pub(crate) fn usage(id: Option<Value>, msg: &str) -> Value {
     let mut m = Map::new();
     if let Some(id) = id {
         m.insert("id".into(), id);

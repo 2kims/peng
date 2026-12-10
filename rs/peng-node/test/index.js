@@ -5,3 +5,4 @@
 require('./api.test.js')
 require('./cancel.test.js')
 require('./concurrency.test.js')
+require('./json.test.js')

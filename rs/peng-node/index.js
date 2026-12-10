@@ -57,38 +57,82 @@ function bytes (v) {
   return v
 }
 
-// A copy of the options with every migration body as a Buffer. The
-// caller's objects are not changed.
+// The options as a plain object, each field read once by property access
+// (inherited getters count, as for any object satisfying `Options`), with
+// every migration body as a Buffer. The caller's objects are not changed.
+// Anything that is not an object is passed on for the native TypeError.
 function normalizeOptions (o) {
-  if (o === null || typeof o !== 'object' || !Array.isArray(o.migrations)) return o
-  const migrations = o.migrations.map(m => {
-    if (m === null || typeof m !== 'object') return m
-    return { version: m.version, name: m.name, up: bytes(m.up), down: bytes(m.down) }
-  })
-  return { ...o, migrations }
+  if (o === null || typeof o !== 'object') return o
+  const out = {
+    dsn: o.dsn,
+    dir: o.dir,
+    migrations: o.migrations,
+    baseDir: o.baseDir,
+    outOfOrder: o.outOfOrder,
+    lockTimeoutMs: o.lockTimeoutMs
+  }
+  if (Array.isArray(out.migrations)) {
+    out.migrations = out.migrations.map(m => {
+      if (m === null || typeof m !== 'object') return m
+      return { version: m.version, name: m.name, up: bytes(m.up), down: bytes(m.down) }
+    })
+  }
+  return out
 }
 
-function isAbortSignal (s) {
-  return s !== null && typeof s === 'object' &&
-    typeof s.aborted === 'boolean' && typeof s.addEventListener === 'function'
+// A signal is an AbortSignal, or an object with everything the wrapper
+// uses: a boolean `aborted` and both listener methods. Checked in full
+// before any native work starts. `undefined` means no signal; `null` and
+// anything else are misuse.
+function checkSignal (s) {
+  if (s === undefined) return
+  if (typeof AbortSignal === 'function' && s instanceof AbortSignal) return
+  if (s !== null && typeof s === 'object' && typeof s.aborted === 'boolean' &&
+      typeof s.addEventListener === 'function' && typeof s.removeEventListener === 'function') return
+  throw new TypeError('signal must be an AbortSignal')
 }
+
+// Runs f and ignores what it throws: once native work has started, the
+// call settles with the operation's own result, never a wrapper error.
+function quietly (f) {
+  try {
+    f()
+  } catch {}
+}
+
+// How often a pending operation re-reads `signal.aborted`, so an abort is
+// seen even when another listener stops the event from reaching ours
+// (stopImmediatePropagation).
+const ABORT_POLL_MS = 25
 
 // Runs a cancellable native operation: the handle is cancelled when the
-// signal aborts, or at once when it already has.
+// signal aborts (event or poll), or at once when it already has. Every
+// misuse throws before the native call; nothing throws after it.
 async function cancellable (fn, o, signal) {
-  if (signal === undefined || signal === null) return fn(normalizeOptions(o))
-  if (!isAbortSignal(signal)) throw new TypeError('signal must be an AbortSignal')
+  checkSignal(signal)
+  const opts = normalizeOptions(o)
+  if (signal === undefined) return fn(opts)
   const handle = new native.CancelHandle()
   const onAbort = () => handle.cancel()
   if (signal.aborted) {
     handle.cancel()
-    return fn(normalizeOptions(o), handle)
+  } else {
+    signal.addEventListener('abort', onAbort, { once: true })
   }
-  signal.addEventListener('abort', onAbort, { once: true })
+  let pending
   try {
-    return await fn(normalizeOptions(o), handle)
+    // Throws (synchronously, before any work starts) only for misuse.
+    pending = fn(opts, handle)
+  } catch (e) {
+    quietly(() => signal.removeEventListener('abort', onAbort))
+    throw e
+  }
+  const poll = setInterval(() => quietly(() => { if (signal.aborted) handle.cancel() }), ABORT_POLL_MS)
+  try {
+    return await pending
   } finally {
-    signal.removeEventListener('abort', onAbort)
+    clearInterval(poll)
+    quietly(() => signal.removeEventListener('abort', onAbort))
   }
 }
 

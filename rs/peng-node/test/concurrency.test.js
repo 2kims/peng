@@ -4,9 +4,11 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { execFile } = require('node:child_process')
 const path = require('node:path')
+const { promisify } = require('node:util')
 
-const { peng, tmpdir, ok, simple, versions } = require('./helpers')
+const { peng, tmpdir, ok, valid, simple, versions, holdLock } = require('./helpers')
 
 // Takes long enough (a bounded recursive CTE) that concurrent runs overlap.
 function busy (version) {
@@ -49,4 +51,23 @@ test('many concurrent up and down calls stay consistent', async t => {
   assert.deepEqual(reverted, ['3', '4'])
   const st = ok(await peng.status(o))
   assert.deepEqual(st.migrations.map(m => m.applied), [true, true, false, false])
+})
+
+test('up calls waiting for the lock do not take the libuv pool (UV_THREADPOOL_SIZE=2)', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  await holdLock(t, dsn)
+  const { stdout } = await promisify(execFile)(process.execPath, [path.join(__dirname, 'pool-child.js'), dsn], {
+    env: { ...process.env, UV_THREADPOOL_SIZE: '2' },
+    timeout: 60000
+  })
+  const r = JSON.parse(stdout)
+  assert.equal(r.pool, '2')
+  assert.equal(r.readsTimedOut, false, 'status and drift waited behind lock waits')
+  assert.ok(r.elapsedMs < 5000, `status and drift took ${r.elapsedMs} ms`)
+  assert.deepEqual(ok(r.status).migrations.map(m => m.applied), [false])
+  assert.equal(ok(r.drift).count, 0)
+  assert.equal(r.ups.length, 4)
+  for (const u of r.ups) assert.deepEqual(u, { ok: false, category: 'lock', cancelled: true })
+  valid(r.status)
 })

@@ -4,13 +4,16 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 
 const {
-  peng, tmpdir, ok, failed, simple, ENDLESS_INSERT, delay, versions
+  peng, tmpdir, ok, failed, simple, ENDLESS_INSERT, delay, versions, holdLock
 } = require('./helpers')
+
+// Tests whose statement or lock wait never ends unless cancelled: a
+// cancellation that is lost fails them here instead of hanging the run.
+const ENDLESS_LIMIT_MS = 30000
 
 test('an already aborted signal cancels before anything is touched', async t => {
   const base = tmpdir(t)
@@ -30,30 +33,7 @@ test('an already aborted signal cancels before anything is touched', async t => 
     { version: '1', name: 'm' })
 })
 
-// Starts test/hold-lock.js on `dsn` and waits until it holds the lock: a
-// probe `up` with no migrations and a 1 ms lock timeout fails with `lock`
-// (a zero timeout fails without trying, like an expired Go context).
-async function holdLock (t, dsn) {
-  const child = spawn(process.execPath, [path.join(__dirname, 'hold-lock.js'), dsn], {
-    stdio: ['ignore', 'pipe', 'inherit']
-  })
-  const exited = new Promise(resolve => child.once('exit', resolve))
-  t.after(async () => {
-    child.kill('SIGKILL')
-    await exited
-  })
-  const deadline = Date.now() + 20000
-  for (;;) {
-    const probe = await peng.up({ dsn, migrations: [], lockTimeoutMs: 1 })
-    if (!probe.ok && probe.error.category === 'lock') return child
-    assert.ok(probe.ok, JSON.stringify(probe))
-    assert.equal(child.exitCode, null, 'the lock holder exited early')
-    assert.ok(Date.now() < deadline, 'the lock holder never took the lock')
-    await delay(25)
-  }
-}
-
-test('aborting a lock wait held by another process', async t => {
+test('aborting a lock wait held by another process', { timeout: ENDLESS_LIMIT_MS }, async t => {
   const base = tmpdir(t)
   const dsn = path.join(base, 'db')
   await holdLock(t, dsn)
@@ -116,11 +96,11 @@ async function abortMidStatement (t, firstLine) {
   return dsn
 }
 
-test('aborting mid-statement rolls the migration back', async t => {
+test('aborting mid-statement rolls the migration back', { timeout: ENDLESS_LIMIT_MS }, async t => {
   await abortMidStatement(t, '')
 })
 
-test('aborting an FK-off migration mid-statement leaves foreign keys on', async t => {
+test('aborting an FK-off migration mid-statement leaves foreign keys on', { timeout: ENDLESS_LIMIT_MS }, async t => {
   const dsn = await abortMidStatement(t, '-- peng:foreign_keys off\n')
   // Foreign keys are enforced on the next connection.
   const fk = {
@@ -144,4 +124,59 @@ test('aborting after completion changes nothing', async t => {
   ac.abort()
   assert.deepEqual(versions(r.applied), ['1'])
   assert.deepEqual(ok(await peng.status({ dsn, migrations: [simple('1')] })).migrations.map(m => m.applied), [true])
+})
+
+test('a malformed signal rejects before any work starts', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  let added = 0
+  const shapes = [
+    null,
+    { aborted: false, addEventListener () { added++ } },
+    { aborted: false, removeEventListener () {} },
+    { aborted: 'no', addEventListener () {}, removeEventListener () {} },
+    { addEventListener () {}, removeEventListener () {} }
+  ]
+  for (const signal of shapes) {
+    for (const fn of ['up', 'down']) {
+      await assert.rejects(peng[fn]({ dsn, migrations: [simple('1')] }, signal), TypeError,
+        `${fn} with ${JSON.stringify(signal)}`)
+    }
+  }
+  assert.equal(added, 0, 'no listener may be added for a rejected signal')
+  assert.equal(fs.existsSync(dsn), false, 'a rejected call must not touch the database')
+  // A complete look-alike is accepted, and a listener method that throws
+  // after the work started does not turn the result into a rejection.
+  const lookAlike = {
+    aborted: false,
+    addEventListener () {},
+    removeEventListener () { throw new Error('remove failed') }
+  }
+  const r = ok(await peng.up({ dsn, migrations: [simple('1')] }, lookAlike))
+  assert.deepEqual(versions(r.applied), ['1'])
+})
+
+test('an abort hidden from listeners by stopImmediatePropagation still cancels', { timeout: ENDLESS_LIMIT_MS }, async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  const ac = new AbortController()
+  // Registered first, so it runs before the add-on's listener and hides it.
+  ac.signal.addEventListener('abort', e => e.stopImmediatePropagation())
+  const slow = { version: '1', name: 'slow', up: ENDLESS_INSERT, down: 'DROP TABLE slow;\n' }
+  const pending = peng.up({ dsn, migrations: [slow] }, ac.signal)
+  await delay(200)
+  ac.abort()
+  const r = failed(await pending, 'cancelled')
+  assert.deepEqual(r.applied, [])
+
+  // The same for a lock wait.
+  const held = path.join(base, 'held')
+  await holdLock(t, held)
+  const ac2 = new AbortController()
+  ac2.signal.addEventListener('abort', e => e.stopImmediatePropagation())
+  const waiting = peng.up({ dsn: held, migrations: [simple('1')] }, ac2.signal)
+  await delay(150)
+  ac2.abort()
+  const w = failed(await waiting, 'lock')
+  assert.equal(w.error.cancelled, true)
 })
