@@ -1,0 +1,2 @@
+# Migration fixtures hold exact bytes (CRLF, BOM, non-UTF-8).
+** -text
