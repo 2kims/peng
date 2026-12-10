@@ -87,7 +87,8 @@ fn replace_roots(s: &str, roots: &[&str], windows: bool) -> String {
 /// Whether `s` parses as RFC 3339 the way Go's
 /// `time.Parse(time.RFC3339, s)` accepts it: `YYYY-MM-DDTHH:MM:SS`, an
 /// optional fraction (`.` or `,` and digits), then `Z` or `±HH:MM`; with
-/// range checks on every field (day against the month and leap years).
+/// Go's range checks (day against the month and leap years; the zone
+/// offset only up to `24:60`, as Go's general parser allows).
 pub(crate) fn is_rfc3339(s: &str) -> bool {
     let b = s.as_bytes();
     let num = |from: usize, len: usize| -> Option<u32> {
@@ -131,8 +132,8 @@ pub(crate) fn is_rfc3339(s: &str) -> bool {
         Some(b'+' | b'-') => {
             i + 6 == b.len()
                 && at(i + 3, b':')
-                && num(i + 1, 2).is_some_and(|h| h < 24)
-                && num(i + 4, 2).is_some_and(|m| m < 60)
+                && num(i + 1, 2).is_some_and(|h| h <= 24)
+                && num(i + 4, 2).is_some_and(|m| m <= 60)
         }
         _ => false,
     }
@@ -237,6 +238,7 @@ mod tests {
             "2026-12-10T23:59:59,5Z",
             "2026-12-10T10:00:00.1234567891Z",
             "2026-12-10T10:00:00-23:59",
+            "2026-12-10T10:00:00+24:60",
         ] {
             assert!(is_rfc3339(ok), "{ok}");
         }
@@ -251,7 +253,7 @@ mod tests {
             "2026-12-10T10:60:00Z",
             "2026-12-10T10:00:60Z",
             "2026-12-10T10:00:00.Z",
-            "2026-12-10T10:00:00+24:00",
+            "2026-12-10T10:00:00+25:00",
             "2026-12-10T10:00:00+0900",
             "2026-12-10T10:00:00Z ",
             "26-12-10T10:00:00Z",
