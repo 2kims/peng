@@ -46,7 +46,7 @@ impl<E: Engine> Engine for MutantEngine<E> {
         self.inner.command(args, cwd)
     }
 
-    fn vectors(&self, requests: &[Value]) -> Result<Vec<Value>, EngineError> {
-        self.inner.vectors(requests)
+    fn vectors(&self, requests: &[Value], cwd: &Path) -> Result<Vec<Value>, EngineError> {
+        self.inner.vectors(requests, cwd)
     }
 }

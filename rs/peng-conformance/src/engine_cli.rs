@@ -31,7 +31,7 @@ impl Engine for CliEngine {
         ))
     }
 
-    fn vectors(&self, _requests: &[Value]) -> Result<Vec<Value>, EngineError> {
+    fn vectors(&self, _requests: &[Value], _cwd: &Path) -> Result<Vec<Value>, EngineError> {
         Err(EngineError(
             "not implemented (R-m): CliEngine::vectors".into(),
         ))

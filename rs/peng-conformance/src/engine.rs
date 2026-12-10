@@ -38,7 +38,8 @@ pub trait Engine: Send + Sync {
     /// the working directory.
     fn command(&self, args: &[String], cwd: &Path) -> Result<CommandResult, EngineError>;
 
-    /// Sends vector requests (contract 7) and returns one response per
-    /// request, in order.
-    fn vectors(&self, requests: &[Value]) -> Result<Vec<Value>, EngineError>;
+    /// Sends vector requests (contract 7) to one `vectors --stdio` process
+    /// started with `cwd` as its working directory (the vector root,
+    /// `corpus/README.md`) and returns one response per request, in order.
+    fn vectors(&self, requests: &[Value], cwd: &Path) -> Result<Vec<Value>, EngineError>;
 }
