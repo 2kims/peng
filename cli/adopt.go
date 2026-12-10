@@ -14,6 +14,12 @@ import (
 	"github.com/2kims/peng"
 )
 
+// Seams for tests of `peng adopt`.
+var (
+	adoptLoadConfig = loadFileConfig
+	adoptOpen       = openProvider
+)
+
 // adoptProvider is the Provider subset `peng adopt` needs to record
 // migrations as already-applied.
 type adoptProvider interface {
@@ -58,7 +64,7 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		return fmt.Errorf("adopt: invalid --mode %q (expected auto | import | baseline)", *mode)
 	}
 
-	cfg, err := loadFileConfig(defaultConfigPath)
+	cfg, err := adoptLoadConfig(defaultConfigPath)
 	if err != nil {
 		return err
 	}
@@ -108,7 +114,7 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		}
 	}
 
-	p, err := openProvider(ctx, cfg)
+	p, err := adoptOpen(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -120,6 +126,9 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	}
 
 	if chosenMode == "baseline" {
+		if err := checkBaselineAdoptSupported(p, cfg, *mode); err != nil {
+			return err
+		}
 		dp, ok := p.(schemaDumpProvider)
 		if !ok {
 			return fmt.Errorf("adopt: this dialect's Provider does not implement SchemaDump (needed for a baseline)")
@@ -128,11 +137,15 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		if err != nil {
 			return fmt.Errorf("adopt: dump live schema: %w", err)
 		}
+		upSQL, err := wrapBaseline("adopt", p, snap.SQL)
+		if err != nil {
+			return err
+		}
 		version := time.Now().UTC().Format("20060102150405")
 		migs = []peng.Migration{{
 			Version: version,
 			Name:    "baseline",
-			UpSQL:   baselineUpSQL(snap.SQL),
+			UpSQL:   upSQL,
 			DownSQL: "-- baseline snapshot; no down migration\n",
 		}}
 	}
@@ -172,6 +185,23 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	return nil
 }
 
+// checkBaselineAdoptSupported rejects baseline adoption (D10) for any
+// dialect but Postgres. The dialect comes from the provider's
+// peng.Describer, falling back to the configured one.
+func checkBaselineAdoptSupported(p Provider, cfg *fileConfig, requestedMode string) error {
+	dialect := cfg.Dialect
+	if d, ok := p.(peng.Describer); ok {
+		dialect = d.Dialect()
+	}
+	if dialect == peng.DialectPostgres {
+		return nil
+	}
+	if requestedMode == "baseline" {
+		return fmt.Errorf("adopt: --mode=baseline is only supported for postgres (this project's dialect is %s); use --mode=import with a golang-migrate or goose migrations folder", dialect)
+	}
+	return fmt.Errorf("adopt: the source folder is not cleanly importable and the schema-dump baseline fallback is only supported for postgres (this project's dialect is %s); fix the flagged files (see report above) and re-run with --mode=import", dialect)
+}
+
 // printScanReport prints the detected format and any skipped files.
 func printScanReport(w io.Writer, source string, scan *peng.AdoptScan) {
 	fmt.Fprintf(w, "Scanned %s\n", source)
@@ -188,16 +218,4 @@ func printScanReport(w io.Writer, source string, scan *peng.AdoptScan) {
 		}
 		fmt.Fprintf(w, "    %s %s\n", marker, s.Reason)
 	}
-}
-
-// baselineUpSQL wraps a pg_dump schema body for use as a replayable
-// peng migration. pg_dump resets search_path to ” (a hardening
-// default), which would break the unqualified `INSERT INTO
-// peng_migrations` that runs in the same transaction when this
-// baseline is later replayed on a fresh database via `peng up`.
-// Appending an explicit reset restores it. (During adoption itself no
-// SQL is executed, so this only matters for fresh-DB replays.)
-func baselineUpSQL(dump string) string {
-	dump = strings.TrimRight(dump, "\n")
-	return dump + "\n\n-- peng: restore search_path so replay bookkeeping resolves.\nSET search_path TO public;\n"
 }

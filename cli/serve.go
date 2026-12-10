@@ -19,8 +19,46 @@ import (
 	"github.com/2kims/peng/server/handlers"
 	"github.com/2kims/peng/transport/httpx"
 	"github.com/2kims/peng/transport/ipc"
-	"github.com/2kims/peng/pg"
 )
+
+// serveOpenProvider builds the provider for `peng serve`. It is
+// openProvider; tests swap it to observe the config it receives.
+var serveOpenProvider = openProvider
+
+// openServeProvider opens cfg's provider through openProvider and
+// checks that it offers what the server handlers need.
+func openServeProvider(ctx context.Context, cfg *fileConfig) (handlers.Provider, error) {
+	p, err := serveOpenProvider(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	hp, ok := p.(handlers.Provider)
+	if !ok {
+		p.Close()
+		return nil, fmt.Errorf("serve: the %s provider does not implement what the server needs", cfg.Dialect)
+	}
+	return hp, nil
+}
+
+// liveDSNDialect picks the dialect for `peng serve --live-dsn`: the
+// --dialect flag when given, else the one inferred from the DSN. A
+// DSN whose dialect can't be inferred falls back to Postgres, which
+// is how every --live-dsn was treated before SQLite support.
+func liveDSNDialect(dsn, override string) (string, error) {
+	if override != "" {
+		switch override {
+		case peng.DialectPostgres, peng.DialectSQLite:
+			return override, nil
+		default:
+			return "", fmt.Errorf("--dialect: unsupported dialect %q (expected %s or %s)", override, peng.DialectPostgres, peng.DialectSQLite)
+		}
+	}
+	d, err := peng.DialectFromDSN(dsn)
+	if err != nil {
+		return peng.DialectPostgres, nil
+	}
+	return d, nil
+}
 
 // runServe spins up peng as a long-lived server.
 //
@@ -30,6 +68,8 @@ import (
 //	--http <addr>   Serve HTTP on the given address (e.g. ":8080", "127.0.0.1:0").
 //	--no-db         Skip provider construction (smoke handlers only).
 //	--config <path> Override peng.yaml location.
+//	--live-dsn <dsn> Start without peng.yaml against this database.
+//	--dialect <d>   Dialect of --live-dsn (inferred from the DSN when omitted).
 //
 // At least one transport must be enabled. Both can run concurrently in
 // one process — useful for letting peng-tui attach via IPC while a
@@ -55,6 +95,9 @@ func runServe(ctx context.Context, args []string) error {
 	var queriesDir string
 	fs.StringVar(&queriesDir, "queries-dir", "",
 		"override the queries directory path")
+	var dialectFlag string
+	fs.StringVar(&dialectFlag, "dialect", "",
+		"database `dialect` for --live-dsn (postgres | sqlite); inferred from the DSN when omitted")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -87,22 +130,22 @@ func runServe(ctx context.Context, args []string) error {
 	case noDB:
 		// nothing further to wire
 	case liveDSNFlag != "":
-		liveDSN = liveDSNFlag
-		cfg := &fileConfig{
-			Dialect:       peng.DialectPostgres,
-			DatabaseURL:   liveDSNFlag,
-			MigrationsDir: migrationsDir,
-		}
-		pool, err := openPool(ctx, cfg)
+		dialect, err := liveDSNDialect(liveDSNFlag, dialectFlag)
 		if err != nil {
 			return err
 		}
-		p, err := pg.NewProvider(peng.Config{
-			Dialect:       cfg.Dialect,
-			MigrationsDir: migrationsDir,
-		}, pool)
+		dsn, err := normalizeDatabaseURL(dialect, liveDSNFlag, "")
 		if err != nil {
-			pool.Close()
+			return fmt.Errorf("--live-dsn: %w", err)
+		}
+		liveDSN = dsn
+		p, err := openServeProvider(ctx, &fileConfig{
+			Dialect:       dialect,
+			DatabaseURL:   dsn,
+			MigrationsDir: migrationsDir,
+			QueriesDir:    queriesDir,
+		})
+		if err != nil {
 			return err
 		}
 		defer p.Close()
@@ -119,17 +162,8 @@ func runServe(ctx context.Context, args []string) error {
 			queriesDir = cfg.QueriesDir
 		}
 		liveDSN = cfg.DatabaseURL
-		pool, err := openPool(ctx, cfg)
+		p, err := openServeProvider(ctx, cfg)
 		if err != nil {
-			return err
-		}
-		p, err := pg.NewProvider(peng.Config{
-			Dialect:       cfg.Dialect,
-			MigrationsDir: cfg.MigrationsDir,
-			SeedsDir:      cfg.SeedsDir,
-		}, pool)
-		if err != nil {
-			pool.Close()
 			return err
 		}
 		defer p.Close()
