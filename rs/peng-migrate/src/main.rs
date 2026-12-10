@@ -9,7 +9,21 @@ mod stdio;
 use std::io::Write;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = match std::env::args_os()
+        .skip(1)
+        .map(|a| a.into_string())
+        .collect::<Result<_, _>>()
+    {
+        Ok(args) => args,
+        Err(bad) => {
+            let e = peng_core::Error::new(
+                peng_core::Category::Usage,
+                format!("argument {bad:?} is not valid UTF-8"),
+            );
+            println!("{}", peng_report::failure("", &e));
+            std::process::exit(2);
+        }
+    };
     let code = if args.first().map(String::as_str) == Some("vectors") {
         stdio::main(&args[1..])
     } else {

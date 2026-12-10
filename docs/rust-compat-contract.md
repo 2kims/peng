@@ -34,7 +34,10 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 - Exit status: **0** the operation succeeded; **1** the operation failed
   (the JSON has `"ok": false`); **2** usage error (unknown command or flag,
   missing required flag). On exit 2 the JSON is
-  `{"schema":1,"command":"<cmd or empty>","ok":false,"error":{"category":"usage","message":"..."}}`.
+  `{"schema":1,"command":"<the first argument, or empty>","ok":false,"error":{"category":"usage","message":"..."}}`
+  (`command` echoes the first argument even when it is not a known
+  command). Usage messages are informational. An argument that is not
+  valid UTF-8 is a usage error (command `""`) in the Rust engine.
 
 ## 2. Output envelope
 
