@@ -1,0 +1,14 @@
+# Size budgets (D-R3, revisited after wave 0: the spike's stripped CLI floor
+# was 1,153,848 bytes on x86_64-apple-darwin). Coordinator-owned. The
+# verifier and the `rust-size` CI job fail above max_bytes.
+[[budget]]
+name = "peng-migrate"
+build = "cargo build --release --locked -p peng-migrate"
+artifact = "target/release/peng-migrate"
+max_bytes = 1572864   # 1.5 MiB
+
+[[budget]]
+name = "peng-node"
+build = "cargo build --profile release-node --locked -p peng-node"
+artifact = "target/release-node/libpeng_node.{so,dylib,dll}"
+max_bytes = 2097152   # 2.0 MiB

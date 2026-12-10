@@ -1,0 +1,28 @@
+id: R-a3
+title: peng-core validator, foreign-key directive, empty check
+owns:
+  - "rs/peng-core/src/validate/**"
+  - "rs/peng-core/src/directive.rs"
+  - "rs/peng-core/src/empty.rs"
+  - "rs/peng-core/tests/a3_*.rs"
+cargo_test:
+  - name: workspace
+    dir: rs
+    args: ["--workspace"]
+required_tests:
+  - 'peng-core::.*bom_is_whitespace$'
+  - 'peng-core::.*trigger_body_case_end.*'
+  - 'peng-core::.*directive::.*'
+  - 'peng-core::.*empty::.*'
+  - 'peng-core::a3_validate_prop::.*'
+corpus_digest:
+  kinds: [validator, directive, empty]
+canary_mutants:
+  names: [validator_skipped, bom_not_whitespace, directive_later_line]
+fuzz_smoke:
+  - name: validator-proptest
+    cmd: "cd rs && PROPTEST_CASES=20000 PROPTEST_RNG_SEED=24301 cargo test -q --locked -p peng-core --test a3_validate_prop"
+    artifacts: ["rs/peng-core/proptest-regressions/**"]
+mutants:
+  paths: ["rs/peng-core/src/validate/**", "rs/peng-core/src/directive.rs", "rs/peng-core/src/empty.rs"]
+  min_caught_pct: 90

@@ -1,0 +1,322 @@
+//! peng's SQLite migration engine: the cross-process lock, bookkeeping,
+//! Up, Down, Status, Drift and foreign-key-off runs, on a bundled SQLite
+//! 3.54.1 built with the same compile options as the Go engine's driver.
+//!
+//! Behavior: `docs/rust-compat-contract.md`. A Go engine and this engine
+//! can work on the same database file in either order.
+//!
+//! This file is frozen in R-0 and owned by the coordinator. Modules:
+//!
+//! | Module | Task |
+//! |---|---|
+//! | `lock` | R-a4 |
+//! | `engine`, `store`, `fk`, `conn` | R-b |
+//!
+//! ```no_run
+//! use peng_sqlite::{DirSource, Migrator, Options};
+//! let m = Migrator::new("sqlite:app.db", DirSource("migrations".into()), Options::default())?;
+//! let out = m.up();
+//! if let Some(err) = out.error { eprintln!("{err}"); }
+//! # Ok::<(), peng_sqlite::Error>(())
+//! ```
+
+mod conn;
+mod engine;
+mod fk;
+mod lock;
+mod store;
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub use peng_core::{
+    Category, DirSource, EmbeddedMigration, Error, Fields, MemorySource, Migration, MigrationId,
+    MigrationSource, ParsedDsn, StaticSource, TxLock, Violation,
+};
+
+/// What Up does with pending migrations older than the head (contract 5.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OutOfOrder {
+    /// Refuse before applying anything (the default).
+    #[default]
+    Error,
+    /// Apply them in version order with the rest.
+    Warn,
+}
+
+/// Cancels a running operation: a lock wait stops, and a running SQL
+/// statement is interrupted (`sqlite3_interrupt`). Clones share state.
+#[derive(Clone, Default)]
+pub struct CancelToken {
+    inner: Arc<CancelInner>,
+}
+
+#[derive(Default)]
+struct CancelInner {
+    cancelled: AtomicBool,
+    next_id: AtomicU64,
+    interrupts: Mutex<Vec<(u64, rusqlite::InterruptHandle)>>,
+}
+
+impl CancelToken {
+    /// A token that is not cancelled.
+    pub fn new() -> CancelToken {
+        CancelToken::default()
+    }
+
+    /// Cancels: sets the flag and interrupts every registered connection.
+    pub fn cancel(&self) {
+        self.inner.cancelled.store(true, Ordering::SeqCst);
+        let handles = self
+            .inner
+            .interrupts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for (_, h) in handles.iter() {
+            h.interrupt();
+        }
+    }
+
+    /// Whether [`CancelToken::cancel`] was called.
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// Registers a connection to interrupt on cancel until the guard drops.
+    /// If the token is already cancelled the connection is interrupted now.
+    #[allow(dead_code)] // used by the engine (R-b)
+    pub(crate) fn register(&self, handle: rusqlite::InterruptHandle) -> InterruptGuard {
+        let id = self.inner.next_id.fetch_add(1, Ordering::SeqCst);
+        if self.is_cancelled() {
+            handle.interrupt();
+        }
+        self.inner
+            .interrupts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((id, handle));
+        InterruptGuard {
+            token: self.clone(),
+            id,
+        }
+    }
+}
+
+impl fmt::Debug for CancelToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CancelToken")
+            .field("cancelled", &self.is_cancelled())
+            .finish()
+    }
+}
+
+/// Unregisters a connection from a [`CancelToken`] when dropped.
+#[derive(Debug)]
+pub(crate) struct InterruptGuard {
+    token: CancelToken,
+    id: u64,
+}
+
+impl Drop for InterruptGuard {
+    fn drop(&mut self) {
+        let mut v = self
+            .token
+            .inner
+            .interrupts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        v.retain(|(id, _)| *id != self.id);
+    }
+}
+
+/// Options for a [`Migrator`].
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    pub out_of_order: OutOfOrder,
+    /// Bound on the wait for the cross-process lock; `None` waits forever.
+    pub lock_timeout: Option<Duration>,
+    pub cancel: Option<CancelToken>,
+    /// Directory a relative database path resolves against; `None` means
+    /// the working directory.
+    pub base_dir: Option<PathBuf>,
+}
+
+/// Result of [`Migrator::up`]: the migrations applied, in order, and the
+/// error that stopped it, if any. Both can be set.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UpOutcome {
+    pub applied: Vec<MigrationId>,
+    pub error: Option<Error>,
+}
+
+/// Result of [`Migrator::down`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DownOutcome {
+    pub reverted: Option<MigrationId>,
+    pub error: Option<Error>,
+}
+
+/// One entry of [`Migrator::status`] (contract section 2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MigrationStatus {
+    pub version: String,
+    pub name: String,
+    pub applied: bool,
+    /// Go `time.RFC3339Nano` in UTC; `None` when pending.
+    pub applied_at: Option<String>,
+    pub duration_ms: i64,
+    pub checksum_changed: bool,
+    pub out_of_order: bool,
+    pub applied_checksum: String,
+    pub current_checksum: String,
+}
+
+/// Drift issue kinds (contract 5.10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DriftKind {
+    ChecksumChanged,
+    Orphaned,
+    OutOfOrder,
+}
+
+impl DriftKind {
+    /// The contract name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            DriftKind::ChecksumChanged => "checksum_changed",
+            DriftKind::Orphaned => "orphaned",
+            DriftKind::OutOfOrder => "out_of_order",
+        }
+    }
+}
+
+/// One drift issue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriftIssue {
+    pub kind: DriftKind,
+    pub version: String,
+    pub name: String,
+    pub detail: String,
+}
+
+/// Result of [`Migrator::drift`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DriftReport {
+    pub issues: Vec<DriftIssue>,
+}
+
+/// Runs migrations from one source against one database file.
+pub struct Migrator {
+    pub(crate) normalized_dsn: String,
+    pub(crate) db: ParsedDsn,
+    pub(crate) source: Box<dyn MigrationSource>,
+    pub(crate) options: Options,
+}
+
+impl fmt::Debug for Migrator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Migrator")
+            .field("dsn", &self.normalized_dsn)
+            .field("source", &self.source.describe())
+            .field("options", &self.options)
+            .finish()
+    }
+}
+
+impl Migrator {
+    /// Normalizes `dsn` (contract 5.9) and prepares a migrator. Nothing is
+    /// opened or created until an operation runs.
+    pub fn new(
+        dsn: &str,
+        source: impl MigrationSource + 'static,
+        options: Options,
+    ) -> Result<Migrator, Error> {
+        let normalized_dsn = peng_core::normalize_dsn(dsn, options.base_dir.as_deref())?;
+        let db = peng_core::parse_normalized_dsn(&normalized_dsn)?;
+        Ok(Migrator {
+            normalized_dsn,
+            db,
+            source: Box::new(source),
+            options,
+        })
+    }
+
+    /// The normalized DSN.
+    pub fn normalized_dsn(&self) -> &str {
+        &self.normalized_dsn
+    }
+
+    /// The database file path.
+    pub fn database_path(&self) -> &Path {
+        &self.db.path
+    }
+
+    /// Applies every pending migration (contract 5.3).
+    pub fn up(&self) -> UpOutcome {
+        engine::up(self)
+    }
+
+    /// Reverts the most recently applied migration (contract 5.4).
+    pub fn down(&self) -> DownOutcome {
+        engine::down(self)
+    }
+
+    /// Every migration with its applied state (contract 5.10). Never
+    /// creates the database or takes the lock.
+    pub fn status(&self) -> Result<Vec<MigrationStatus>, Error> {
+        engine::status(self)
+    }
+
+    /// Drift between the database and the migrations (contract 5.10).
+    pub fn drift(&self) -> Result<DriftReport, Error> {
+        engine::drift(self)
+    }
+}
+
+/// Engine and SQLite build information (`version` command).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EngineInfo {
+    pub engine_version: String,
+    pub sqlite_version: String,
+    pub compile_options: Vec<String>,
+}
+
+/// This engine's version, its SQLite version and `PRAGMA compile_options`.
+pub fn engine_info() -> Result<EngineInfo, Error> {
+    let sql_err = |e: rusqlite::Error| Error::internal(format!("engine info: {e}"));
+    let c = rusqlite::Connection::open_in_memory().map_err(sql_err)?;
+    let mut st = c.prepare("PRAGMA compile_options").map_err(sql_err)?;
+    let compile_options = st
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(sql_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sql_err)?;
+    Ok(EngineInfo {
+        engine_version: env!("CARGO_PKG_VERSION").to_owned(),
+        sqlite_version: rusqlite::version().to_owned(),
+        compile_options,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_sqlite_is_the_go_engines_version() {
+        // D-R1: modernc.org/sqlite v1.64.0 embeds 3.54.1.
+        assert_eq!(engine_info().unwrap().sqlite_version, "3.54.1");
+    }
+
+    #[test]
+    fn cancel_token_clones_share_state() {
+        let a = CancelToken::new();
+        let b = a.clone();
+        assert!(!b.is_cancelled());
+        a.cancel();
+        assert!(b.is_cancelled());
+    }
+}

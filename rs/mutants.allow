@@ -1,0 +1,4 @@
+# Surviving cargo-mutants mutants accepted by the coordinator, one per line:
+# <file>:<line>: <mutant description as cargo-mutants prints it>  # reason
+# A missed mutant in a zero-miss file (validator, directive, DSN) that is
+# not listed here fails the slow tier.

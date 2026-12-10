@@ -1,0 +1,30 @@
+# Crates allowed in the normal (non-dev, non-build) dependency tree of the
+# shipped crates: peng-core, peng-sqlite, peng-report, peng-migrate.
+# Coordinator-owned; the verifier's deps check reads it from the base
+# commit. peng-node and peng-conformance are checked against
+# deps-node.allow and deps-conformance.allow.
+peng-core
+peng-sqlite
+peng-report
+peng-migrate
+peng-embed
+sha2
+digest
+block-buffer
+crypto-common
+hybrid-array
+typenum
+cfg-if
+cpufeatures
+libc
+rusqlite
+libsqlite3-sys
+bitflags
+fallible-iterator
+fallible-streaming-iterator
+smallvec
+serde_json
+serde_core
+itoa
+memchr
+zmij

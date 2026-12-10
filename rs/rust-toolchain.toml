@@ -1,0 +1,4 @@
+# Pinned so agent runs are reproducible; MSRV equals the pin (plan 2.3).
+[toolchain]
+channel = "1.96.0"
+components = ["rustfmt", "clippy"]

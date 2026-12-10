@@ -1,0 +1,2 @@
+# Corpus bytes are hashed in corpus/MANIFEST; never convert line endings.
+corpus/** -text

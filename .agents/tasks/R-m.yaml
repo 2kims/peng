@@ -1,0 +1,25 @@
+id: R-m
+title: Rust conformance runner, digests, planted-mutant drivers
+owns:
+  - "rs/peng-conformance/src/engine_cli.rs"
+  - "rs/peng-conformance/src/project.rs"
+  - "rs/peng-conformance/src/vectors.rs"
+  - "rs/peng-conformance/src/scenarios.rs"
+  - "rs/peng-conformance/src/mutants.rs"
+  - "rs/peng-conformance/src/bin/**"
+  - "rs/peng-conformance/tests/**"
+cargo_test:
+  - name: conformance
+    dir: rs
+    args: ["--workspace"]
+required_tests:
+  - 'peng-conformance::.*project::.*'
+  - 'peng-conformance::.*subset_match.*'
+  - 'peng-conformance::oracle::vectors_pass_on_oracle$'
+  - 'peng-conformance::oracle::scenarios_pass_on_oracle$'
+  - 'peng-conformance::oracle::output_mutants_every_mutant_is_caught$'
+  - 'peng-conformance::oracle::wrong_expectation_fails$'
+  - 'peng-conformance::oracle::internal_category_fails$'
+  - 'peng-conformance::oracle::crash_and_bad_stdout_are_engine_errors$'
+must_pass:
+  - "go build -o rs/target/pengoracle ./internal/tools/pengoracle && cd rs && cargo build -q --locked -p peng-conformance && target/debug/peng-conformance digest --engine cmd:target/pengoracle --corpus ../corpus > target/oracle-digest.txt && cd .. && go run ./internal/tools/corpusdigest > rs/target/go-digest.txt && cmp rs/target/go-digest.txt rs/target/oracle-digest.txt"

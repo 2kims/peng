@@ -1,0 +1,30 @@
+id: R-O
+title: pengoracle, the Go engine behind the Rust port's CLI contract
+owns:
+  - "internal/tools/pengoracle/**"
+  - "internal/oracle/**"
+go_test_always: true
+go_test:
+  - name: oracle
+    args: ["-race", "./internal/oracle/...", "./internal/tools/pengoracle/..."]
+  - name: unit
+    args: ["-race", "./..."]
+    exclude_packages: ['/internal/tools/verifytask']
+required_tests:
+  - 'internal/baseline\.TestBaseline_InitTree$'
+  - 'internal/baseline\.TestBaseline_Scaffolds$'
+  - 'internal/baseline\.TestBaseline_SqlcConfig$'
+  - 'internal/baseline\.TestBaseline_SeedRunnerDispatcher$'
+  - 'internal/baseline\.TestBaseline_MCPToolList$'
+  - 'internal/baseline\.TestBaseline_ServerQueryAndInfo$'
+  - 'TestOracle_SchemaValid$'
+  - 'TestOracle_SchemaValidatorRejects$'
+  - 'TestOracle_UpDownStatus$'
+  - 'TestOracle_Drift$'
+  - 'TestOracle_ExitCodes$'
+  - 'TestOracle_StdioBatch$'
+  - 'TestOracle_MatchesRealCLI$'
+  - 'TestOracle_ErrorSitesCovered$'
+  - 'TestOracle_NoInternalCategory$'
+  - 'TestOracle_Version$'
+  - 'TestOracle_LockTimeout$'

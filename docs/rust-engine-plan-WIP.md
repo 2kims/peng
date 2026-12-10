@@ -680,3 +680,15 @@ An independent Fable review of the verification design found seven gaps that wou
 | C7 | The napi add-on was outside the differential | Node shim in R-0; every suite through it on every target (R-n, `napi-build`). The two-SQLite test was dropped after D-R16 |
 
 The review's smaller improvements are folded in too: header-state and pragma comparison, crash recovery, `.gitattributes`, canaries per surface, extra weakening regexes, execution-count fuzzing with saved failures, fast and slow verifier tiers, committed evidence digests, concrete done-checks for R-S0, R-a4, R-n and R2, and the G1 and G3 formats.
+
+## R-0 freeze notes (2026-12-10)
+
+What R-0 froze differs from the plan text above in these ways; the frozen files win:
+
+- **API freeze by construction instead of `rs/api/*.txt`.** Each crate's `lib.rs` facade (and `error.rs`, `types.rs`, `faults.rs` in `peng-core`) is coordinator-owned and forbidden to tasks; workers implement private modules with fixed `pub(crate)` signatures. A changed public signature cannot compile, so no `cargo public-api` snapshot (and no nightly toolchain) is needed.
+- **Crates:** `peng-report` (JSON encoding shared by the CLI, the add-on and the runner) was added; `xtask` was dropped (the runner and the verifier cover it).
+- **Formats:** scenarios are JSON, not YAML (`corpus/README.md`), so the Rust runner needs no YAML crate. Digest lines are `<kind>/<id> <ok|mismatch|internal> <sha256>` over a canonical encoding pinned by `corpus/schema/canonical-vectors.json`.
+- **Planted mutants on the Rust side** are `peng-migrate --features faults` with `PENG_FAULT=<name>` (`peng_core::faults::Fault`, 18 faults), plus output-level `MutantEngine` wrappers for proving the runner before the engine exists. No separate `peng-mutant` binary.
+- **`vectors --stdio`** in `peng-migrate` was written in R-0 (thin glue), so wave 2b is graded on digest parity before R-cli lands.
+- **Contracts:** `.agents/tasks/R-*.yaml`; Go baseline required tests moved from the defaults to the Go-touching contracts (R-O, R-c, R-d).
+- **API change from 2.2:** `Migrator::down` returns `DownOutcome { reverted, error }` (like `UpOutcome`); `MigrationSource::describe` names the source in messages.

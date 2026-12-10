@@ -1,0 +1,45 @@
+id: R-c
+title: Language-neutral corpus and its Go runner
+owns:
+  - "corpus/vectors/**"
+  - "corpus/scenarios/**"
+  - "corpus/MANIFEST"
+  - "internal/corpus/**"
+  - "internal/tools/corpusdigest/**"
+  - "internal/tools/corpusmanifest/**"
+go_test_always: true
+go_test:
+  - name: corpus
+    args: ["-race", "./internal/corpus/...", "./internal/tools/corpusdigest/...", "./internal/tools/corpusmanifest/..."]
+  - name: unit
+    args: ["-race", "./..."]
+    exclude_packages: ['/internal/tools/verifytask']
+required_tests:
+  - 'internal/baseline\.TestBaseline_InitTree$'
+  - 'internal/baseline\.TestBaseline_Scaffolds$'
+  - 'internal/baseline\.TestBaseline_SqlcConfig$'
+  - 'internal/baseline\.TestBaseline_SeedRunnerDispatcher$'
+  - 'internal/baseline\.TestBaseline_MCPToolList$'
+  - 'internal/baseline\.TestBaseline_ServerQueryAndInfo$'
+  - 'TestCorpusGo$'
+  - 'TestCorpusGo/vectors/'
+  - 'TestCorpusGo/scenario/'
+  - 'TestCorpusSchemas$'
+  - 'TestCanonicalVectors$'
+  - 'TestCorpusManifest$'
+  - 'TestCorpusDigest_Deterministic$'
+  - 'TestCorpusGo_DetectsWrongExpectation$'
+  - 'TestCorpusCoversErrorCategories$'
+must_pass:
+  - "go run ./internal/tools/corpusmanifest -check"
+corpus_min:
+  scenarios: 40
+  vectors/validator: 3
+  vectors/directive: 1
+  vectors/filename: 1
+  vectors/dsn: 1
+  vectors/applied_at: 1
+  vectors/checksum: 1
+  vectors/fk_encode: 1
+  vectors/empty: 1
+  vectors/collect: 1

@@ -1,0 +1,25 @@
+id: R-a1
+title: peng-core filename parse, sources, checksum, applied_at
+owns:
+  - "rs/peng-core/src/filename.rs"
+  - "rs/peng-core/src/checksum.rs"
+  - "rs/peng-core/src/timestamp.rs"
+  - "rs/peng-core/src/source.rs"
+  - "rs/peng-core/tests/a1_*.rs"
+cargo_test:
+  - name: workspace
+    dir: rs
+    args: ["--workspace"]
+required_tests:
+  - 'peng-core::.*filename::.*'
+  - 'peng-core::.*timestamp::.*'
+  - 'peng-core::.*source::.*duplicate_version.*'
+  - 'peng-core::.*source::.*labels_are_cleaned.*'
+  - 'peng-core::.*source::.*bytes_are_exact.*'
+corpus_digest:
+  kinds: [filename, checksum, applied_at, collect]
+canary_mutants:
+  names: [checksum_trimmed, numeric_version_order, duplicate_versions_accepted]
+mutants:
+  paths: ["rs/peng-core/src/filename.rs", "rs/peng-core/src/checksum.rs", "rs/peng-core/src/timestamp.rs", "rs/peng-core/src/source.rs"]
+  min_caught_pct: 85

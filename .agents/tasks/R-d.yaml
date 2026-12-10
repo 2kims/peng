@@ -1,0 +1,29 @@
+id: R-d
+title: Differential and interop harness (Go), divergence ledger, Go lock holder
+owns:
+  - "internal/difftest/**"
+go_test_always: true
+go_test:
+  - name: difftest
+    args: ["-race", "./internal/difftest/..."]
+  - name: unit
+    args: ["-race", "./..."]
+    exclude_packages: ['/internal/tools/verifytask']
+required_tests:
+  - 'internal/baseline\.TestBaseline_InitTree$'
+  - 'internal/baseline\.TestBaseline_ServerQueryAndInfo$'
+  - 'TestDiff_SelfCheck$'
+  - 'TestDiff_DetectsPlantedDivergence/json$'
+  - 'TestDiff_DetectsPlantedDivergence/bookkeeping$'
+  - 'TestDiff_DetectsPlantedDivergence/schema$'
+  - 'TestDiff_DetectsPlantedDivergence/header$'
+  - 'TestDiff_DetectsPlantedDivergence/data$'
+  - 'TestDiff_DetectsPlantedDivergence/fk_state$'
+  - 'TestDiff_DetectsPlantedDivergence/files$'
+  - 'TestDiff_DetectsPlantedDivergence/process$'
+  - 'TestDiff_LedgerUnlistedFails$'
+  - 'TestDiff_LedgerStaleEntryFails$'
+  - 'TestDiff_GeneratedSequences_SelfCheck$'
+  - 'TestInterop_SelfCheck$'
+  - 'TestLockholder_Holds$'
+  - 'TestDiff_RefusesStaleBinary$'

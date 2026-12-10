@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/2kims/peng/corpus/schema/scenario.schema.json",
+  "title": "peng corpus scenario",
+  "type": "object",
+  "required": ["id", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$"},
+    "description": {"type": "string"},
+    "platform": {"enum": ["any", "unix", "windows"]},
+    "dsn": {"type": "string"},
+    "dir": {"type": "string"},
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["op"],
+        "oneOf": [
+          {"properties": {"op": {"const": "write"}, "path": {"type": "string"}, "body_b64": {"type": "string"}}, "required": ["path", "body_b64"], "additionalProperties": false},
+          {"properties": {"op": {"const": "delete"}, "path": {"type": "string"}}, "required": ["path"], "additionalProperties": false},
+          {"properties": {"op": {"const": "mkdir"}, "path": {"type": "string"}}, "required": ["path"], "additionalProperties": false},
+          {"properties": {"op": {"const": "symlink"}, "path": {"type": "string"}, "target": {"type": "string"}}, "required": ["path", "target"], "additionalProperties": false},
+          {"properties": {"op": {"const": "chmod"}, "path": {"type": "string"}, "mode": {"type": "string", "pattern": "^[0-7]{3,4}$"}}, "required": ["path", "mode"], "additionalProperties": false},
+          {"properties": {"op": {"const": "exec_sql"}, "sql_b64": {"type": "string"}}, "required": ["sql_b64"], "additionalProperties": false},
+          {"properties": {"op": {"const": "up"}, "out_of_order": {"enum": ["error", "warn"]}, "expect": {"type": "object"}}, "required": ["expect"], "additionalProperties": false},
+          {"properties": {"op": {"enum": ["down", "status", "drift"]}, "expect": {"type": "object"}}, "required": ["expect"], "additionalProperties": false},
+          {"properties": {"op": {"const": "concurrent_up"}, "n": {"type": "integer", "minimum": 2}, "expect_total_applied": {"type": "integer", "minimum": 0}}, "required": ["n", "expect_total_applied"], "additionalProperties": false},
+          {"properties": {"op": {"const": "hold_lock"}, "ms": {"type": "integer", "minimum": 1}}, "required": ["ms"], "additionalProperties": false},
+          {"properties": {"op": {"const": "assert"},
+                          "table_exists": {"type": "string"},
+                          "table_absent": {"type": "string"},
+                          "query_int": {"type": "object", "required": ["sql_b64", "equals"], "properties": {"sql_b64": {"type": "string"}, "equals": {"type": "integer"}}, "additionalProperties": false},
+                          "bookkeeping_rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3}},
+                          "database_absent": {"const": true},
+                          "file_exists": {"type": "string"},
+                          "foreign_keys_on_next_connection": {"const": true}},
+           "minProperties": 2, "maxProperties": 2, "additionalProperties": false}
+        ]
+      }
+    }
+  }
+}
