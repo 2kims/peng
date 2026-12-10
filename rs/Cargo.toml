@@ -39,6 +39,9 @@ napi-derive = "3"
 napi-build = "2"
 proptest = "1"
 tempfile = "3"
+# SIGINT for peng-migrate (contract 1: an interrupted run prints JSON with
+# category cancelled). 3.4: nix/windows-sys only; 3.5 adds objc2 on Apple.
+ctrlc = "=3.4.7"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
