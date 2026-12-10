@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ type fakeProvider struct {
 
 	// RunSQL stub: returns sqlResult/sqlErr and records its arguments.
 	sqlResult       *peng.SQLResult
+	sqlNilResult    bool // return (nil, nil), violating the SQLRunner contract
 	sqlErr          error
 	sqlCalls        int
 	lastSQL         string
@@ -33,9 +35,15 @@ type fakeProvider struct {
 	lockKind string
 
 	// Scratcher stub: hands fn scratchDSN and records the live DSN.
+	// scratchAlive is true only while fn runs, i.e. while the scratch
+	// database would exist.
 	scratchDSN     string
 	scratchCalls   int
 	scratchLiveDSN string
+	scratchAlive   bool
+	// When set, SchemaPreview/SchemaPreviewModels fail this test if
+	// they run outside a WithScratch callback.
+	requireScratchAlive *testing.T
 
 	// SchemaPreview stub: records the DSNs it was called with.
 	previewDiff    string
@@ -52,12 +60,25 @@ func (f *fakeProvider) Drift(ctx context.Context) (peng.DriftReport, error) {
 func (f *fakeProvider) SchemaModel(ctx context.Context) (*peng.Schema, error) {
 	return &peng.Schema{}, nil
 }
+func (f *fakeProvider) checkScratchAlive(method string) error {
+	if f.requireScratchAlive != nil && !f.scratchAlive {
+		f.requireScratchAlive.Errorf("%s called while no scratch database exists", method)
+		return errors.New("scratch database not alive")
+	}
+	return nil
+}
 func (f *fakeProvider) SchemaPreview(ctx context.Context, live, scratch string) (string, error) {
 	f.previewLive, f.previewScratch = live, scratch
+	if err := f.checkScratchAlive("SchemaPreview"); err != nil {
+		return "", err
+	}
 	return f.previewDiff, nil
 }
 func (f *fakeProvider) SchemaPreviewModels(ctx context.Context, live, scratch string) (string, *peng.Schema, *peng.Schema, error) {
 	f.previewLive, f.previewScratch = live, scratch
+	if err := f.checkScratchAlive("SchemaPreviewModels"); err != nil {
+		return "", nil, nil, err
+	}
 	return f.previewDiff, &peng.Schema{}, &peng.Schema{}, nil
 }
 func (f *fakeProvider) RunSQL(ctx context.Context, sql string, rowLimit int) (*peng.SQLResult, error) {
@@ -66,6 +87,9 @@ func (f *fakeProvider) RunSQL(ctx context.Context, sql string, rowLimit int) (*p
 	f.lastSQLDeadline, f.lastSQLCtxD = ctx.Deadline()
 	if f.sqlErr != nil {
 		return nil, f.sqlErr
+	}
+	if f.sqlNilResult {
+		return nil, nil
 	}
 	if f.sqlResult != nil {
 		return f.sqlResult, nil
@@ -77,6 +101,8 @@ func (f *fakeProvider) LockKind() string { return f.lockKind }
 func (f *fakeProvider) WithScratch(ctx context.Context, liveDSN string, fn func(scratchDSN string) error) error {
 	f.scratchCalls++
 	f.scratchLiveDSN = liveDSN
+	f.scratchAlive = true
+	defer func() { f.scratchAlive = false }()
 	return fn(f.scratchDSN)
 }
 func (f *fakeProvider) Close() {}

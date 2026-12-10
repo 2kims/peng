@@ -326,4 +326,3 @@ func publishMigrationEvent(d *Deps, kind, version, name, source string) {
 		},
 	})
 }
-

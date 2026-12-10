@@ -217,6 +217,19 @@ func TestQuery_PassesRowLimitAndDefaults(t *testing.T) {
 		}
 	})
 
+	t.Run("nil_result_is_500", func(t *testing.T) {
+		fp := &fakeProvider{sqlNilResult: true}
+		m := newQueryMux(&Deps{Provider: fp})
+		res := m.Dispatch(context.Background(), "POST", "/query", nil, nil,
+			json.RawMessage(`{"sql":"SELECT 1"}`))
+		if res.Status != 500 {
+			t.Fatalf("status = %d, want 500 (body %+v)", res.Status, res.Body)
+		}
+		if body := bodyJSON(t, res); body["title"] != "query failed" {
+			t.Errorf("title = %#v, want %q", body["title"], "query failed")
+		}
+	})
+
 	t.Run("bad_requests_do_not_run_sql", func(t *testing.T) {
 		fp := &fakeProvider{}
 		m := newQueryMux(&Deps{Provider: fp})
@@ -238,8 +251,10 @@ func TestInfo_ReportsProviderDialectAndLock(t *testing.T) {
 		provider           Provider
 		wantDialect, wantL string
 	}{
-		{"postgres", &fakeProvider{dialect: peng.DialectPostgres, lockKind: "advisory"}, "postgres", "advisory"},
-		{"sqlite", &fakeProvider{dialect: peng.DialectSQLite, lockKind: "file"}, peng.DialectSQLite, "file"},
+		// Values no dialect uses, so a hardcoded dialect→lock mapping
+		// (or a hardcoded "postgres"/"advisory") would fail.
+		{"fake", &fakeProvider{dialect: "fakedb", lockKind: "fake-lock"}, "fakedb", "fake-lock"},
+		{"fake_mismatched", &fakeProvider{dialect: peng.DialectPostgres, lockKind: "fake-lock"}, "postgres", "fake-lock"},
 		{"no_provider", nil, "", ""},
 	}
 	for _, c := range cases {
@@ -267,7 +282,7 @@ func TestInfo_ReportsProviderDialectAndLock(t *testing.T) {
 func TestSchemaPreview_UsesProviderScratcher(t *testing.T) {
 	for _, includeModels := range []bool{false, true} {
 		t.Run(fmt.Sprintf("include_models=%v", includeModels), func(t *testing.T) {
-			fp := &fakeProvider{scratchDSN: "scratch://from-provider", previewDiff: "+ table t"}
+			fp := &fakeProvider{scratchDSN: "scratch://from-provider", previewDiff: "+ table t", requireScratchAlive: t}
 			m := newQueryMux(&Deps{Provider: fp, LiveDSN: "live://configured"})
 			reqBody, _ := json.Marshal(map[string]any{"include_models": includeModels})
 			res := m.Dispatch(context.Background(), "POST", "/schema/preview", nil, nil, reqBody)
@@ -276,6 +291,9 @@ func TestSchemaPreview_UsesProviderScratcher(t *testing.T) {
 			}
 			if fp.scratchCalls != 1 {
 				t.Fatalf("WithScratch calls = %d, want 1", fp.scratchCalls)
+			}
+			if fp.scratchAlive {
+				t.Errorf("scratch still alive after the request")
 			}
 			if fp.scratchLiveDSN != "live://configured" {
 				t.Errorf("WithScratch liveDSN = %q", fp.scratchLiveDSN)

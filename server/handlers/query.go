@@ -74,6 +74,11 @@ func handleQuery(req *server.Request, d *Deps) server.Response {
 	if err != nil {
 		return queryFailure(err)
 	}
+	if res == nil {
+		// SQLRunner promises a non-nil result when err is nil; don't
+		// panic on a Provider that breaks the contract.
+		return server.Problem(500, "query failed", "provider returned no result")
+	}
 
 	out := queryRes{
 		Columns:      res.Columns,
