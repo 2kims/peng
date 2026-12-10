@@ -1,0 +1,696 @@
+//! The `peng-migrate` command line (contract sections 1 and 2), driven
+//! through the built binary. Every invocation goes through
+//! `support::run_in`, which checks the output against the JSON Schema.
+//!
+//! The engine and the pure functions may still be stubs on this branch, so
+//! engine results are checked for shape and exit status, not content.
+
+mod support;
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+use support::schema::{self, Regex};
+use support::{Output, assert_exit_matches_ok, assert_schema_valid, assert_usage, run, run_in};
+
+/// A case root with one migration pair under `m/`.
+fn fixture() -> tempfile::TempDir {
+    let root = tempfile::tempdir().expect("temp dir");
+    let m = root.path().join("m");
+    std::fs::create_dir(&m).unwrap();
+    std::fs::write(m.join("1_a.up.sql"), "CREATE TABLE t(x);\n").unwrap();
+    std::fs::write(m.join("1_a.down.sql"), "DROP TABLE t;\n").unwrap();
+    std::fs::write(root.path().join("ok.sql"), "SELECT 1;\n").unwrap();
+    std::fs::write(root.path().join("txn.sql"), "BEGIN;\nSELECT 1;\n").unwrap();
+    root
+}
+
+fn path_str(p: &Path) -> &str {
+    p.to_str().expect("UTF-8 temp path")
+}
+
+/// Runs one engine command against the fixture with the corpus's flags.
+fn engine_cmd(root: &Path, cmd: &str, extra: &[&str]) -> Output {
+    let mut args = vec![
+        cmd,
+        "--dsn",
+        "sqlite:db/app.db",
+        "--dir",
+        "m",
+        "--base-dir",
+        path_str(root),
+    ];
+    args.extend_from_slice(extra);
+    run_in(&args, root, &[])
+}
+
+#[test]
+fn every_output_matches_schema() {
+    // Real outputs of every command (run_in validates each one).
+    let root = fixture();
+    let r = root.path();
+    let mut outputs = vec![
+        engine_cmd(r, "status", &[]),
+        engine_cmd(r, "drift", &[]),
+        engine_cmd(
+            r,
+            "up",
+            &["--out-of-order", "warn", "--lock-timeout-ms", "5000"],
+        ),
+        engine_cmd(r, "status", &[]),
+        engine_cmd(r, "drift", &[]),
+        engine_cmd(r, "up", &[]),
+        engine_cmd(r, "down", &["--lock-timeout-ms=5000"]),
+        engine_cmd(r, "down", &[]),
+        run_in(
+            &["validate", "--label", "ok.sql", "--file", "ok.sql"],
+            r,
+            &[],
+        ),
+        run_in(
+            &["validate", "--label", "txn.sql", "--file", "txn.sql"],
+            r,
+            &[],
+        ),
+        run_in(&["normalize-dsn", "--dsn", "sqlite:db/app.db"], r, &[]),
+        run_in(
+            &["normalize-dsn", "--dsn", "", "--base-dir", path_str(r)],
+            r,
+            &[],
+        ),
+        run(&["version"]),
+        run(&["up", "--dsn", "", "--dir", "m"]),
+        run(&["down", "--dsn", "", "--dir", "m"]),
+        run(&["status", "--dsn", "", "--dir", "m"]),
+        run(&["drift", "--dsn", "", "--dir", "m"]),
+        // Usage errors.
+        run(&[]),
+        run(&["bogus"]),
+        run(&["up"]),
+        run(&["validate", "--label", "x", "--file", "does-not-exist.sql"]),
+        run(&["vectors"]),
+    ];
+    // Each envelope names its command.
+    for o in &outputs {
+        assert!(o.json["command"].is_string(), "{}", o.stdout);
+    }
+    for (o, cmd) in outputs.drain(..8).zip([
+        "status", "drift", "up", "status", "drift", "up", "down", "down",
+    ]) {
+        assert_eq!(o.json["command"], cmd, "{}", o.stdout);
+    }
+
+    // Hand-written documents for every shape the schema allows.
+    let hex = "0123456789abcdef".repeat(4);
+    for doc in valid_documents(&hex) {
+        assert_schema_valid(&doc);
+    }
+}
+
+fn valid_documents(hex: &str) -> Vec<Value> {
+    vec![
+        json!({"schema": 1, "command": "up", "ok": true, "applied": []}),
+        json!({"schema": 1, "command": "up", "ok": true, "applied": [{"version": "1", "name": "a"}]}),
+        json!({"schema": 1, "command": "up", "ok": false, "applied": [{"version": "1", "name": "a"}],
+            "error": {"category": "out_of_order", "message": "m", "head": "5", "migrations": ["3_c", "4_d"]}}),
+        json!({"schema": 1, "command": "up", "ok": false, "applied": [],
+            "error": {"category": "fk_violation", "message": "m", "file": "m/2_b.up.sql", "more": 0,
+                "violations": [{"table": "c", "columns": "p_id", "values": "(7)", "parent": "p", "new_rows": 1}]}}),
+        json!({"schema": 1, "command": "up", "ok": false, "applied": [],
+            "error": {"category": "sql", "message": "m", "version": "2", "name": "b", "direction": "up",
+                "sqlite_code": "SQLITE_CONSTRAINT_UNIQUE", "sqlite_message": "UNIQUE constraint failed: t.x"}}),
+        json!({"schema": 1, "command": "up", "ok": false, "applied": [],
+            "error": {"category": "lock", "message": "m", "path": "/db.peng-lock", "cancelled": false}}),
+        json!({"schema": 1, "command": "down", "ok": true, "reverted": null}),
+        json!({"schema": 1, "command": "down", "ok": true, "reverted": {"version": "1", "name": "a"}}),
+        json!({"schema": 1, "command": "down", "ok": false, "reverted": null,
+            "error": {"category": "missing_files", "message": "m", "version": "1", "name": "a"}}),
+        json!({"schema": 1, "command": "status", "ok": true, "migrations": [
+            {"version": "1", "name": "a", "applied": true, "applied_at": "2024-01-02T03:04:05.5Z",
+             "duration_ms": 3, "checksum_changed": true, "applied_checksum": "x", "current_checksum": hex},
+            {"version": "2", "name": "b", "applied": true, "applied_at": "2024-01-02T03:04:05Z",
+             "applied_checksum": "", "current_checksum": hex},
+            {"version": "3", "name": "c", "applied": false, "out_of_order": true,
+             "applied_checksum": "", "current_checksum": ""}]}),
+        json!({"schema": 1, "command": "status", "ok": false,
+            "error": {"category": "migration_pair", "message": "m", "version": "1", "name": "a", "missing": "down"}}),
+        json!({"schema": 1, "command": "drift", "ok": true, "count": 0, "issues": []}),
+        json!({"schema": 1, "command": "drift", "ok": true, "count": 1, "issues": [
+            {"kind": "orphaned", "version": "1", "name": "a", "detail": "d"}]}),
+        json!({"schema": 1, "command": "validate", "ok": true}),
+        json!({"schema": 1, "command": "validate", "ok": false,
+            "error": {"category": "validation", "message": "m", "file": "f", "line": 3, "what": "COMMIT"}}),
+        json!({"schema": 1, "command": "normalize-dsn", "ok": true, "dsn": "file:/x.db?_txlock=immediate"}),
+        json!({"schema": 1, "command": "normalize-dsn", "ok": false,
+            "error": {"category": "dsn_invalid", "message": "peng/sqlite: empty DSN"}}),
+        json!({"schema": 1, "command": "version", "ok": true, "engine": "rust", "engine_version": "0.1.0",
+            "sqlite_version": "3.54.1", "compile_options": ["THREADSAFE=1"]}),
+        json!({"schema": 1, "command": "", "ok": false, "error": {"category": "usage", "message": "m"}}),
+        json!({"schema": 1, "command": "bogus", "ok": false, "error": {"category": "usage", "message": "m"}}),
+    ]
+}
+
+/// Applies `edit` to a copy of `doc`.
+fn mutate(doc: &Value, edit: impl FnOnce(&mut Value)) -> Value {
+    let mut d = doc.clone();
+    edit(&mut d);
+    d
+}
+
+#[test]
+fn schema_validator_rejects_wrong_documents() {
+    let hex = "0123456789abcdef".repeat(4);
+    let docs = valid_documents(&hex);
+    let (up_ok, up_fk, up_sql, status, drift, validate, dsn, version, usage) = (
+        &docs[1], &docs[3], &docs[4], &docs[9], &docs[12], &docs[14], &docs[15], &docs[17],
+        &docs[19],
+    );
+    let entry = |i: usize, k: &str, v: Value| mutate(status, |d| d["migrations"][i][k] = v);
+    let wrong = vec![
+        ("schema 2", mutate(up_ok, |d| d["schema"] = json!(2))),
+        (
+            "up without applied",
+            mutate(up_ok, |d| {
+                d.as_object_mut().unwrap().remove("applied");
+            }),
+        ),
+        (
+            "ok with an error",
+            mutate(up_ok, |d| {
+                d["error"] = json!({"category": "sql", "message": "m"});
+            }),
+        ),
+        (
+            "failure without an error",
+            json!({"schema": 1, "command": "status", "ok": false}),
+        ),
+        (
+            "unknown envelope key",
+            mutate(up_ok, |d| d["extra"] = json!(1)),
+        ),
+        (
+            "applied entry with a third key",
+            mutate(up_ok, |d| d["applied"][0]["at"] = json!("x")),
+        ),
+        (
+            "unknown category",
+            mutate(up_sql, |d| d["error"]["category"] = json!("nope")),
+        ),
+        (
+            "unknown error key",
+            mutate(up_sql, |d| d["error"]["hint"] = json!("x")),
+        ),
+        (
+            "lower-case sqlite_code",
+            mutate(up_sql, |d| {
+                d["error"]["sqlite_code"] = json!("sqlite_error")
+            }),
+        ),
+        (
+            "bad direction",
+            mutate(up_sql, |d| d["error"]["direction"] = json!("sideways")),
+        ),
+        (
+            "line 0",
+            mutate(validate, |d| d["error"]["line"] = json!(0)),
+        ),
+        (
+            "line as string",
+            mutate(validate, |d| d["error"]["line"] = json!("3")),
+        ),
+        (
+            "six violations",
+            mutate(up_fk, |d| {
+                let v = d["error"]["violations"][0].clone();
+                d["error"]["violations"] =
+                    json!([v.clone(), v.clone(), v.clone(), v.clone(), v.clone(), v]);
+            }),
+        ),
+        (
+            "new_rows 0",
+            mutate(up_fk, |d| {
+                d["error"]["violations"][0]["new_rows"] = json!(0)
+            }),
+        ),
+        (
+            "violation without parent",
+            mutate(up_fk, |d| {
+                d["error"]["violations"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("parent");
+            }),
+        ),
+        (
+            "negative more",
+            mutate(up_fk, |d| d["error"]["more"] = json!(-1)),
+        ),
+        (
+            "applied_at with trailing zeros",
+            entry(0, "applied_at", json!("2024-01-02T03:04:05.500Z")),
+        ),
+        (
+            "applied_at with a zero fraction",
+            entry(0, "applied_at", json!("2024-01-02T03:04:05.0Z")),
+        ),
+        (
+            "applied_at with an offset",
+            entry(0, "applied_at", json!("2024-01-02T03:04:05+00:00")),
+        ),
+        (
+            "applied_at with a space",
+            entry(0, "applied_at", json!("2024-01-02 03:04:05Z")),
+        ),
+        (
+            "fractional duration_ms",
+            entry(0, "duration_ms", json!(1.5)),
+        ),
+        (
+            "checksum_changed false",
+            entry(0, "checksum_changed", json!(false)),
+        ),
+        ("out_of_order false", entry(2, "out_of_order", json!(false))),
+        (
+            "upper-case checksum",
+            entry(0, "current_checksum", json!(hex.to_uppercase())),
+        ),
+        ("short checksum", entry(0, "current_checksum", json!("abc"))),
+        (
+            "entry without applied",
+            mutate(status, |d| {
+                d["migrations"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("applied");
+            }),
+        ),
+        (
+            "unknown drift kind",
+            mutate(drift, |d| d["issues"][0]["kind"] = json!("bogus")),
+        ),
+        ("negative count", mutate(drift, |d| d["count"] = json!(-1))),
+        (
+            "dsn without file:",
+            mutate(dsn, |d| d["dsn"] = json!("sqlite:x.db")),
+        ),
+        (
+            "unknown engine",
+            mutate(version, |d| d["engine"] = json!("python")),
+        ),
+        (
+            "compile option not a string",
+            mutate(version, |d| d["compile_options"] = json!([1])),
+        ),
+        (
+            "unknown command, not usage",
+            mutate(usage, |d| d["error"]["category"] = json!("sql")),
+        ),
+        (
+            "usage error with ok true",
+            mutate(usage, |d| d["ok"] = json!(true)),
+        ),
+        (
+            "command not a string",
+            mutate(usage, |d| d["command"] = json!(null)),
+        ),
+        (
+            "down reverted with a third key",
+            mutate(&docs[7], |d| d["reverted"]["x"] = json!(1)),
+        ),
+        (
+            "down reverted a string",
+            mutate(&docs[7], |d| d["reverted"] = json!("1_a")),
+        ),
+        ("array", json!([])),
+        ("string", json!("ok")),
+    ];
+    for (why, doc) in wrong {
+        let errs = schema::validate(support::output_schema(), &doc).expect("supported schema");
+        assert!(!errs.is_empty(), "accepted a wrong document ({why}): {doc}");
+    }
+}
+
+#[test]
+fn schema_validator_refuses_unknown_keywords() {
+    for s in [
+        json!({"propertyNames": {"pattern": "^a"}}),
+        json!({"type": "object", "minProperties": 1}),
+        json!({"then": {"required": ["a"]}}),
+        json!({"$ref": "#/$defs/missing"}),
+        json!({"$ref": "other.json#/x"}),
+        json!({"type": "decimal"}),
+        json!({"pattern": "a|b"}),
+        json!(1),
+    ] {
+        assert!(schema::validate(&s, &json!({"a": "b"})).is_err(), "{s}");
+    }
+    assert_eq!(schema::validate(&json!(true), &json!(1)), Ok(vec![]));
+    assert_eq!(schema::validate(&json!(false), &json!(1)).unwrap().len(), 1);
+    // The real schema only uses supported keywords.
+    assert_eq!(
+        schema::validate(support::output_schema(), &json!({})).map(|e| e.is_empty()),
+        Ok(false)
+    );
+}
+
+#[test]
+fn schema_patterns_match_like_ecmascript() {
+    let ts = Regex::parse(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d*[1-9])?Z$").unwrap();
+    for s in [
+        "2024-01-02T03:04:05Z",
+        "2024-01-02T03:04:05.5Z",
+        "2024-01-02T03:04:05.05Z",
+        "2024-01-02T03:04:05.123456789Z",
+    ] {
+        assert!(ts.is_match(s), "{s}");
+    }
+    for s in [
+        "2024-01-02T03:04:05.Z",
+        "2024-01-02T03:04:05.50Z",
+        "2024-01-02T03:04:05Zx",
+        "x2024-01-02T03:04:05Z",
+        "24-01-02T03:04:05Z",
+        "",
+    ] {
+        assert!(!ts.is_match(s), "{s}");
+    }
+    let sum = Regex::parse("^([0-9a-f]{64})?$").unwrap();
+    assert!(sum.is_match(""));
+    assert!(sum.is_match(&"a".repeat(64)));
+    assert!(!sum.is_match(&"a".repeat(63)));
+    assert!(!sum.is_match(&"a".repeat(65)));
+    let code = Regex::parse("^SQLITE_[A-Z_]+$").unwrap();
+    assert!(code.is_match("SQLITE_BUSY"));
+    assert!(!code.is_match("SQLITE_"));
+    assert!(!code.is_match("SQLITE_busy"));
+    let file = Regex::parse("^file:").unwrap();
+    assert!(file.is_match("file:/x?a=b"));
+    assert!(!file.is_match("xfile:"));
+    let bare = Regex::parse(r"b+\$").unwrap();
+    assert!(bare.is_match("abb$c"));
+    assert!(!bare.is_match("ab"));
+    for p in [
+        r"\w", "[^a]", "(?:a)", "a*?", ".", "(a", "a)", "[a", "a{2,1}", r"\x",
+    ] {
+        assert!(Regex::parse(p).is_err(), "{p}");
+    }
+}
+
+#[test]
+fn exit_codes() {
+    // Success: 0.
+    let v = run(&["version"]);
+    assert_eq!((v.exit, &v.json["ok"]), (0, &json!(true)), "{}", v.stdout);
+
+    // Failed operations: 1, with the command's own envelope. An empty DSN
+    // fails whatever the state of the DSN normalizer.
+    for cmd in ["up", "down", "status", "drift"] {
+        let o = run(&[cmd, "--dsn", "", "--dir", "m"]);
+        assert_eq!(o.exit, 1, "{}", o.stdout);
+        assert_eq!(o.json["command"], cmd);
+        assert_eq!(o.json["ok"], false);
+        assert!(o.json["error"]["category"].is_string());
+    }
+    let up = run(&["up", "--dsn", "  ", "--dir", "m"]);
+    assert_eq!(up.json["applied"], json!([]), "{}", up.stdout);
+    let n = run(&["normalize-dsn", "--dsn", ""]);
+    assert_eq!(
+        (n.exit, &n.json["command"]),
+        (1, &json!("normalize-dsn")),
+        "{}",
+        n.stdout
+    );
+    assert!(n.json.get("dsn").is_none());
+
+    let root = fixture();
+    let r = root.path();
+    let t = run_in(
+        &["validate", "--label", "txn.sql", "--file", "txn.sql"],
+        r,
+        &[],
+    );
+    assert_eq!(t.exit, 1, "{}", t.stdout);
+    assert_eq!(t.json["command"], "validate");
+
+    // Whatever the engine returns, the exit status agrees with `ok`.
+    for o in [
+        engine_cmd(r, "status", &[]),
+        engine_cmd(r, "up", &[]),
+        engine_cmd(r, "drift", &[]),
+        engine_cmd(r, "down", &[]),
+        run_in(
+            &["validate", "--label", "ok.sql", "--file", "ok.sql"],
+            r,
+            &[],
+        ),
+        run_in(
+            &[
+                "normalize-dsn",
+                "--dsn",
+                "sqlite:x.db",
+                "--base-dir",
+                path_str(r),
+            ],
+            r,
+            &[],
+        ),
+    ] {
+        assert_exit_matches_ok(&o);
+    }
+}
+
+#[test]
+fn planted_fault_changes_only_failure_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = [("PENG_FAULT", "cli_exit_zero_on_failure")];
+    let failed = run_in(&["up", "--dsn", "", "--dir", "m"], dir.path(), &env);
+    assert_eq!(failed.json["ok"], false);
+    // 0 in a `faults` build (graded by the canary), 1 otherwise.
+    assert!(matches!(failed.exit, 0 | 1), "{}", failed.stdout);
+    // Usage errors still exit 2 with the fault planted.
+    assert_usage(&run_in(&["up"], dir.path(), &env), "up");
+}
+
+#[test]
+fn usage_errors_exit_2() {
+    let ok = ["--dsn", "d", "--dir", "m"];
+    let with = |cmd: &'static str, extra: &[&'static str]| {
+        let mut a = vec![cmd];
+        a.extend_from_slice(&ok);
+        a.extend_from_slice(extra);
+        a
+    };
+    let cases: Vec<(Vec<&str>, &str)> = vec![
+        (vec![], ""),
+        (vec!["bogus"], "bogus"),
+        (vec!["UP", "--dsn", "d", "--dir", "m"], "UP"),
+        (vec!["--dsn", "d"], "--dsn"),
+        (vec!["up"], "up"),
+        (vec!["up", "--dsn", "d"], "up"),
+        (vec!["up", "--dir", "m"], "up"),
+        (vec!["up", "--dsn", "d", "--dir"], "up"),
+        (with("up", &["--bogus", "1"]), "up"),
+        (with("up", &["--bogus=1"]), "up"),
+        (with("up", &["--dsn", "e"]), "up"),
+        (with("up", &["--dsn=e"]), "up"),
+        (with("up", &["--out-of-order", "maybe"]), "up"),
+        (with("up", &["--out-of-order", "WARN"]), "up"),
+        (with("up", &["--out-of-order="]), "up"),
+        (with("up", &["--lock-timeout-ms", "soon"]), "up"),
+        (with("up", &["--lock-timeout-ms", "-1"]), "up"),
+        (with("up", &["--lock-timeout-ms", "+5"]), "up"),
+        (with("up", &["--lock-timeout-ms", "1.5"]), "up"),
+        (with("up", &["--lock-timeout-ms="]), "up"),
+        (
+            with("up", &["--lock-timeout-ms", "1", "--lock-timeout-ms", "1"]),
+            "up",
+        ),
+        (with("up", &["extra"]), "up"),
+        (with("up", &["-d"]), "up"),
+        (with("up", &["--"]), "up"),
+        (with("down", &["--out-of-order", "warn"]), "down"),
+        (with("status", &["--lock-timeout-ms", "5"]), "status"),
+        (with("drift", &["--out-of-order", "error"]), "drift"),
+        (with("status", &["--label", "x"]), "status"),
+        (vec!["down", "--dir", "m"], "down"),
+        (vec!["status", "--dsn", "d"], "status"),
+        (vec!["drift"], "drift"),
+        (vec!["validate", "--label", "l"], "validate"),
+        (vec!["validate", "--file", "f"], "validate"),
+        (
+            vec!["validate", "--label", "l", "--file", "f", "--dsn", "d"],
+            "validate",
+        ),
+        (vec!["normalize-dsn"], "normalize-dsn"),
+        (vec!["normalize-dsn", "--base-dir", "/"], "normalize-dsn"),
+        (
+            vec!["normalize-dsn", "--dsn", "d", "--dir", "m"],
+            "normalize-dsn",
+        ),
+        (vec!["version", "--dsn", "d"], "version"),
+        (vec!["version", "extra"], "version"),
+        (vec!["vectors"], "vectors"),
+        (vec!["vectors", "--stdio", "--x"], "vectors"),
+    ];
+    for (args, cmd) in cases {
+        let o = run(&args);
+        assert_usage(&o, cmd);
+    }
+
+    // An unreadable --file is a usage error of `validate`.
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing.sql");
+    let o = run(&["validate", "--label", "l", "--file", path_str(&missing)]);
+    assert_usage(&o, "validate");
+    let o = run(&["validate", "--label", "l", "--file", path_str(dir.path())]);
+    assert_usage(&o, "validate");
+}
+
+#[test]
+fn flag_forms() {
+    let root = fixture();
+    let r = root.path();
+    let base = path_str(r);
+    let same = |forms: &[&[&str]]| {
+        let outs: Vec<Output> = forms.iter().map(|a| run_in(a, r, &[])).collect();
+        for o in &outs[1..] {
+            assert_eq!(o.stdout, outs[0].stdout, "{forms:?}");
+            assert_eq!(o.exit, outs[0].exit, "{forms:?}");
+        }
+        outs[0].clone()
+    };
+
+    let dsn = "sqlite:db/app.db?_txlock=immediate";
+    same(&[
+        &["normalize-dsn", "--dsn", dsn, "--base-dir", base],
+        &["normalize-dsn", "--base-dir", base, "--dsn", dsn],
+        &[
+            "normalize-dsn",
+            &format!("--dsn={dsn}"),
+            &format!("--base-dir={base}"),
+        ],
+        &["normalize-dsn", "--base-dir", base, &format!("--dsn={dsn}")],
+    ]);
+    // A value may start with `--` or contain `=`; `--x=` gives "".
+    same(&[
+        &[
+            "normalize-dsn",
+            "--dsn",
+            "--base-dir",
+            "--base-dir",
+            "--dsn",
+        ],
+        &["normalize-dsn", "--base-dir=--dsn", "--dsn=--base-dir"],
+    ]);
+    same(&[
+        &["normalize-dsn", "--dsn", ""],
+        &["normalize-dsn", "--dsn="],
+    ]);
+    let v = same(&[
+        &["validate", "--label", "txn.sql", "--file", "txn.sql"],
+        &["validate", "--file", "txn.sql", "--label", "txn.sql"],
+        &["validate", "--file=txn.sql", "--label=txn.sql"],
+        &["validate", "--label=txn.sql", "--file", "txn.sql"],
+    ]);
+    assert_eq!(v.json["command"], "validate");
+    for cmd in ["status", "drift"] {
+        same(&[
+            &[
+                cmd,
+                "--dsn",
+                "sqlite:db/app.db",
+                "--dir",
+                "m",
+                "--base-dir",
+                base,
+            ],
+            &[
+                cmd,
+                "--base-dir",
+                base,
+                "--dir",
+                "m",
+                "--dsn",
+                "sqlite:db/app.db",
+            ],
+            &[
+                cmd,
+                "--dir=m",
+                &format!("--base-dir={base}"),
+                "--dsn=sqlite:db/app.db",
+            ],
+        ]);
+    }
+    // Failed writes (empty DSN) keep the database untouched, so the forms
+    // can be compared too.
+    let u = same(&[
+        &[
+            "up",
+            "--dsn",
+            "",
+            "--dir",
+            "m",
+            "--out-of-order",
+            "warn",
+            "--lock-timeout-ms",
+            "10",
+        ],
+        &[
+            "up",
+            "--lock-timeout-ms=10",
+            "--out-of-order=warn",
+            "--dir=m",
+            "--dsn=",
+        ],
+        &[
+            "up",
+            "--out-of-order",
+            "warn",
+            "--dsn=",
+            "--lock-timeout-ms",
+            "10",
+            "--dir",
+            "m",
+        ],
+    ]);
+    assert_eq!(u.json["command"], "up");
+    same(&[
+        &["down", "--dsn", "", "--dir", "m", "--lock-timeout-ms", "0"],
+        &["down", "--lock-timeout-ms=0", "--dir", "m", "--dsn="],
+    ]);
+    // The flags reach the engine: every accepted form still runs it.
+    for o in [
+        engine_cmd(r, "up", &["--out-of-order=error"]),
+        engine_cmd(
+            r,
+            "up",
+            &["--out-of-order", "warn", "--lock-timeout-ms", "0"],
+        ),
+        engine_cmd(r, "down", &["--lock-timeout-ms=1000"]),
+    ] {
+        assert_ne!(o.json["error"]["category"], "usage", "{}", o.stdout);
+    }
+}
+
+#[test]
+fn version_reports_sqlite_pin() {
+    let o = run(&["version"]);
+    assert_eq!(o.exit, 0, "{}", o.stdout);
+    let j = &o.json;
+    assert_eq!(j["command"], "version");
+    assert_eq!(j["ok"], true);
+    assert_eq!(j["engine"], "rust");
+    assert_eq!(j["engine_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(j["sqlite_version"], "3.54.1");
+    let opts: Vec<&str> = j["compile_options"]
+        .as_array()
+        .expect("compile_options is an array")
+        .iter()
+        .map(|v| v.as_str().expect("string option"))
+        .collect();
+    assert!(opts.contains(&"DEFAULT_MEMSTATUS=0"), "{opts:?}");
+    assert!(
+        !opts.iter().any(|o| o.starts_with("ENABLE_LOAD_EXTENSION")),
+        "{opts:?}"
+    );
+}
