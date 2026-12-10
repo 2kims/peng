@@ -110,6 +110,8 @@ type Outcome struct {
 type CmdEngine struct {
 	EngineName string
 	Path       string
+	// Env is added to the engine's environment (tests only).
+	Env []string
 }
 
 // Name implements Engine.
@@ -148,7 +150,7 @@ func (e *CmdEngine) runOnce(ctx context.Context, inv Invocation) Outcome {
 	defer cancel()
 	cmd := exec.Command(e.Path, inv.Args...)
 	cmd.Dir = inv.Dir
-	cmd.Env = engineEnv()
+	cmd.Env = append(engineEnv(), e.Env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -295,6 +297,14 @@ func BuildRust(ctx context.Context, profile RustProfile) (string, error) {
 		return "", errors.New("difftest: cargo reported no peng-migrate executable")
 	}
 	want := filepath.Join(root, "rs", "target")
+	// Compare resolved paths: a temp root may be reached through a
+	// symlink (/var -> /private/var on macOS).
+	if r, err := filepath.EvalSymlinks(want); err == nil {
+		want = r
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
 	if rel, err := filepath.Rel(want, exe); err != nil || strings.HasPrefix(rel, "..") {
 		return "", fmt.Errorf("difftest: cargo built %s outside the worktree's target dir %s", exe, want)
 	}

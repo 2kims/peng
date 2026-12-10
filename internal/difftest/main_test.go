@@ -24,6 +24,15 @@ var built struct {
 }
 
 func TestMain(m *testing.M) {
+	// The test binary doubles as a misbehaving engine for the planted
+	// process divergences (see TestDiff_DetectsPlantedDivergence).
+	switch os.Getenv("DIFFTEST_HELPER") {
+	case "crash":
+		panic("difftest: planted engine crash")
+	case "hang":
+		time.Sleep(time.Hour)
+		os.Exit(0)
+	}
 	flag.Parse()
 	if p := rustProfile(); p != ProfileDebug && p != ProfileRelease {
 		fmt.Fprintf(os.Stderr, "difftest: -difftest.profile / PENG_DIFFTEST_PROFILE is %q, want debug or release\n", p)

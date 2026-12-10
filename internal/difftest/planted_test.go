@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/2kims/peng/sqlite"
 )
@@ -192,25 +193,18 @@ func TestDiff_DetectsPlantedDivergence(t *testing.T) {
 			t.Logf("reported:\n%s", Report(res, res.Diffs, ""))
 		})
 	}
-	// A crash and a hang are process divergences too (the JSON is
-	// missing as well, so only the process surface is required here).
+	// A crash and a hang are process divergences too: drift runs the test
+	// binary itself in a helper mode that panics or never returns (the
+	// JSON is missing as well, so only the process surface is required).
+	helper := func(mode string, timeout time.Duration) func(inner Engine) Engine {
+		return func(inner Engine) Engine {
+			return &divertEngine{inner: inner, op: "drift", timeout: timeout,
+				alt: &CmdEngine{EngineName: mode, Path: os.Args[0], Env: []string{"DIFFTEST_HELPER=" + mode}}}
+		}
+	}
 	for name, wrap := range map[string]func(inner Engine) Engine{
-		"process_crash": func(inner Engine) Engine {
-			return &plantEngine{inner: inner, pre: func(inv Invocation) Invocation {
-				if inv.Command() == "drift" {
-					inv.Started = func(p *os.Process) { _ = p.Kill() }
-				}
-				return inv
-			}}
-		},
-		"process_hang": func(inner Engine) Engine {
-			return &plantEngine{inner: inner, pre: func(inv Invocation) Invocation {
-				if inv.Command() == "drift" {
-					inv.Timeout = 1
-				}
-				return inv
-			}}
-		},
+		"process_crash": helper("crash", 0),
+		"process_hang":  helper("hang", 2*time.Second),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -231,4 +225,24 @@ func TestDiff_DetectsPlantedDivergence(t *testing.T) {
 			t.Logf("reported:\n%s", Report(res, res.Diffs, ""))
 		})
 	}
+}
+
+// divertEngine runs one command with another engine (and an optional
+// deadline) and every other command with inner.
+type divertEngine struct {
+	inner, alt Engine
+	op         string
+	timeout    time.Duration
+}
+
+func (d *divertEngine) Name() string { return d.inner.Name() + "+divert" }
+
+func (d *divertEngine) Run(ctx context.Context, inv Invocation) Outcome {
+	if inv.Command() != d.op {
+		return d.inner.Run(ctx, inv)
+	}
+	if d.timeout > 0 {
+		inv.Timeout = d.timeout
+	}
+	return d.alt.Run(ctx, inv)
 }

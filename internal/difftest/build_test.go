@@ -56,6 +56,9 @@ func TestDiff_BuildsEngineFromWorktree(t *testing.T) {
 		t.Fatalf("BuildRust: %v", err)
 	}
 	wantDir := filepath.Join(root, "rs", "target", string(rustProfile()))
+	if r, err := filepath.EvalSymlinks(wantDir); err == nil {
+		wantDir = r
+	}
 	if filepath.Dir(exe) != wantDir {
 		t.Fatalf("peng-migrate built at %s, want it in %s", exe, wantDir)
 	}
