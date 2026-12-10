@@ -36,4 +36,4 @@ required_tests:
   - 'sqlite\.TestBookkeeping_AppliedAtRoundTripsUTC$'
   - 'cli\.TestOpenProvider_SQLiteOpensLazily$'
   - 'cli\.TestServe_LiveDSNSQLiteGoesThroughOpenProvider$'
-  - 'conformance\.TestConformance/sqlite/.+'
+  - 'conformance\.TestConformanceSQLite/sqlite/.+'
