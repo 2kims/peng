@@ -1,8 +1,8 @@
 # peng
 
-A Postgres migration + seed tool, with sqlc generating the type-safe glue and an MCP server so LLMs can drive the whole thing.
+A Postgres and SQLite migration + seed tool, with sqlc generating the type-safe glue and an MCP server so LLMs can drive the whole thing.
 
-**Status:** v0.2.1, Postgres only.
+**Status:** v0.2.1 (Postgres). SQLite support is unreleased; see [docs/sqlite.md](docs/sqlite.md).
 
 ## Why
 
@@ -62,7 +62,21 @@ p, _ := pg.NewProvider(peng.Config{Dialect: peng.DialectPostgres}, pool)
 p.Up(ctx)
 ```
 
-peng's root package holds dialect-agnostic types (`Config`, `Migration`, `MigrationStatus`, `SeedStatus`, …); per-dialect packages (`peng/pg`, future `peng/sqlite`) hold the concrete `Provider` and store implementations.
+For SQLite, use `peng/sqlite` (pure Go, no cgo):
+
+```go
+import (
+    "github.com/2kims/peng"
+    "github.com/2kims/peng/sqlite"
+)
+
+dsn, _ := sqlite.NormalizeDSN("app.db", projectRoot)
+p, _ := sqlite.NewProvider(peng.Config{Dialect: peng.DialectSQLite}, dsn)
+defer p.Close()
+p.Up(ctx)
+```
+
+peng's root package holds dialect-agnostic types (`Config`, `Migration`, `MigrationStatus`, `SeedStatus`, …); per-dialect packages (`peng/pg`, `peng/sqlite`) hold the concrete `Provider` and store implementations.
 
 Seeds are intentionally a CLI-only concept. If you need data fixtures from inside your own Go program, write SQL directly against the pool — there's no library API for seeds.
 
@@ -120,6 +134,8 @@ peng seed status
 ```
 
 See `examples/03-saas/` for a fully working project with a bcrypt-seeded admin user.
+
+For SQLite, start with `peng init --dialect=sqlite` and set `PENG_DATABASE_URL=sqlite:dev.db`; everything else is the same. See [docs/sqlite.md](docs/sqlite.md) and `examples/05-sqlite/`.
 
 ## Directory layout in your project
 

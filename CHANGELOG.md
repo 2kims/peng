@@ -6,7 +6,39 @@ All notable changes to peng are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **SQLite support** ([docs/sqlite.md](docs/sqlite.md)). Set
+  `dialect: sqlite` (or run `peng init --dialect=sqlite`) and point
+  `database_url` at a file. The driver is pure Go (`modernc.org/sqlite`),
+  so peng and the seed runner still build without cgo. Migrations, SQL
+  and Go seeds, drift, squash, schema dump/diff/preview, `peng serve`,
+  the TUI and MCP all work on SQLite; `adopt --mode=baseline` stays
+  Postgres-only.
+  - Each migration runs in one transaction with its bookkeeping row.
+    Files containing their own `BEGIN`/`COMMIT`, `VACUUM` or
+    transaction-incompatible PRAGMAs are rejected.
+  - Foreign keys are on. A migration opts out for a table rebuild with
+    `-- peng:foreign_keys off` on its first line; peng still fails it
+    if it introduces new violations.
+  - Concurrent runs are serialized by a `<database>.peng-lock` file
+    lock.
+  - Relative database paths resolve against the project root, and
+    read-only commands never create the database file.
+  - Go seeds for SQLite take `*sql.DB`.
+- `peng.DialectFromDSN` infers the dialect from a connection string;
+  `peng serve --live-dsn` uses it.
+- Library: new `peng/sqlite` package; `peng.SQLRunner`,
+  `peng.Describer`, `peng.Scratcher` and `peng.BaselineWrapper`
+  capability interfaces. `peng.Seed`, `SeedKind` and `DiscoverSeeds`
+  moved to the root package; the `pg` names remain as aliases.
+
 ### Fixed
+
+- `peng schema preview` no longer leaks the temporary scratch database
+  when the request is cancelled, and reports a failure to drop it.
+- `peng schema preview --live-dsn` now builds its scratch copy from the
+  `--live-dsn` database instead of the configured one.
 
 - The Homebrew cask metadata now declares the Apache-2.0 license (it
   still said MIT after the relicense).
