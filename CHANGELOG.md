@@ -54,6 +54,11 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- SQLite foreign-keys-off checks on `WITHOUT ROWID` tables: a parent
+  named in a different case (`REFERENCES P` for table `p`) made every
+  row look orphaned, and a foreign key to the implicit primary key of a
+  missing parent table failed the migration with an error instead of
+  reporting the rows as violations.
 - SQLite: when a `-- peng:foreign_keys off` migration leaves an orphan in a
   column declared `DATE`, `DATETIME` or `TIMESTAMP`, the error now shows the
   stored value (`("2026-03-03")`) instead of the driver's time conversion

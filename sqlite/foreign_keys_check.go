@@ -138,26 +138,28 @@ func foreignKeyDefs(ctx context.Context, tx *sql.Tx, table string) (map[int64]fk
 // WITHOUT ROWID table: child rows whose (non-NULL) key has no match in
 // the parent, or every such row when the parent table is missing.
 func danglingWithoutRowid(ctx context.Context, tx *sql.Tx, table, parent string, fkid int64, def fkDef, out fkViolations) error {
-	to := def.to
-	if hasEmpty(to) {
-		pk, err := primaryKeyColumns(ctx, tx, parent)
-		if err != nil {
-			return err
-		}
-		if len(pk) != len(def.from) {
-			return fmt.Errorf("parent %s has %d primary key column(s), the foreign key has %d", parent, len(pk), len(def.from))
-		}
-		to = pk
-	}
 	var where []string
 	for _, c := range def.from {
 		where = append(where, "c."+fkQuoteIdent(c)+" IS NOT NULL")
 	}
+	// SQLite resolves the REFERENCES name case-insensitively (ASCII), so
+	// "REFERENCES P" names table p.
 	var parentExists int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'table' AND name = ?", parent).Scan(&parentExists); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE", parent).Scan(&parentExists); err != nil {
 		return err
 	}
 	if parentExists > 0 {
+		to := def.to
+		if hasEmpty(to) {
+			pk, err := primaryKeyColumns(ctx, tx, parent)
+			if err != nil {
+				return err
+			}
+			if len(pk) != len(def.from) {
+				return fmt.Errorf("parent %s has %d primary key column(s), the foreign key has %d", parent, len(pk), len(def.from))
+			}
+			to = pk
+		}
 		var match []string
 		for i, c := range def.from {
 			match = append(match, "p."+fkQuoteIdent(to[i])+" = c."+fkQuoteIdent(c))
