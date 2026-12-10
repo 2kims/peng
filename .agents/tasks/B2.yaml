@@ -1,0 +1,27 @@
+id: B2
+title: SQLite schema diff, preview, apply, scratch and squash
+owns:
+  - "sqlite/scratch.go"
+  - "sqlite/scratch_test.go"
+  - "sqlite/diff.go"
+  - "sqlite/diff_test.go"
+  - "sqlite/schema_apply.go"
+  - "sqlite/schema_apply_test.go"
+  - "sqlite/baseline.go"
+  - "sqlite/baseline_test.go"
+  - "cli/sqlite_schema_integration_test.go"
+must_pass:
+  - "test -z \"$(go list -deps ./sqlite/ | /usr/bin/grep -E 'jackc/pgx|2kims/peng/pg$')\""
+required_tests:
+  - 'sqlite\.TestWithScratch_CopiesLiveAndRemovesFile$'
+  - 'sqlite\.TestWithScratch_MissingLiveGivesEmptyScratch$'
+  - 'sqlite\.TestWithScratch_RemovesFileOnError$'
+  - 'sqlite\.TestSchemaDiff_PendingMigrationShowsUp$'
+  - 'sqlite\.TestSchemaDiff_NoPendingIsEmpty$'
+  - 'sqlite\.TestSchemaPreview_LiveUnchanged$'
+  - 'sqlite\.TestSchemaPreviewModels_BeforeAfter$'
+  - 'sqlite\.TestSchemaApply_RecreatesSchemaAndBackfillsBookkeeping$'
+  - 'sqlite\.TestSchemaApply_RejectsOtherDialect$'
+  - 'sqlite\.TestWrapBaseline_Replays$'
+  - 'cli\.TestSQLite_SquashRoundTrip$'
+  - 'cli\.TestSQLite_SchemaPreviewCommand$'

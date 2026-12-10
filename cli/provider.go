@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/2kims/peng"
 )
@@ -28,4 +29,27 @@ type Provider interface {
 type queryRunProvider interface {
 	Provider
 	RunQuery(ctx context.Context, sql string, args []any) (*peng.QueryResult, error)
+}
+
+// withProviderScratch runs fn against a temporary scratch database
+// that p creates next to liveDSN and removes afterwards. Providers
+// opt in by implementing peng.Scratcher; op names the command in the
+// error returned when p doesn't.
+func withProviderScratch(ctx context.Context, op string, p Provider, liveDSN string, fn func(scratchDSN string) error) error {
+	s, ok := p.(peng.Scratcher)
+	if !ok {
+		return fmt.Errorf("%s: this dialect's Provider cannot create a temporary scratch database (no peng.Scratcher); pass --scratch-dsn explicitly", op)
+	}
+	return s.WithScratch(ctx, liveDSN, fn)
+}
+
+// wrapBaseline turns a schema dump into the body of a baseline
+// migration using p's peng.BaselineWrapper; op names the command in
+// the error returned when p doesn't implement it.
+func wrapBaseline(op string, p Provider, dump string) (string, error) {
+	bw, ok := p.(peng.BaselineWrapper)
+	if !ok {
+		return "", fmt.Errorf("%s: this dialect's Provider does not implement peng.BaselineWrapper (needed to write a baseline migration)", op)
+	}
+	return bw.WrapBaseline(dump), nil
 }

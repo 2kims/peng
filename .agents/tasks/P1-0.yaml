@@ -1,0 +1,27 @@
+id: P1-0
+title: Freeze the dialect-neutral interfaces (coordinator)
+coordinator_task: true
+owns:
+  - "config.go"
+  - "dialect_test.go"
+  - "seed.go"
+  - "capabilities.go"
+  - "pg/seed.go"
+  - "pg/sqlrunner.go"
+  - "sqlite/**"
+  - "internal/conformance/**"
+  - "docs/sqlite-design-WIP.md"
+  - "go.mod"
+  - "go.sum"
+forbidden:
+  - "internal/baseline/**"
+  - "internal/tools/**"
+required_tests:
+  - 'sqlite\.TestNormalizeDSN_Forms$'
+  - 'sqlite\.TestOpen_CreateAndMissing$'
+  - 'peng\.TestDialectFromDSN$'
+# Decision (coordinator): seed types moved to package peng with
+# aliases left in pg. Source-compatible (pg.Seed etc. still resolve to
+# identical types); apidiff reports alias moves as changes.
+apidiff_allow:
+  - '^- (DiscoverSeeds|Seed|SeedGo|SeedKind|SeedRunner|SeedSQL|WithSeedRunner): changed from'

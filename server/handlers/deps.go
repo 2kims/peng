@@ -3,16 +3,21 @@ package handlers
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/2kims/peng"
 	"github.com/2kims/peng/eventbus"
 )
 
-// Provider is the slice of *pg.Provider's API that the server handlers
-// actually call. Keeping it as an interface lets tests stub it with a
-// fake and keeps the handlers package free of the pg → pgx dep graph
+// Provider is the slice of a dialect Provider's API (*pg.Provider,
+// *sqlite.Provider, ...) that the server handlers actually call. It is
+// built from the dialect-neutral capabilities in the root package, so
+// the handlers package never imports a dialect package or its driver
 // (handlers only need this shape; serve.go wires the concrete provider).
+// Keeping it as an interface also lets tests stub it with a fake.
 type Provider interface {
+	peng.SQLRunner
+	peng.Describer
+	peng.Scratcher
+
 	Status(ctx context.Context) ([]peng.MigrationStatus, error)
 	Drift(ctx context.Context) (peng.DriftReport, error)
 	SchemaModel(ctx context.Context) (*peng.Schema, error)
@@ -21,7 +26,6 @@ type Provider interface {
 	// typed before/after schema models. Used by peng-tui's diagram-diff
 	// modal (Phase 4); other consumers can keep using SchemaPreview.
 	SchemaPreviewModels(ctx context.Context, liveDSN, scratchDSN string) (diff string, before, after *peng.Schema, err error)
-	Pool() *pgxpool.Pool
 	Close()
 }
 

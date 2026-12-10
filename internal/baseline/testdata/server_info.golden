@@ -1,0 +1,11 @@
+{
+  "body": {
+    "dialect": "postgres",
+    "has_scratch": false,
+    "live_dsn_summary": "",
+    "locker": "advisory",
+    "migrations_dir": ".peng/migrations",
+    "seeds_dir": ".peng/seeds"
+  },
+  "status": 200
+}

@@ -9,8 +9,9 @@ use crate::wire::Schema;
 
 #[derive(Debug, Clone)]
 pub enum NodeKind {
-    /// A Postgres schema namespace (e.g. `public`). Acts as a top-level
-    /// group; one per distinct namespace in the wire data.
+    /// A schema namespace (`public` on Postgres, `main` on SQLite).
+    /// Acts as a top-level group; one per distinct namespace in the
+    /// wire data.
     SchemaGroup {
         name: String,
     },
@@ -73,9 +74,11 @@ struct Buckets {
     enums: Vec<usize>,
 }
 
-fn nsname(s: &str) -> &str {
+/// The group an entity is listed under: its own namespace, or the
+/// document's default namespace when the wire field is empty.
+fn nsname<'a>(s: &'a str, default_ns: &'a str) -> &'a str {
     if s.is_empty() {
-        "public"
+        default_ns
     } else {
         s
     }
@@ -83,6 +86,8 @@ fn nsname(s: &str) -> &str {
 
 impl TreeBuilder {
     pub fn build(schema: &Schema) -> Vec<TreeNode> {
+        let default_ns = schema.default_namespace();
+        let default_ns = default_ns.as_str();
         // Group every entity by its schema namespace. Preserves wire
         // order within each kind. We use a Vec-of-(name, Buckets) and
         // not a HashMap so iteration order matches the order the
@@ -97,19 +102,19 @@ impl TreeBuilder {
             }
         };
         for (i, t) in schema.tables.iter().enumerate() {
-            let pos = bucket(&mut by_schema, nsname(&t.schema));
+            let pos = bucket(&mut by_schema, nsname(&t.schema, default_ns));
             by_schema[pos].1.tables.push(i);
         }
         for (i, v) in schema.views.iter().enumerate() {
-            let pos = bucket(&mut by_schema, nsname(&v.schema));
+            let pos = bucket(&mut by_schema, nsname(&v.schema, default_ns));
             by_schema[pos].1.views.push(i);
         }
         for (i, f) in schema.functions.iter().enumerate() {
-            let pos = bucket(&mut by_schema, nsname(&f.schema));
+            let pos = bucket(&mut by_schema, nsname(&f.schema, default_ns));
             by_schema[pos].1.functions.push(i);
         }
         for (i, e) in schema.enums.iter().enumerate() {
-            let pos = bucket(&mut by_schema, nsname(&e.schema));
+            let pos = bucket(&mut by_schema, nsname(&e.schema, default_ns));
             by_schema[pos].1.enums.push(i);
         }
 
@@ -184,5 +189,105 @@ fn push_category(
             parent: Some(cat_id),
         });
         nodes[cat_id].children.push(leaf_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::fixtures::sqlite_schema;
+
+    fn group_name(n: &TreeNode) -> Option<&str> {
+        match &n.kind {
+            NodeKind::SchemaGroup { name } => Some(name.as_str()),
+            _ => None,
+        }
+    }
+
+    fn category(n: &TreeNode) -> Option<(&str, usize)> {
+        match &n.kind {
+            NodeKind::Category { label, count } => Some((label.as_str(), *count)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn sqlite_schema_tree_lists_tables_under_main() {
+        let schema = sqlite_schema();
+        let nodes = TreeBuilder::build(&schema);
+
+        // Exactly one top-level group, named after the document's only
+        // namespace: "main", never "public".
+        let groups: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i].depth == 0).collect();
+        assert_eq!(groups.len(), 1, "one schema group");
+        let main = groups[0];
+        assert_eq!(group_name(&nodes[main]), Some("main"));
+        assert!(nodes.iter().all(|n| group_name(n) != Some("public")));
+
+        // Categories under main: Tables (2) and Views (1). No empty
+        // Functions / Enums headers.
+        let cats: Vec<(&str, usize)> = nodes[main]
+            .children
+            .iter()
+            .map(|&c| category(&nodes[c]).expect("child of group is a category"))
+            .collect();
+        assert_eq!(cats, vec![("Tables", 2), ("Views", 1)]);
+
+        // The Tables category holds both tables, each pointing back at
+        // a table whose schema is "main".
+        let tables_cat = nodes[main].children[0];
+        let table_names: Vec<String> = nodes[tables_cat]
+            .children
+            .iter()
+            .map(|&c| match nodes[c].kind {
+                NodeKind::Table { idx } => {
+                    assert_eq!(schema.tables[idx].schema, "main");
+                    assert_eq!(nodes[c].parent, Some(tables_cat));
+                    schema.tables[idx].name.clone()
+                }
+                ref k => panic!("expected table leaf, got {k:?}"),
+            })
+            .collect();
+        assert_eq!(table_names, vec!["authors", "books"]);
+        assert_eq!(nodes[tables_cat].parent, Some(main));
+    }
+
+    #[test]
+    fn sqlite_schema_empty_namespace_groups_under_document_default() {
+        // Same SQLite document, but the introspector left one table's
+        // schema blank: it must join "main", not a phantom "public".
+        let mut schema = sqlite_schema();
+        schema.tables[1].schema.clear();
+        let nodes = TreeBuilder::build(&schema);
+        let groups: Vec<&str> = nodes.iter().filter_map(group_name).collect();
+        assert_eq!(groups, vec!["main"]);
+        let tables_cat = nodes
+            .iter()
+            .find(|n| matches!(category(n), Some(("Tables", _))))
+            .expect("tables category");
+        assert_eq!(category(tables_cat), Some(("Tables", 2)));
+    }
+
+    #[test]
+    fn postgres_empty_namespace_still_groups_under_public() {
+        let schema: Schema = serde_json::from_str(
+            r#"{"version":1,"dialect":"postgres","tables":[
+                {"schema":"public","name":"a","columns":[]},
+                {"schema":"","name":"b","columns":[]},
+                {"schema":"audit","name":"c","columns":[]}]}"#,
+        )
+        .unwrap();
+        let nodes = TreeBuilder::build(&schema);
+        let groups: Vec<&str> = nodes.iter().filter_map(group_name).collect();
+        assert_eq!(groups, vec!["public", "audit"]);
+        let public_tables = nodes[0].children[0];
+        assert_eq!(category(&nodes[public_tables]), Some(("Tables", 2)));
+    }
+
+    #[test]
+    fn schema_with_no_objects_builds_empty_tree() {
+        let schema: Schema =
+            serde_json::from_str(r#"{"version":1,"dialect":"sqlite","tables":null}"#).unwrap();
+        assert!(TreeBuilder::build(&schema).is_empty());
     }
 }

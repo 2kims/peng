@@ -1,0 +1,16 @@
+id: B1
+title: SQLite schema model and deterministic schema dump
+owns:
+  - "sqlite/schema_model.go"
+  - "sqlite/schema_model_test.go"
+  - "sqlite/dump.go"
+  - "sqlite/dump_test.go"
+  - "sqlite/testdata/schema/**"
+required_tests:
+  - 'sqlite\.TestSchemaModel_Fixture$'
+  - 'sqlite\.TestSchemaModel_MatchesSQLite3CLI$'
+  - 'sqlite\.TestSchemaModel_ExcludesInternalTables$'
+  - 'sqlite\.TestSchemaModel_EmptyDatabase$'
+  - 'sqlite\.TestDumpSchema_Deterministic$'
+  - 'sqlite\.TestDumpSchema_RoundTrip$'
+  - 'sqlite\.TestDumpSchema_ExcludesInternalObjects$'

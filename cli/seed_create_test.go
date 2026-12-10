@@ -3,6 +3,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,5 +94,68 @@ func TestRunSeedCreate_ErrorsOnDuplicate(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("expected 'already exists' error, got: %v", err)
+	}
+}
+
+func TestSeedCreate_GoSQLiteTemplate(t *testing.T) {
+	dir := withTempProject(t, "testmod")
+	if err := runInitTo(&bytes.Buffer{}, []string{"--dialect=sqlite"}); err != nil {
+		t.Fatal(err)
+	}
+	// seed create must work offline: no database_url in the env.
+	t.Setenv("PENG_DATABASE_URL", "")
+
+	var buf bytes.Buffer
+	if err := runSeedCreateTo(context.Background(), &buf, []string{"--go", "--skip-generate", "demo_users"}); err != nil {
+		t.Fatal(err)
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, ".peng", "seeds", "*_demo_users"))
+	if len(matches) != 1 {
+		t.Fatalf("expected 1 seed dir, got %d", len(matches))
+	}
+	body := readFile(t, filepath.Join(matches[0], "seed.go"))
+	for _, want := range []string{
+		"package demo_users",
+		`"database/sql"`,
+		"func Run(ctx context.Context, db *sql.DB) error",
+		"db.BeginTx(ctx, nil)",
+		"defer tx.Rollback()",
+		"tx.Commit()",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("sqlite seed.go missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "pgx") {
+		t.Errorf("sqlite seed.go must not mention pgx:\n%s", body)
+	}
+
+	// The scaffold is valid Go on its own.
+	fset := token.NewFileSet()
+	if _, err := parser.ParseFile(fset, "seed.go", body, parser.AllErrors); err != nil {
+		t.Errorf("sqlite seed.go does not parse: %v\n%s", err, body)
+	}
+
+	// The sqlc config written alongside uses the sqlite engine.
+	cfg := readFile(t, filepath.Join(dir, ".peng", "sqlc.yaml"))
+	if !strings.Contains(cfg, "engine: sqlite") || strings.Contains(cfg, "sql_package") {
+		t.Errorf("sqlc.yaml for a sqlite project should use engine: sqlite without sql_package:\n%s", cfg)
+	}
+}
+
+func TestSeedCreate_GoPostgresTemplateUnchanged(t *testing.T) {
+	dir := withTempProject(t, "testmod")
+	if err := runInitTo(&bytes.Buffer{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSeedCreateTo(context.Background(), &bytes.Buffer{}, []string{"--go", "--skip-generate", "demo_users"}); err != nil {
+		t.Fatal(err)
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, ".peng", "seeds", "*_demo_users", "seed.go"))
+	if len(matches) != 1 {
+		t.Fatalf("expected 1 seed.go, got %d", len(matches))
+	}
+	if got := readFile(t, matches[0]); got != fmt.Sprintf(goSeedRunnerTemplate, "demo_users") {
+		t.Errorf("postgres seed.go changed:\n%s", got)
 	}
 }

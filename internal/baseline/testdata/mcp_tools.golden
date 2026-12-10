@@ -1,0 +1,210 @@
+=== drift_check
+Detect drift: applied migrations whose .up.sql file was modified after apply (checksum_changed), applied rows whose .up.sql is missing (orphaned), or pending migrations older than the current head (out_of_order). Returns an issues array.
+{
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+=== generate
+Regenerate the peng-managed sqlc config, the seed registry, and per-seed query.sql.go code. Idempotent.
+{
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+=== migrate_create
+Create a new migration pair (.up.sql + .down.sql) with empty templates. Name must be snake_case.
+{
+  "properties": {
+    "name": {
+      "description": "Snake-case identifier, e.g. add_users_table.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}
+=== migrate_down
+DESTRUCTIVE. Revert the most recently applied migration. Requires confirm:true.
+{
+  "properties": {
+    "confirm": {
+      "description": "Must be true. This operation reverts schema changes and may drop data.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "confirm"
+  ],
+  "type": "object"
+}
+=== migrate_redo
+DESTRUCTIVE. Revert the most recent migration, then reapply it. Useful when iterating on a migration's SQL. Requires confirm:true.
+{
+  "properties": {
+    "confirm": {
+      "description": "Must be true. The revert step runs the down SQL.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "confirm"
+  ],
+  "type": "object"
+}
+=== migrate_reset
+DESTRUCTIVE. Revert every applied migration in turn. Leaves the database at version zero. Requires confirm:true.
+{
+  "properties": {
+    "confirm": {
+      "description": "Must be true. This drops every peng-managed schema object.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "confirm"
+  ],
+  "type": "object"
+}
+=== migrate_status
+List every migration in the migrations directory with its applied state, applied_at timestamp, and duration.
+{
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+=== migrate_up
+Apply every pending migration in version order. Each migration runs in its own transaction along with its bookkeeping row.
+{
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+=== migrate_validate
+Validate the user's sqlc queries against the migrated schema by running sqlc compile. Returns sqlc's output verbatim on failure.
+{
+  "properties": {
+    "sqlc_config": {
+      "description": "Optional path to the project's sqlc.yaml. Defaults to ./sqlc.yaml.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+=== migrate_version
+Return the version string of the most recently applied migration, or empty if none have been applied.
+{
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+=== schema_apply
+DESTRUCTIVE. Apply a snapshot file to a FRESH database (refuses if peng_migrations has any rows). Backfills bookkeeping for every migration <= head_version. Requires confirm:true.
+{
+  "properties": {
+    "confirm": {
+      "description": "Must be true. This runs schema-level DDL against the target database.",
+      "type": "boolean"
+    },
+    "file": {
+      "description": "Snapshot file path. Defaults to peng/schema.sql.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "confirm"
+  ],
+  "type": "object"
+}
+=== schema_diff
+Diff the live database against what migrations declare. Applies migrations to a caller-provided scratch database, pg_dumps both, normalizes pg_dump noise, returns a unified diff. Empty diff = no drift. Requires pg_dump on PATH and a scratch_dsn pointing at an empty database (peng does not create or drop it).
+{
+  "properties": {
+    "live_dsn": {
+      "description": "DSN of the live database. Defaults to peng.yaml's database_url.",
+      "type": "string"
+    },
+    "scratch_dsn": {
+      "description": "DSN of an empty scratch database where migrations are applied for comparison.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "scratch_dsn"
+  ],
+  "type": "object"
+}
+=== schema_dump
+Snapshot the current schema to a file. Writes a peng-headered schema.sql containing the cumulative DDL (excluding peng bookkeeping tables). Requires pg_dump on PATH.
+{
+  "properties": {
+    "output": {
+      "description": "Path to write the snapshot. Defaults to peng/schema.sql.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+=== schema_preview
+Show what `peng up` would change without touching live. Mirrors the live database (schema + applied-migrations bookkeeping) onto a scratch database, captures the pre-state, applies pending migrations on scratch, captures the post-state, and returns a unified diff. Empty diff = no pending migrations or none have schema effects.
+{
+  "properties": {
+    "live_dsn": {
+      "description": "DSN of the live database. Defaults to peng.yaml's database_url.",
+      "type": "string"
+    },
+    "scratch_dsn": {
+      "description": "DSN of an empty scratch database.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "scratch_dsn"
+  ],
+  "type": "object"
+}
+=== seed_apply
+Run a registered seed. The peng_seeds bookkeeping table prevents re-runs by default; pass force:true to opt out. Either name or all is required.
+{
+  "properties": {
+    "all": {
+      "description": "Run every registered seed in version order.",
+      "type": "boolean"
+    },
+    "force": {
+      "description": "Re-run a seed even if it has already been applied.",
+      "type": "boolean"
+    },
+    "name": {
+      "description": "Seed name to run. Mutually exclusive with all.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+=== seed_create
+Scaffold a new seed package (query.sql + runner.go + sqlc-generated code). Name must be snake_case.
+{
+  "properties": {
+    "name": {
+      "description": "Snake-case identifier; doubles as the seed's Go package name.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}
+=== seed_status
+List every registered seed with its applied state and applied_at timestamp.
+{
+  "properties": {},
+  "required": [],
+  "type": "object"
+}

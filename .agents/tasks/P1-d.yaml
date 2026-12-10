@@ -1,0 +1,11 @@
+id: P1-d
+title: Conformance suite on Postgres, plus mutants proving it catches bugs
+owns:
+  - "internal/conformance/**"
+must_pass:
+  - "n=$(go test -count=1 -tags=integration -run 'TestConformance/postgres/' -v ./internal/conformance/ 2>&1 | grep -c -- '--- PASS: TestConformance/postgres/'); echo \"$n postgres cases passed\"; test \"$n\" -ge 30"
+  - "n=$(go test -count=1 -tags=integration -run 'TestMutants' -v ./internal/conformance/ 2>&1 | grep -c -- '--- PASS: TestMutants_EveryMutantIsCaught/'); echo \"$n mutants caught\"; test \"$n\" -ge 6"
+required_tests:
+  - 'internal/conformance\.TestConformance/postgres/.+'
+  - 'internal/conformance\.TestMutants_EveryMutantIsCaught$'
+  - 'internal/conformance\.TestExclusions_ParseAndApply$'

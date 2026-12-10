@@ -98,3 +98,29 @@ func TestCreateMigration_PartialFailureCleansUp(t *testing.T) {
 		t.Errorf("up.sql was not cleaned up after partial failure (stat err: %v)", err)
 	}
 }
+
+func TestCreateMigration_SameSecondGetsNextVersion(t *testing.T) {
+	dir := t.TempDir()
+	fixed := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	opts := &CreateMigrationOptions{Now: func() time.Time { return fixed }}
+	a, err := CreateMigration(dir, "first", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := CreateMigration(dir, "second", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Version != "20260102030405" || b.Version != "20260102030406" {
+		t.Fatalf("versions = %s, %s; want 20260102030405, 20260102030406", a.Version, b.Version)
+	}
+	// A clock behind the newest migration still yields a later version.
+	earlier := &CreateMigrationOptions{Now: func() time.Time { return fixed.Add(-time.Hour) }}
+	c, err := CreateMigration(dir, "third", earlier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Version != "20260102030407" {
+		t.Fatalf("version = %s, want 20260102030407", c.Version)
+	}
+}

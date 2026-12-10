@@ -1,10 +1,16 @@
 package peng
 
-import "fmt"
+import (
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+)
 
 // Supported dialects.
 const (
 	DialectPostgres = "postgres"
+	DialectSQLite   = "sqlite"
 )
 
 // Default paths used when Config fields are zero. The bookkeeping table
@@ -62,9 +68,57 @@ func (c Config) Validate() error {
 	switch c.Dialect {
 	case "":
 		return fmt.Errorf("peng: dialect is required")
-	case DialectPostgres:
+	case DialectPostgres, DialectSQLite:
 		return nil
 	default:
-		return fmt.Errorf("peng: unsupported dialect %q (supported: %q)", c.Dialect, DialectPostgres)
+		return fmt.Errorf("peng: unsupported dialect %q (supported: %q, %q)", c.Dialect, DialectPostgres, DialectSQLite)
 	}
+}
+
+// DialectFromDSN infers the dialect from a connection string, for
+// callers that receive a DSN without a peng.yaml (for example
+// `peng serve --live-dsn`). postgres:// and postgresql:// URLs and
+// libpq keyword/value DSNs ("host=... dbname=...") are Postgres; sqlite:,
+// sqlite3: and file: URLs, and paths ending in .db, .sqlite or
+// .sqlite3, are SQLite.
+func DialectFromDSN(dsn string) (string, error) {
+	d := strings.TrimSpace(dsn)
+	lower := strings.ToLower(d)
+	switch {
+	case d == "":
+		return "", fmt.Errorf("peng: empty DSN")
+	case strings.HasPrefix(lower, "postgres://"), strings.HasPrefix(lower, "postgresql://"):
+		return DialectPostgres, nil
+	case strings.HasPrefix(lower, "sqlite:"), strings.HasPrefix(lower, "sqlite3:"), strings.HasPrefix(lower, "file:"):
+		return DialectSQLite, nil
+	case keywordDSN.MatchString(d):
+		// libpq keyword/value form ("user=app dbname=x ..."), even when
+		// a value happens to end in .db.
+		return DialectPostgres, nil
+	}
+	path := lower
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		path = path[:i]
+	}
+	for _, ext := range []string{".db", ".sqlite", ".sqlite3"} {
+		if strings.HasSuffix(path, ext) {
+			return DialectSQLite, nil
+		}
+	}
+	return "", fmt.Errorf("peng: cannot infer dialect from DSN %q (use postgres://..., sqlite:<path> or file:<path>)", redactDSN(d))
+}
+
+// keywordDSN matches a libpq keyword/value connection string: it
+// starts with key=value.
+var keywordDSN = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\s*=`)
+
+// redactDSN hides a password in URL-style DSNs for error messages.
+func redactDSN(dsn string) string {
+	if u, err := url.Parse(dsn); err == nil && u.User != nil {
+		if _, has := u.User.Password(); has {
+			u.User = url.UserPassword(u.User.Username(), "xxxxx")
+			return u.String()
+		}
+	}
+	return dsn
 }

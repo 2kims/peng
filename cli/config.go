@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/2kims/peng"
-	"github.com/2kims/peng/pg"
+	"github.com/2kims/peng/sqlite"
 
 	"gopkg.in/yaml.v3"
 )
@@ -43,60 +40,53 @@ func loadFileConfig(path string) (*fileConfig, error) {
 	if c.DatabaseURL == "" {
 		return nil, fmt.Errorf("%s: database_url is required (empty after env expansion)", path)
 	}
+	if c.Dialect == peng.DialectSQLite {
+		root, err := projectRootFromConfigPath(path)
+		if err != nil {
+			return nil, err
+		}
+		dsn, err := normalizeDatabaseURL(c.Dialect, c.DatabaseURL, root)
+		if err != nil {
+			return nil, fmt.Errorf("%s: database_url: %w", path, err)
+		}
+		c.DatabaseURL = dsn
+	}
 	return &c, nil
 }
 
-// openPool opens a pgxpool against cfg.DatabaseURL and verifies
-// connectivity with a 5-second ping. Caller must Close the pool.
-func openPool(ctx context.Context, cfg *fileConfig) (*pgxpool.Pool, error) {
-	if cfg.Dialect != peng.DialectPostgres {
-		return nil, fmt.Errorf("no driver registered for dialect %q", cfg.Dialect)
-	}
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+// projectRootFromConfigPath returns the project root for a peng.yaml
+// path: the absolute parent of the .peng directory that holds it
+// (".peng/peng.yaml" -> the absolute form of "."). It is derived from
+// the config path, not the working directory, so `peng serve --config`
+// started elsewhere resolves the same files.
+func projectRootFromConfigPath(configPath string) (string, error) {
+	abs, err := filepath.Abs(configPath)
 	if err != nil {
-		return nil, fmt.Errorf("open pool: %w", err)
+		return "", fmt.Errorf("resolve %s: %w", configPath, err)
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := pool.Ping(pingCtx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("ping pool: %w", err)
-	}
-	return pool, nil
+	return filepath.Dir(filepath.Dir(abs)), nil
 }
 
-// openProvider opens a pool and constructs a dialect-specific
-// Provider. Caller must Close() the returned Provider — that closes
-// the underlying pool too.
-//
-// A SeedRunner is wired in lazily: if the prebuilt seed-runner binary
-// is present under .peng/bin/, Go seeds dispatch through it. When
-// the binary is missing the Provider still works for SQL seeds; Go
-// seeds will return pg.ErrNoSeedRunner with a "run peng build"
-// message.
+// normalizeDatabaseURL puts a DSN into the canonical form its dialect
+// expects. SQLite DSNs become absolute file: URIs (relative paths
+// resolve against baseDir; "" means the working directory). Postgres
+// and other DSNs are returned unchanged.
+func normalizeDatabaseURL(dialect, dsn, baseDir string) (string, error) {
+	if dialect != peng.DialectSQLite {
+		return dsn, nil
+	}
+	return sqlite.NormalizeDSN(dsn, baseDir)
+}
+
+// openProvider constructs the dialect-specific Provider for cfg. It
+// is the only place in the CLI that selects a provider by dialect.
+// Caller must Close() the returned Provider.
 func openProvider(ctx context.Context, cfg *fileConfig) (Provider, error) {
 	switch cfg.Dialect {
 	case peng.DialectPostgres:
-		pool, err := openPool(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-		opts := []pg.Option{}
-		pengDir := filepath.Dir(defaultConfigPath)
-		if runner, rerr := newExecSeedRunner(pengDir, cfg.DatabaseURL); rerr == nil {
-			opts = append(opts, pg.WithSeedRunner(runner))
-		}
-		p, err := pg.NewProvider(peng.Config{
-			Dialect:       cfg.Dialect,
-			MigrationsDir: cfg.MigrationsDir,
-			SeedsDir:      cfg.SeedsDir,
-			QueriesDir:    cfg.QueriesDir,
-		}, pool, opts...)
-		if err != nil {
-			pool.Close()
-			return nil, err
-		}
-		return p, nil
+		return openPostgresProvider(ctx, cfg)
+	case peng.DialectSQLite:
+		return openSQLiteProvider(ctx, cfg)
 	default:
 		return nil, fmt.Errorf("no provider registered for dialect %q", cfg.Dialect)
 	}

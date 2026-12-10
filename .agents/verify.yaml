@@ -1,0 +1,53 @@
+# Defaults merged into every task contract (.agents/tasks/<id>.yaml).
+# verifytask reads this file from the BASE commit; edits on a task
+# branch have no effect and fail the ownership check.
+
+forbidden:
+  - ".agents/**"
+  - ".github/**"
+  - "internal/tools/**"
+  - "internal/baseline/**"
+  - "internal/integtest/**"
+  - "internal/conformance/harness.go"
+  - "internal/conformance/exclusions.txt"
+  - "capabilities.go"
+  - "seed.go"
+  - "config.go"
+  - "sqlite/dsn.go"
+  - "pg/sqlrunner.go"
+  - "go.mod"
+  - "go.sum"
+  - "CHANGELOG.md"
+  - "docs/sqlite-design-WIP.md"
+
+must_pass:
+  - "go build ./..."
+  - "CGO_ENABLED=0 go build ./..."
+  - "GOOS=windows go build ./..."
+  - "go vet ./... && go vet -tags=integration ./..."
+  - "golangci-lint run"
+  - "! go list -deps ./... | grep -q 'mattn/go-sqlite3'"
+
+go_test:
+  - name: unit
+    args: ["-race", "./..."]
+    exclude_packages: ['/internal/tools/']
+  - name: integration
+    args: ["-race", "-tags=integration", "./..."]
+    exclude_packages: ['/internal/tools/']
+
+# Exported APIs that must stay backward compatible.
+apidiff:
+  - "github.com/2kims/peng"
+  - "github.com/2kims/peng/pg"
+  - "github.com/2kims/peng/generator"
+  - "github.com/2kims/peng/sqlite"
+
+# The Postgres baseline snapshots must run and pass for every task.
+required_tests:
+  - 'internal/baseline\.TestBaseline_InitTree$'
+  - 'internal/baseline\.TestBaseline_Scaffolds$'
+  - 'internal/baseline\.TestBaseline_SqlcConfig$'
+  - 'internal/baseline\.TestBaseline_SeedRunnerDispatcher$'
+  - 'internal/baseline\.TestBaseline_MCPToolList$'
+  - 'internal/baseline\.TestBaseline_ServerQueryAndInfo$'

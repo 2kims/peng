@@ -265,4 +265,3 @@ func rowCount(t *testing.T, pool *pgxpool.Pool, table string) int {
 	}
 	return n
 }
-

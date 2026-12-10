@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -66,6 +67,18 @@ func CreateMigration(dir, name string, opts *CreateMigrationOptions) (Migration,
 		now = opts.Now
 	}
 	version := now().UTC().Format("20060102150405")
+	// Two creates within the same second (or a clock behind the newest
+	// migration) would otherwise reuse or precede an existing version;
+	// versions must be unique and increase in creation order.
+	if latest, err := latestMigrationVersion(dir); err != nil {
+		return Migration{}, err
+	} else if latest != "" && version <= latest {
+		t, err := time.Parse("20060102150405", latest)
+		if err != nil {
+			return Migration{}, fmt.Errorf("parse migration version %q: %w", latest, err)
+		}
+		version = t.Add(time.Second).Format("20060102150405")
+	}
 
 	upSQL := fmt.Sprintf(CreateMigrationUpTemplate, name)
 	downSQL := fmt.Sprintf(CreateMigrationDownTemplate, name)
@@ -100,4 +113,28 @@ func CreateMigration(dir, name string, opts *CreateMigrationOptions) (Migration,
 		UpPath:   upPath,
 		DownPath: downPath,
 	}, nil
+}
+
+// latestMigrationVersion returns the largest 14-digit version prefix
+// among the migration files in dir ("" when there are none).
+func latestMigrationVersion(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", fmt.Errorf("read migrations dir: %w", err)
+	}
+	latest := ""
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || len(name) < 15 || name[14] != '_' || !strings.HasSuffix(name, ".sql") {
+			continue
+		}
+		v := name[:14]
+		if strings.Trim(v, "0123456789") != "" {
+			continue
+		}
+		if v > latest {
+			latest = v
+		}
+	}
+	return latest, nil
 }

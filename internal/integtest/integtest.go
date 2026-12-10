@@ -8,6 +8,7 @@ package integtest
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,9 @@ func StartPostgres(t *testing.T) *pgxpool.Pool {
 		if strings.Contains(err.Error(), "Docker not found") ||
 			strings.Contains(err.Error(), "Cannot connect to the Docker daemon") ||
 			strings.Contains(err.Error(), "failed to create Docker provider") {
+			if os.Getenv("PENG_REQUIRE_DB") == "1" {
+				t.Fatalf("docker unavailable and PENG_REQUIRE_DB=1: %v", err)
+			}
 			t.Skipf("docker unavailable for integration test: %v", err)
 		}
 		t.Fatalf("start postgres container: %v", err)
@@ -61,10 +65,21 @@ func StartPostgres(t *testing.T) *pgxpool.Pool {
 	}
 	t.Cleanup(pool.Close)
 
-	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := pool.Ping(pingCtx); err != nil {
-		t.Fatalf("ping pool: %v", err)
+	// The container's "ready" log line can land before the host port
+	// forward is live (Colima/Lima forward ports asynchronously), so a
+	// single ping races it. Retry until the deadline instead.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := pool.Ping(pingCtx)
+		cancel()
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("ping pool: %v", err)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	return pool
 }

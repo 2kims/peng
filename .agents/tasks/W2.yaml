@@ -1,0 +1,35 @@
+id: W2
+title: Integrated verification of wave 2 (P1-a..e, B1) merged on feat/sqlite
+coordinator_task: true
+owns:
+  - "**"
+must_pass:
+  - "cd peng-tui && cargo test sqlite_schema 2>&1 | /usr/bin/grep -E 'test result: ok. ([3-9]|[1-9][0-9]+) passed'"
+required_tests:
+  - 'cli\.TestBuild_SQLiteDispatcher$'
+  - 'cli\.TestBuild_SQLiteSeedRunnerRunsCGOFree$'
+  - 'cli\.TestInit_RejectsUnknownDialect$'
+  - 'cli\.TestInit_SQLiteDialect$'
+  - 'cli\.TestLoadFileConfig_PostgresURLUnchanged$'
+  - 'cli\.TestLoadFileConfig_SQLiteRelativePathResolvedToProjectRoot$'
+  - 'cli\.TestOpenProvider_SQLiteNotYetAvailable$'
+  - 'cli\.TestSchemaPreview_UsesProviderScratcher$'
+  - 'cli\.TestSeedCreate_GoSQLiteTemplate$'
+  - 'cli\.TestServe_LiveDSNSQLiteGoesThroughOpenProvider$'
+  - 'cli\.TestSquash_UsesProviderBaselineWrapper$'
+  - 'generator\.TestWriteConfig_SQLite$'
+  - 'internal/conformance\.TestConformance/postgres/.+'
+  - 'internal/conformance\.TestExclusions_ParseAndApply$'
+  - 'internal/conformance\.TestMutants_EveryMutantIsCaught$'
+  - 'server/handlers\.TestInfo_ReportsProviderDialectAndLock$'
+  - 'server/handlers\.TestQuery_OtherErrorReturns500$'
+  - 'server/handlers\.TestQuery_PassesRowLimitAndDefaults$'
+  - 'server/handlers\.TestQuery_SQLErrorReturns400WithCode$'
+  - 'server/handlers\.TestSchemaPreview_UsesProviderScratcher$'
+  - 'sqlite\.TestDumpSchema_Deterministic$'
+  - 'sqlite\.TestDumpSchema_ExcludesInternalObjects$'
+  - 'sqlite\.TestDumpSchema_RoundTrip$'
+  - 'sqlite\.TestSchemaModel_EmptyDatabase$'
+  - 'sqlite\.TestSchemaModel_ExcludesInternalTables$'
+  - 'sqlite\.TestSchemaModel_Fixture$'
+  - 'sqlite\.TestSchemaModel_MatchesSQLite3CLI$'

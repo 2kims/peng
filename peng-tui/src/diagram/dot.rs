@@ -229,4 +229,22 @@ mod tests {
         let (_, h_big) = node_cell_size_at_level(&big, DetailLevel::Full);
         assert!(h_big > h_small);
     }
+
+    #[test]
+    fn sqlite_schema_dot_input_includes_both_tables_and_edge() {
+        let schema = crate::wire::fixtures::sqlite_schema();
+        for level in DetailLevel::ALL {
+            let dot = build_dot_at_level(&schema, level);
+            assert!(dot.contains("\"main.authors\" [label="), "{level:?}: {dot}");
+            assert!(dot.contains("\"main.books\" [label="), "{level:?}: {dot}");
+            assert!(
+                dot.contains("\"main.books\" -> \"main.authors\";"),
+                "{level:?}: {dot}"
+            );
+            // Views are not diagram nodes; no namespace is invented.
+            assert!(!dot.contains("book_titles"));
+            assert!(!dot.contains("public"));
+            assert_eq!(dot.matches(" -> ").count(), 1);
+        }
+    }
 }

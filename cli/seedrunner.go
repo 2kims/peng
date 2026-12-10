@@ -12,12 +12,13 @@ import (
 	"runtime"
 
 	"github.com/2kims/peng"
-	"github.com/2kims/peng/pg"
 )
 
 // execSeedRunner is the default SeedRunner used by the peng CLI. It
 // exec()s the prebuilt seed-runner binary produced by `peng build`,
-// forwarding PENG_DSN so the subprocess can open its own pgx conn.
+// forwarding PENG_DSN so the subprocess can open its own connection
+// (pgx for Postgres; database/sql with modernc.org/sqlite for SQLite,
+// where PENG_DSN is the normalized DSN carrying peng's pragmas).
 //
 // The runner does not share the peng process's open Postgres
 // connection — Postgres can't pass a transaction across processes, and
@@ -40,8 +41,8 @@ func newExecSeedRunner(pengDir, dsn string) (*execSeedRunner, error) {
 	return &execSeedRunner{binPath: bin, dsn: dsn}, nil
 }
 
-// Run implements pg.SeedRunner.
-func (r *execSeedRunner) Run(ctx context.Context, seed pg.Seed) error {
+// Run implements peng.SeedRunner.
+func (r *execSeedRunner) Run(ctx context.Context, seed peng.Seed) error {
 	cmd := exec.CommandContext(ctx, r.binPath, "--seed="+seed.Name)
 	cmd.Env = append(os.Environ(), "PENG_DSN="+r.dsn)
 	if r.stdout != nil {

@@ -1,0 +1,11 @@
+id: C
+title: SQLite example project and Go-seed end-to-end
+owns:
+  - "examples/05-sqlite/**"
+  - "cli/sqlite_e2e_test.go"
+must_pass:
+  - "test -f examples/05-sqlite/README.md"
+required_tests:
+  - 'cli\.TestSQLiteE2E_InitMigrateGoSeed$'
+  - 'cli\.TestSQLiteE2E_GoSeedSeesForeignKeysOn$'
+  - 'cli\.TestSQLiteE2E_Example05$'

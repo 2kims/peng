@@ -1,0 +1,16 @@
+# Peng configuration.
+
+dialect: sqlite
+
+# database_url reads PENG_DATABASE_URL by default rather than the
+# generic DATABASE_URL so a direnv / .zshrc / .envrc for another
+# project doesn't quietly hijack peng. For SQLite it is a file path; a
+# relative path is resolved against the project root (the directory
+# that contains .peng/), whichever directory peng runs from:
+#
+#   PENG_DATABASE_URL=sqlite:bookshelf.db
+database_url: ${PENG_DATABASE_URL}
+
+# Defaults shown; uncomment to override:
+# migrations_dir: .peng/migrations
+# seeds_dir: .peng/seeds

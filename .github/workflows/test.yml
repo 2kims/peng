@@ -15,12 +15,26 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          # 1.25.11+ patches the crypto/x509 CVE govulncheck flags. The
+          # 1.25.14 is the newest 1.25 patch (stdlib security fixes). The
           # full patch version (not just "1.25") avoids drift when the
           # setup-go action's "latest 1.25.x" pointer changes.
-          go-version: '1.25.11'
+          go-version: '1.25.14'
+      # sqlc v1.30.0: the generate tests (they skip without it) and the
+      # bookkeeping-code check below need it on PATH.
+      - name: Install sqlc
+        run: |
+          curl -fsSL https://github.com/sqlc-dev/sqlc/releases/download/v1.30.0/sqlc_1.30.0_linux_amd64.tar.gz \
+            | sudo tar -xz -C /usr/local/bin sqlc
+          sqlc version
       - run: go build ./...
+      # SQLite support is pure Go: peng must keep building without cgo
+      # and for Windows.
+      - run: CGO_ENABLED=0 go build ./...
+      - run: GOOS=windows go build ./...
+      - run: "! go list -deps ./... | grep -q mattn/go-sqlite3"
       - run: go vet ./...
+      - name: Generated bookkeeping queries are up to date
+        run: sqlc diff
       - run: go test -race ./...
 
   lint:
@@ -29,7 +43,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.11'
+          go-version: '1.25.14'
       # @v7 of the action is required to install golangci-lint v2;
       # @v6 hard-rejects "v2.*" version strings.
       - uses: golangci/golangci-lint-action@v7
@@ -44,11 +58,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # Scan with the toolchain the release binaries are built with
+      # (release.yml). go.mod still declares Go 1.25 as the minimum for
+      # library users; the other jobs keep testing that floor. Go 1.25 is
+      # past end of life, so its stdlib fixes stop at 1.25.14.
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.11'
+          go-version: '1.26.12'
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
       - name: Run govulncheck
         run: govulncheck ./...
 
@@ -58,7 +76,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.11'
+          go-version: '1.25.14'
       # The runner image ships pg_dump 16, but the testcontainers Postgres
       # image is 17.x — pg_dump refuses to dump cross-major. Install the
       # matching pg_dump 17 from the official PostgreSQL apt repo, then
@@ -82,10 +100,37 @@ jobs:
         run: |
           which pg_dump
           pg_dump --version
+      - name: Install sqlc
+        run: |
+          curl -fsSL https://github.com/sqlc-dev/sqlc/releases/download/v1.30.0/sqlc_1.30.0_linux_amd64.tar.gz \
+            | sudo tar -xz -C /usr/local/bin sqlc
       - name: Run integration tests
         env:
           TESTCONTAINERS_RYUK_DISABLED: 'true'
+          # Fail (not skip) when Docker is unavailable, so a broken
+          # runner can't turn the whole integration suite green.
+          PENG_REQUIRE_DB: '1'
         run: go test -race -tags=integration ./...
+
+  # SQLite is pure Go, so its tests also run on Windows and macOS
+  # (file locking and path handling differ there).
+  sqlite-cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.14'
+      # TestSchemaModel_MatchesSQLite3CLI cross-checks the schema model
+      # against the sqlite3 CLI; Windows runners don't ship it.
+      - name: Install sqlite3 CLI (Windows)
+        if: runner.os == 'Windows'
+        run: choco install sqlite -y --no-progress
+      - run: go test -count=1 ./sqlite/... ./internal/conformance/
 
   example:
     runs-on: ubuntu-latest
@@ -93,7 +138,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.11'
+          go-version: '1.25.14'
       - name: Build SaaS example
         working-directory: examples/03-saas
         run: |

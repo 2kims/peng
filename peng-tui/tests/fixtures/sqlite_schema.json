@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "dialect": "sqlite",
+  "tables": [
+    {
+      "schema": "main",
+      "name": "authors",
+      "columns": [
+        {"name": "id", "type": "INTEGER", "nullable": false, "is_pk": true},
+        {"name": "name", "type": "TEXT", "nullable": false}
+      ],
+      "primary_key": ["id"]
+    },
+    {
+      "schema": "main",
+      "name": "books",
+      "columns": [
+        {"name": "id", "type": "INTEGER", "nullable": false, "is_pk": true},
+        {"name": "author_id", "type": "INTEGER", "nullable": false},
+        {"name": "title", "type": "TEXT", "nullable": true, "default": "'untitled'"}
+      ],
+      "primary_key": ["id"],
+      "indexes": [
+        {"name": "idx_books_author_id", "columns": ["author_id"]}
+      ]
+    }
+  ],
+  "views": [
+    {
+      "schema": "main",
+      "name": "book_titles",
+      "definition": "CREATE VIEW book_titles AS SELECT b.title, a.name FROM books b JOIN authors a ON a.id = b.author_id"
+    }
+  ],
+  "foreign_keys": [
+    {
+      "name": "fk_books_0",
+      "from_table": "main.books",
+      "from_columns": ["author_id"],
+      "to_table": "main.authors",
+      "to_columns": ["id"],
+      "on_delete": "CASCADE",
+      "on_update": "NO ACTION"
+    }
+  ]
+}

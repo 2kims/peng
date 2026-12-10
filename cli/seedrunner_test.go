@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/2kims/peng"
-	"github.com/2kims/peng/pg"
 )
 
 func TestFindSeedRunnerBinary_PrefersHostSuffixed(t *testing.T) {
@@ -168,7 +167,7 @@ func TestExecSeedRunner_PassesDSNAndArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = r.Run(context.Background(), pg.Seed{Name: "demo", Kind: pg.SeedGo})
+	err = r.Run(context.Background(), peng.Seed{Name: "demo", Kind: peng.SeedGo})
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}

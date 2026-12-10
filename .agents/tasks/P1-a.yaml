@@ -1,0 +1,13 @@
+id: P1-a
+title: Server handlers use dialect-neutral capabilities
+owns:
+  - "server/handlers/**"
+must_pass:
+  - "! go list -deps ./server/... | grep -q '^github.com/jackc/pgx'"
+  - "! go list -deps ./server/... | grep -qx 'github.com/2kims/peng/pg'"
+required_tests:
+  - 'server/handlers\.TestQuery_SQLErrorReturns400WithCode$'
+  - 'server/handlers\.TestQuery_OtherErrorReturns500$'
+  - 'server/handlers\.TestQuery_PassesRowLimitAndDefaults$'
+  - 'server/handlers\.TestInfo_ReportsProviderDialectAndLock$'
+  - 'server/handlers\.TestSchemaPreview_UsesProviderScratcher$'

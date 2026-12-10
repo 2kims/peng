@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 
-	"github.com/2kims/peng/pg"
 	"github.com/2kims/peng/server"
 )
 
@@ -96,12 +95,13 @@ func handleSchemaPreview(req *server.Request, d *Deps) server.Response {
 	}
 
 	// When the caller doesn't provide a scratch DSN (and the server
-	// isn't configured with one), auto-create a transient scratch DB
-	// on the same Postgres instance and drop it on completion. Mirrors
-	// what `peng schema preview` does in cli/schema.go.
+	// isn't configured with one), ask the Provider for a transient
+	// scratch database next to the live one (for Postgres, a temporary
+	// database on the same instance) which it removes on completion.
+	// Mirrors what `peng schema preview` does in cli/schema.go.
 	if scratch == "" {
 		var out any
-		err := pg.WithAutoScratch(req.Ctx, live, func(sc string) error {
+		err := d.Provider.WithScratch(req.Ctx, live, func(sc string) error {
 			v, err := doPreview(sc)
 			out = v
 			return err

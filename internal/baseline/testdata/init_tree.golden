@@ -1,0 +1,37 @@
+=== .peng/.gitignore
+# Compiled seed-runner binary (cross-arch outputs land here too).
+bin/
+# Generated dispatcher main rewritten on every `peng build`.
+cmd/seed-runner/
+# Resolved by `peng build` via go mod tidy.
+go.sum
+# Local-only env overrides — credentials, DSNs, etc. Don't commit.
+.env.local
+
+=== .peng/go.mod
+module peng-cli
+
+go 1.25
+
+require github.com/jackc/pgx/v5 v5.10.0
+
+=== .peng/migrations/.gitkeep
+
+=== .peng/peng.yaml
+# Peng configuration.
+
+dialect: postgres
+
+# database_url reads PENG_DATABASE_URL by default rather than the
+# generic DATABASE_URL so a direnv / .zshrc / .envrc for another
+# project doesn't quietly hijack peng (a common foot-gun on dev
+# machines that juggle several apps). Replace with $DATABASE_URL if
+# you'd rather share the var with the rest of your stack.
+database_url: ${PENG_DATABASE_URL}
+
+# Defaults shown; uncomment to override:
+# migrations_dir: .peng/migrations
+# seeds_dir: .peng/seeds
+
+=== .peng/seeds/.gitkeep
+

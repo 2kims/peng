@@ -11,7 +11,6 @@ import (
 	flag "github.com/spf13/pflag"
 
 	"github.com/2kims/peng"
-	"github.com/2kims/peng/pg"
 )
 
 // withProvider opens the peng.yaml config and the dialect-specific
@@ -150,10 +149,10 @@ func previewAndConfirm(ctx context.Context, p Provider, w io.Writer, r io.Reader
 }
 
 // diffPreviewAndConfirm renders a synthesized before/after schema
-// diff via pg.Provider.SchemaPreview, then prompts y/N. When
-// scratchDSN is empty, peng creates a temporary database on the
-// same server as the live DB (via pg.WithAutoScratch) and drops it
-// on return.
+// diff via the provider's SchemaPreview, then prompts y/N. When
+// scratchDSN is empty, the provider's peng.Scratcher creates a
+// temporary database next to the live DB (Postgres: on the same
+// server) and drops it on return.
 func diffPreviewAndConfirm(ctx context.Context, p Provider, w io.Writer, r io.Reader, scratchDSN string) (bool, error) {
 	pp, ok := p.(schemaPreviewProvider)
 	if !ok {
@@ -189,10 +188,15 @@ func diffPreviewAndConfirm(ctx context.Context, p Provider, w io.Writer, r io.Re
 		return render(scratchDSN)
 	}
 
-	// Auto-create scratch on the same server as live.
+	// Auto-create scratch on the same server as live. Check the
+	// capability first so the progress line isn't printed for a
+	// provider that can't make one.
+	if _, ok := p.(peng.Scratcher); !ok {
+		return false, fmt.Errorf("up --diff: this dialect's Provider cannot create a temporary scratch database (no peng.Scratcher); pass --scratch-dsn explicitly")
+	}
 	fmt.Fprintln(w, "→  Creating temporary scratch database on the same server...")
 	var confirmed bool
-	err = pg.WithAutoScratch(ctx, cfg.DatabaseURL, func(scratch string) error {
+	err = withProviderScratch(ctx, "up --diff", p, cfg.DatabaseURL, func(scratch string) error {
 		var inner error
 		confirmed, inner = render(scratch)
 		return inner
@@ -378,4 +382,3 @@ func runResetTo(ctx context.Context, w io.Writer, args []string) error {
 		return nil
 	})
 }
-

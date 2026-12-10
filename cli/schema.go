@@ -10,10 +10,15 @@ import (
 	flag "github.com/spf13/pflag"
 
 	"github.com/2kims/peng"
-	"github.com/2kims/peng/pg"
 )
 
 const defaultSchemaPath = "peng/schema.sql"
+
+// Seams for tests of the schema subcommands.
+var (
+	schemaLoadConfig = loadFileConfig
+	schemaOpen       = openProvider
+)
 
 // schemaDumpProvider is the Provider subset that schema dump uses.
 type schemaDumpProvider interface {
@@ -123,9 +128,9 @@ func runSchemaDiffTo(ctx context.Context, w io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
-	live := *liveDSN
-	if live == "" {
-		live = cfg.DatabaseURL
+	live, err := effectiveLiveDSN(cfg, *liveDSN)
+	if err != nil {
+		return err
 	}
 
 	p, err := openProvider(ctx, cfg)
@@ -164,16 +169,16 @@ func runSchemaPreviewTo(ctx context.Context, w io.Writer, args []string) error {
 		return err
 	}
 
-	cfg, err := loadFileConfig(defaultConfigPath)
+	cfg, err := schemaLoadConfig(defaultConfigPath)
 	if err != nil {
 		return err
 	}
-	live := *liveDSN
-	if live == "" {
-		live = cfg.DatabaseURL
+	live, err := effectiveLiveDSN(cfg, *liveDSN)
+	if err != nil {
+		return err
 	}
 
-	p, err := openProvider(ctx, cfg)
+	p, err := schemaOpen(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -202,13 +207,30 @@ func runSchemaPreviewTo(ctx context.Context, w io.Writer, args []string) error {
 	if *scratchDSN != "" {
 		return render(*scratchDSN)
 	}
-	// Auto-create scratch on the same server as live. Matches what
-	// `peng up --diff` does when --scratch-dsn is omitted; this lets
+	// Let the provider create a temporary scratch database next to
+	// live (Postgres: on the same server). Matches what `peng up
+	// --diff` does when --scratch-dsn is omitted; this lets
 	// `peng-tui`'s Diff Preview pane work without the user having to
 	// configure a scratch DSN up front.
-	return pg.WithAutoScratch(ctx, cfg.DatabaseURL, func(scratch string) error {
-		return render(scratch)
-	})
+	//
+	// The scratch is made next to the same live database SchemaPreview
+	// reads, so --live-dsn picks the server for both.
+	return withProviderScratch(ctx, "schema preview", p, live, render)
+}
+
+// effectiveLiveDSN returns the live database for schema diff/preview:
+// the --live-dsn flag when set (normalized like peng.yaml's URL for
+// dialects that need it, relative to the working directory), else
+// cfg.DatabaseURL, which loadFileConfig has already normalized.
+func effectiveLiveDSN(cfg *fileConfig, flagDSN string) (string, error) {
+	if flagDSN == "" {
+		return cfg.DatabaseURL, nil
+	}
+	dsn, err := normalizeDatabaseURL(cfg.Dialect, flagDSN, "")
+	if err != nil {
+		return "", fmt.Errorf("--live-dsn: %w", err)
+	}
+	return dsn, nil
 }
 
 func runSchemaApply(ctx context.Context, args []string) error {

@@ -12,7 +12,6 @@ import (
 
 	"github.com/2kims/peng"
 	"github.com/2kims/peng/generator"
-	"github.com/2kims/peng/pg"
 )
 
 func runSeed(ctx context.Context, args []string) error {
@@ -111,7 +110,11 @@ func runSeedCreateTo(ctx context.Context, w io.Writer, args []string) error {
 
 	version := time.Now().UTC().Format("20060102150405")
 	if *useGo {
-		return scaffoldGoSeed(ctx, w, seedsDir, migrationsDir, version, name, *skipGenerate)
+		dialect, err := detectProjectDialect()
+		if err != nil {
+			return fmt.Errorf("seed create: %w", err)
+		}
+		return scaffoldGoSeed(ctx, w, seedsDir, migrationsDir, version, name, dialect, *skipGenerate)
 	}
 	return scaffoldSQLSeed(w, seedsDir, version, name)
 }
@@ -130,7 +133,17 @@ func scaffoldSQLSeed(w io.Writer, seedsDir, version, name string) error {
 	return nil
 }
 
-func scaffoldGoSeed(ctx context.Context, w io.Writer, seedsDir, migrationsDir, version, name string, skipGenerate bool) error {
+// goSeedTemplateFor returns the seed.go template (a fmt format taking
+// the package name) for a dialect: Run(ctx, *pgx.Conn) for Postgres,
+// Run(ctx, *sql.DB) for SQLite (design decision D5).
+func goSeedTemplateFor(dialect string) string {
+	if dialect == peng.DialectSQLite {
+		return goSeedRunnerTemplateSQLite
+	}
+	return goSeedRunnerTemplate
+}
+
+func scaffoldGoSeed(ctx context.Context, w io.Writer, seedsDir, migrationsDir, version, name, dialect string, skipGenerate bool) error {
 	dir := filepath.Join(seedsDir, fmt.Sprintf("%s_%s", version, name))
 	if _, err := os.Stat(dir); err == nil {
 		return fmt.Errorf("seed create: %s already exists", dir)
@@ -141,7 +154,7 @@ func scaffoldGoSeed(ctx context.Context, w io.Writer, seedsDir, migrationsDir, v
 
 	seedPath := filepath.Join(dir, "seed.go")
 	queryPath := filepath.Join(dir, "query.sql")
-	if err := os.WriteFile(seedPath, []byte(fmt.Sprintf(goSeedRunnerTemplate, name)), 0o644); err != nil {
+	if err := os.WriteFile(seedPath, []byte(fmt.Sprintf(goSeedTemplateFor(dialect), name)), 0o644); err != nil {
 		return err
 	}
 	if err := os.WriteFile(queryPath, []byte(fmt.Sprintf(goSeedQueryTemplate, name)), 0o644); err != nil {
@@ -150,7 +163,7 @@ func scaffoldGoSeed(ctx context.Context, w io.Writer, seedsDir, migrationsDir, v
 	fmt.Fprintf(w, "  ✓  Created %s\n", seedPath)
 	fmt.Fprintf(w, "  ✓  Created %s\n", queryPath)
 
-	g := generator.New(seedsDir, migrationsDir)
+	g := generator.NewForDialect(seedsDir, migrationsDir, dialect)
 	if err := g.WriteConfig(); err != nil {
 		return fmt.Errorf("update sqlc config: %w", err)
 	}
@@ -299,13 +312,13 @@ func ensureSeedRunnerFresh(ctx context.Context, w io.Writer) error {
 	seedsDir, _ := resolveSeedsAndMigrationsDirs()
 	pengDir := filepath.Dir(seedsDir)
 
-	seeds, err := pg.DiscoverSeeds(seedsDir)
+	seeds, err := peng.DiscoverSeeds(seedsDir)
 	if err != nil {
 		return err
 	}
 	hasGo := false
 	for _, s := range seeds {
-		if s.Kind == pg.SeedGo {
+		if s.Kind == peng.SeedGo {
 			hasGo = true
 			break
 		}

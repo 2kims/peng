@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/2kims/peng"
+	"github.com/2kims/peng/pg"
 )
 
 type fakeSquashProvider struct {
@@ -41,6 +42,12 @@ func (f fakeSquashProvider) SchemaDump(context.Context, string) (*peng.Snapshot,
 }
 func (f fakeSquashProvider) SchemaDiff(context.Context, string, string) (string, error) {
 	return f.diff, nil
+}
+
+// WrapBaseline delegates to the real Postgres wrapper, so tests that
+// check the generated baseline see exactly what Postgres users get.
+func (f fakeSquashProvider) WrapBaseline(dump string) string {
+	return (&pg.Provider{}).WrapBaseline(dump)
 }
 func (f *fakeSquashProvider) ReplaceAppliedMigrations(_ context.Context, migs []peng.Migration) error {
 	f.replaced = append([]peng.Migration(nil), migs...)
@@ -470,4 +477,113 @@ func writeSquashTestMigration(t *testing.T, dir, version, name string) peng.Migr
 		UpPath:   upPath,
 		DownPath: downPath,
 	}
+}
+
+// customWrapSquashProvider overrides the fake's baseline wrapper with
+// a recognisable one, to prove squash uses the provider's wrapper.
+type customWrapSquashProvider struct {
+	*fakeSquashProvider
+	wrapped []string
+}
+
+func (p *customWrapSquashProvider) WrapBaseline(dump string) string {
+	p.wrapped = append(p.wrapped, dump)
+	return "-- wrapped by test provider\n" + dump + "-- end of test wrapper\n"
+}
+
+// noWrapSquashProvider can dump and check drift but has no
+// peng.BaselineWrapper.
+type noWrapSquashProvider struct {
+	Provider
+	inner *fakeSquashProvider
+}
+
+func (p noWrapSquashProvider) Drift(ctx context.Context) (peng.DriftReport, error) {
+	return p.inner.Drift(ctx)
+}
+func (p noWrapSquashProvider) SchemaDump(ctx context.Context, dsn string) (*peng.Snapshot, error) {
+	return p.inner.SchemaDump(ctx, dsn)
+}
+
+func TestSquash_UsesProviderBaselineWrapper(t *testing.T) {
+	setup := func(t *testing.T, mk func(*fakeSquashProvider) Provider) (string, peng.Migration) {
+		t.Helper()
+		migDir := filepath.Join(t.TempDir(), "migrations")
+		if err := os.MkdirAll(migDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		old := writeSquashTestMigration(t, migDir, "20240101000000", "first")
+		base := &fakeSquashProvider{
+			statuses:  []peng.MigrationStatus{{Migration: old, Applied: true}},
+			schemaSQL: "CREATE TABLE widgets (id bigint);\n",
+		}
+		p := mk(base)
+		withSquashTestSeams(t, time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC), func(ctx context.Context, fn func(*fileConfig, Provider, squashPlan) error) error {
+			plan, err := buildSquashPlan(ctx, p)
+			if err != nil {
+				return err
+			}
+			return fn(&fileConfig{Dialect: peng.DialectPostgres, DatabaseURL: "postgres://live", MigrationsDir: migDir}, p, plan)
+		})
+		return migDir, old
+	}
+	upPath := func(migDir string) string {
+		return filepath.Join(migDir, "20240102030405_squashed.up.sql")
+	}
+
+	t.Run("custom wrapper output is written verbatim", func(t *testing.T) {
+		var custom *customWrapSquashProvider
+		migDir, _ := setup(t, func(f *fakeSquashProvider) Provider {
+			custom = &customWrapSquashProvider{fakeSquashProvider: f}
+			return custom
+		})
+		if err := runSquashCreateTo(context.Background(), &bytes.Buffer{}, strings.NewReader(""), []string{"--confirm"}); err != nil {
+			t.Fatal(err)
+		}
+		if len(custom.wrapped) != 1 || custom.wrapped[0] != "CREATE TABLE widgets (id bigint);\n" {
+			t.Fatalf("WrapBaseline calls = %q, want one call with the schema dump", custom.wrapped)
+		}
+		up, err := os.ReadFile(upPath(migDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "-- wrapped by test provider\nCREATE TABLE widgets (id bigint);\n-- end of test wrapper\n"
+		if string(up) != want {
+			t.Fatalf("up.sql =\n%q\nwant\n%q", up, want)
+		}
+		if strings.Contains(string(up), "search_path") {
+			t.Fatalf("up.sql contains the Postgres wrapper, not the provider's:\n%s", up)
+		}
+	})
+
+	t.Run("postgres wrapper output is byte-identical", func(t *testing.T) {
+		migDir, _ := setup(t, func(f *fakeSquashProvider) Provider { return f })
+		if err := runSquashCreateTo(context.Background(), &bytes.Buffer{}, strings.NewReader(""), []string{"--confirm"}); err != nil {
+			t.Fatal(err)
+		}
+		up, err := os.ReadFile(upPath(migDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "CREATE TABLE widgets (id bigint);\n\n-- peng: restore search_path so replay bookkeeping resolves.\nSET search_path TO public;\n"
+		if string(up) != want {
+			t.Fatalf("up.sql =\n%q\nwant\n%q", up, want)
+		}
+	})
+
+	t.Run("provider without a wrapper fails before writing", func(t *testing.T) {
+		migDir, old := setup(t, func(f *fakeSquashProvider) Provider {
+			return noWrapSquashProvider{Provider: f, inner: f}
+		})
+		err := runSquashCreateTo(context.Background(), &bytes.Buffer{}, strings.NewReader(""), []string{"--confirm"})
+		if err == nil || !strings.Contains(err.Error(), "BaselineWrapper") {
+			t.Fatalf("expected BaselineWrapper error, got %v", err)
+		}
+		if _, err := os.Stat(upPath(migDir)); !os.IsNotExist(err) {
+			t.Fatalf("baseline should not be written, stat err = %v", err)
+		}
+		if _, err := os.Stat(old.UpPath); err != nil {
+			t.Fatalf("old migration should not be archived: %v", err)
+		}
+	})
 }

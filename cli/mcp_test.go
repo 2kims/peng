@@ -2,6 +2,9 @@ package cli
 
 import (
 	"context"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -173,6 +176,28 @@ func TestHandleSeedCreate_RejectsInvalidName(t *testing.T) {
 		map[string]any{"name": "Bad-Name"}))
 	if res == nil || !res.IsError {
 		t.Fatal("expected IsError for invalid name")
+	}
+}
+
+func TestHandleSeedCreate_SQLiteProjectGetsSQLiteTemplate(t *testing.T) {
+	withTempProject(t, "example.com/app")
+	if err := runInitTo(io.Discard, []string{"--dialect=sqlite"}); err != nil {
+		t.Fatal(err)
+	}
+	// The trailing regenerate step may fail without sqlc on PATH; the
+	// seed files are written before it, which is what this checks.
+	_, _ = emptyServer().handleSeedCreate(context.Background(), callToolReq("seed_create",
+		map[string]any{"name": "demo"}))
+	matches, err := filepath.Glob(".peng/seeds/*_demo/seed.go")
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("seed.go not created: %v %v", matches, err)
+	}
+	body, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "db *sql.DB") || strings.Contains(string(body), "pgx") {
+		t.Fatalf("expected the SQLite (database/sql) seed template, got:\n%s", body)
 	}
 }
 
