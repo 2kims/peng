@@ -111,7 +111,7 @@ per maximal invalid subsequence. Rust code converts with
 | `empty_migration` | a body is effectively empty | `file` |
 | `validation` | the validator rejected a body | `file`, `line`, `what` |
 | `directive` | a bad `-- peng:foreign_keys` directive | `file`, `line` |
-| `lock` | the lock could not be taken (timeout, cancellation, I/O) | `path`, `cancelled` |
+| `lock` | the lock could not be taken (timeout, cancellation, I/O) | `path` (the sidecar; when its directory cannot be created, the directory component Go's `os.MkdirAll` reports, e.g. `<root>/f` when `f` is a file), `cancelled` |
 | `sql` | executing a migration body failed | `version`, `name`, `direction`, `sqlite_code`, `sqlite_message` |
 | `fk_violation` | an FK-off migration left new violations | `file`, `violations` (array, below), `more` (integer, always present, 0 when every violation is listed) |
 | `fk_toggle` | foreign keys could not be turned off or back on | — |
@@ -126,7 +126,7 @@ encoded key (section 5.7); `new_rows` is how many more rows have that key
 than before (at least 1). At most 5 are listed, sorted by table, FK id,
 then encoded values; `more` counts the rest.
 
-`sqlite_code` is the extended result code name, e.g. `SQLITE_ERROR`,
+`sqlite_message` is present only on `sql` errors; `sqlite_code` only on `sql` and `bookkeeping` errors. `sqlite_code` is the extended result code name, e.g. `SQLITE_ERROR`,
 `SQLITE_CONSTRAINT_UNIQUE`, `SQLITE_BUSY`. `sqlite_message` is the SQLite
 error message text without any driver prefix or numeric suffix (for
 `no such table: t` both engines report exactly that).
@@ -149,7 +149,7 @@ compared; the message is informational.
 On every writing operation (up, down) the engine executes exactly this SQL
 text (byte for byte, including leading and trailing newlines) before
 reading or writing bookkeeping, so `sqlite_schema` is identical whichever
-engine touched the file first:
+engine touched the file first (the text ends with `);` and one newline, as Go's `ensureTablesSQL`; the blank line before the closing fence is not part of it):
 
 ```sql
 
