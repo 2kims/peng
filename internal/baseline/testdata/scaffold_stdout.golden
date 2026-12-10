@@ -1,0 +1,18 @@
+  ✓  Created .peng/migrations/<VERSION>_add_users.up.sql
+  ✓  Created .peng/migrations/<VERSION>_add_users.down.sql
+
+---
+  ✓  Created .peng/seeds/<VERSION>_demo_sql.sql
+
+Edit the file, then apply with:  peng seed apply demo_sql
+
+---
+  ✓  Created .peng/seeds/<VERSION>_demo_users/seed.go
+  ✓  Created .peng/seeds/<VERSION>_demo_users/query.sql
+  ✓  Regenerated .peng/sqlc.yaml
+  ✓  Generated query.sql.go in .peng/seeds/<VERSION>_demo_users
+
+Next steps:
+  1. Edit .peng/seeds/<VERSION>_demo_users/seed.go
+  2. Build the seed-runner:        peng build
+  3. Apply the seed:               peng seed apply demo_users

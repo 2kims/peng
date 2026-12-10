@@ -1,0 +1,10 @@
+  ✓  Created .peng/migrations/
+  ✓  Created .peng/seeds/
+  ✓  Created .peng/peng.yaml
+  ✓  Created .peng/go.mod
+  ✓  Created .peng/.gitignore
+
+Next steps:
+  1. Edit .peng/peng.yaml to point at your database
+  2. Create your first migration:  peng create init_schema
+  3. Apply pending migrations:     peng up

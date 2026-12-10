@@ -1,0 +1,188 @@
+=== types
+{
+  "body": {
+    "columns": [
+      {
+        "db_type": "int4",
+        "name": "i"
+      },
+      {
+        "db_type": "text",
+        "name": "t"
+      },
+      {
+        "db_type": "bool",
+        "name": "b"
+      },
+      {
+        "db_type": "numeric",
+        "name": "n"
+      },
+      {
+        "db_type": "text",
+        "name": "nul"
+      },
+      {
+        "db_type": "jsonb",
+        "name": "j"
+      },
+      {
+        "db_type": "timestamptz",
+        "name": "ts"
+      },
+      {
+        "db_type": "bytea",
+        "name": "by"
+      },
+      {
+        "db_type": "uuid",
+        "name": "u"
+      }
+    ],
+    "duration_ms": 0,
+    "rows": [
+      [
+        1,
+        "x",
+        true,
+        1.5,
+        null,
+        {
+          "a": 1
+        },
+        "2026-01-02T03:04:05Z",
+        "AP8=",
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ]
+      ]
+    ],
+    "rows_affected": 1,
+    "truncated": false
+  },
+  "status": 200
+}
+=== ddl
+{
+  "body": {
+    "columns": [],
+    "duration_ms": 0,
+    "rows": [],
+    "rows_affected": 0,
+    "truncated": false
+  },
+  "status": 200
+}
+=== insert
+{
+  "body": {
+    "columns": [],
+    "duration_ms": 0,
+    "rows": [],
+    "rows_affected": 3,
+    "truncated": false
+  },
+  "status": 200
+}
+=== truncated
+{
+  "body": {
+    "columns": [
+      {
+        "db_type": "int4",
+        "name": "id"
+      }
+    ],
+    "duration_ms": 0,
+    "rows": [
+      [
+        1
+      ],
+      [
+        2
+      ]
+    ],
+    "rows_affected": 0,
+    "truncated": true
+  },
+  "status": 200
+}
+=== empty_result
+{
+  "body": {
+    "columns": [
+      {
+        "db_type": "int4",
+        "name": "id"
+      }
+    ],
+    "duration_ms": 0,
+    "rows": [],
+    "rows_affected": 0,
+    "truncated": false
+  },
+  "status": 200
+}
+=== syntax_error
+{
+  "body": {
+    "detail": "syntax error at or near \"SELEC\"",
+    "line": 1244,
+    "position": 1,
+    "sqlstate": "42601",
+    "status": 400,
+    "title": "sql error",
+    "type": "about:blank",
+    "where": ""
+  },
+  "status": 400
+}
+=== missing_table
+{
+  "body": {
+    "detail": "relation \"no_such_table\" does not exist",
+    "line": 1449,
+    "position": 15,
+    "sqlstate": "42P01",
+    "status": 400,
+    "title": "sql error",
+    "type": "about:blank",
+    "where": ""
+  },
+  "status": 400
+}
+=== empty_sql
+{
+  "body": {
+    "detail": "",
+    "status": 400,
+    "title": "sql is required",
+    "type": "about:blank"
+  },
+  "status": 400
+}
+=== bad_json
+{
+  "body": {
+    "detail": "unexpected end of JSON input",
+    "status": 400,
+    "title": "invalid body",
+    "type": "about:blank"
+  },
+  "status": 400
+}
