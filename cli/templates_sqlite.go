@@ -30,14 +30,14 @@ database_url: ${PENG_DATABASE_URL}
 // (design decision D1) so the seed-runner and peng agree on SQLite.
 const (
 	sqliteDriverModule  = "modernc.org/sqlite"
-	sqliteDriverVersion = "v1.59.0"
+	sqliteDriverVersion = "v1.64.0"
 )
 
 // pengGoModTemplateSQLite is .peng/go.mod for a SQLite project. See
 // pengGoModTemplate for why .peng/ is its own module.
 const pengGoModTemplateSQLite = `module ` + peng.SeedRunnerModule + `
 
-go 1.25
+go 1.26
 
 require ` + sqliteDriverModule + ` ` + sqliteDriverVersion + `
 `

@@ -15,10 +15,16 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          # 1.25.14 is the newest 1.25 patch (stdlib security fixes). The
-          # full patch version (not just "1.25") avoids drift when the
-          # setup-go action's "latest 1.25.x" pointer changes.
-          go-version: '1.25.14'
+          # Pin the full patch version (not just "1.26") so CI doesn't
+          # drift when setup-go's "latest 1.26.x" pointer changes. Keep it
+          # in step with release.yml.
+          go-version: '1.26.12'
+      # The Go-seed acceptance test runs `peng build` (go mod tidy) with
+      # GOPROXY=off, which also needs the test-only dependencies of
+      # modernc.org/sqlite. `go mod download all` puts every module in
+      # the build list into the cache; a plain build doesn't.
+      - name: Download modules
+        run: go mod download all
       # sqlc v1.30.0: the generate tests (they skip without it) and the
       # bookkeeping-code check below need it on PATH.
       - name: Install sqlc
@@ -43,25 +49,22 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.14'
+          go-version: '1.26.12'
       # @v7 of the action is required to install golangci-lint v2;
       # @v6 hard-rejects "v2.*" version strings.
       - uses: golangci/golangci-lint-action@v7
         with:
           # `latest` (with @v6) resolved to v1.64.8, which was built
           # with go1.24 and refuses to lint code targeting go1.25.
-          # v2.x is built with go1.25 AND matches our `.golangci.yml`
-          # `version: "2"` schema.
+          # v2.x matches our `.golangci.yml` `version: "2"` schema, and
+          # v2.12 lints Go 1.26 code. (v2.16 adds an errcheck finding on
+          # channel drains in cli/serve.go; bump deliberately.)
           version: v2.12
 
   vuln:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      # Scan with the toolchain the release binaries are built with
-      # (release.yml). go.mod still declares Go 1.25 as the minimum for
-      # library users; the other jobs keep testing that floor. Go 1.25 is
-      # past end of life, so its stdlib fixes stop at 1.25.14.
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.12'
@@ -76,7 +79,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.14'
+          go-version: '1.26.12'
       # The runner image ships pg_dump 16, but the testcontainers Postgres
       # image is 17.x — pg_dump refuses to dump cross-major. Install the
       # matching pg_dump 17 from the official PostgreSQL apt repo, then
@@ -100,6 +103,12 @@ jobs:
         run: |
           which pg_dump
           pg_dump --version
+      # The Go-seed acceptance test runs `peng build` (go mod tidy) with
+      # GOPROXY=off, which also needs the test-only dependencies of
+      # modernc.org/sqlite. `go mod download all` puts every module in
+      # the build list into the cache; a plain build doesn't.
+      - name: Download modules
+        run: go mod download all
       - name: Install sqlc
         run: |
           curl -fsSL https://github.com/sqlc-dev/sqlc/releases/download/v1.30.0/sqlc_1.30.0_linux_amd64.tar.gz \
@@ -124,7 +133,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.14'
+          go-version: '1.26.12'
       # TestSchemaModel_MatchesSQLite3CLI cross-checks the schema model
       # against the sqlite3 CLI; Windows runners don't ship it.
       - name: Install sqlite3 CLI (Windows)
@@ -138,7 +147,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.14'
+          go-version: '1.26.12'
       - name: Build SaaS example
         working-directory: examples/03-saas
         run: |

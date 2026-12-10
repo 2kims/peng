@@ -221,7 +221,7 @@ func TestSQLitePureGoDriver(t *testing.T) {
 	}
 	for _, dep := range info.Deps {
 		if dep.Path == "modernc.org/sqlite" {
-			if dep.Version != "v1.59.0" || dep.Replace != nil {
+			if dep.Version != "v1.64.0" || dep.Replace != nil {
 				t.Fatalf("peng links unexpected modernc.org/sqlite version: %v", dep)
 			}
 			return

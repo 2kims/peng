@@ -33,6 +33,15 @@ All notable changes to peng are documented here. The format follows
   capability interfaces. `peng.Seed`, `SeedKind` and `DiscoverSeeds`
   moved to the root package; the `pg` names remain as aliases.
 
+### Changed
+
+- **Go 1.26 is now the minimum** (`go.mod`, and the `.peng/go.mod` that
+  `peng init --dialect=sqlite` writes). Go 1.25 is past end of life and
+  several standard-library vulnerabilities are fixed only in 1.26. CI and
+  release binaries use Go 1.26.12.
+- `modernc.org/sqlite` v1.59.0 → v1.64.0 and `gofrs/flock` v0.13.0 →
+  v0.13.2; both had been held back for Go 1.25.
+
 ### Fixed
 
 - `peng create` run twice within one second no longer gives both
