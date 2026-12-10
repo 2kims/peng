@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -47,4 +48,40 @@ func TestPrintMigrationPreview_IncludesVersionNameAndSQL(t *testing.T) {
 			t.Errorf("preview missing %q:\n%s", want, s)
 		}
 	}
+}
+
+func TestUpDiff_UsesProviderScratcher(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	writeTestConfig(t, dir, "dialect: postgres\ndatabase_url: postgres://u@localhost/live\n")
+
+	t.Run("auto scratch comes from the provider", func(t *testing.T) {
+		p := &scratchingPreviewProvider{fakePreviewProvider: &fakePreviewProvider{diff: "+ CREATE TABLE widgets"}}
+		var out bytes.Buffer
+		ok, err := diffPreviewAndConfirm(context.Background(), p, &out, strings.NewReader("y\n"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			t.Fatalf("expected confirmation; output:\n%s", out.String())
+		}
+		if len(p.scratchLive) != 1 || p.scratchLive[0] != "postgres://u@localhost/live" {
+			t.Fatalf("WithScratch live DSNs = %q", p.scratchLive)
+		}
+		if len(p.previewCalls) != 1 || p.previewCalls[0][1] != "fake://scratch-from-provider" {
+			t.Fatalf("SchemaPreview calls = %q", p.previewCalls)
+		}
+	})
+
+	t.Run("provider without a scratcher gets a clear error", func(t *testing.T) {
+		p := &fakePreviewProvider{diff: "x"}
+		var out bytes.Buffer
+		_, err := diffPreviewAndConfirm(context.Background(), p, &out, strings.NewReader("y\n"), "")
+		if err == nil || !strings.Contains(err.Error(), "--scratch-dsn") {
+			t.Fatalf("expected a no-scratcher error, got %v", err)
+		}
+		if len(p.previewCalls) != 0 {
+			t.Fatalf("SchemaPreview should not run, got %q", p.previewCalls)
+		}
+	})
 }

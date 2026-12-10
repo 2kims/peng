@@ -140,16 +140,23 @@ func runSquashCreateTo(ctx context.Context, w io.Writer, r io.Reader, args []str
 		if !ok {
 			return fmt.Errorf("squash create: this dialect's Provider does not implement SchemaDump")
 		}
+		if _, ok := p.(peng.BaselineWrapper); !ok {
+			return fmt.Errorf("squash create: this dialect's Provider does not implement peng.BaselineWrapper (needed to write a baseline migration)")
+		}
 		snap, err := dp.SchemaDump(ctx, cfg.DatabaseURL)
 		if err != nil {
 			return fmt.Errorf("squash create: dump live schema: %w", err)
+		}
+		upSQL, err := wrapBaseline("squash create", p, snap.SQL)
+		if err != nil {
+			return err
 		}
 		mig, err := peng.CreateMigration(cfg.MigrationsDir, *name, &peng.CreateMigrationOptions{
 			Now: func() time.Time {
 				t, _ := time.ParseInLocation("20060102150405", version, time.UTC)
 				return t
 			},
-			UpSQL:   baselineUpSQL(snap.SQL),
+			UpSQL:   upSQL,
 			DownSQL: squashDownSQL(version, *name),
 		})
 		if err != nil {

@@ -128,11 +128,15 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		if err != nil {
 			return fmt.Errorf("adopt: dump live schema: %w", err)
 		}
+		upSQL, err := wrapBaseline("adopt", p, snap.SQL)
+		if err != nil {
+			return err
+		}
 		version := time.Now().UTC().Format("20060102150405")
 		migs = []peng.Migration{{
 			Version: version,
 			Name:    "baseline",
-			UpSQL:   baselineUpSQL(snap.SQL),
+			UpSQL:   upSQL,
 			DownSQL: "-- baseline snapshot; no down migration\n",
 		}}
 	}
@@ -188,16 +192,4 @@ func printScanReport(w io.Writer, source string, scan *peng.AdoptScan) {
 		}
 		fmt.Fprintf(w, "    %s %s\n", marker, s.Reason)
 	}
-}
-
-// baselineUpSQL wraps a pg_dump schema body for use as a replayable
-// peng migration. pg_dump resets search_path to ” (a hardening
-// default), which would break the unqualified `INSERT INTO
-// peng_migrations` that runs in the same transaction when this
-// baseline is later replayed on a fresh database via `peng up`.
-// Appending an explicit reset restores it. (During adoption itself no
-// SQL is executed, so this only matters for fresh-DB replays.)
-func baselineUpSQL(dump string) string {
-	dump = strings.TrimRight(dump, "\n")
-	return dump + "\n\n-- peng: restore search_path so replay bookkeeping resolves.\nSET search_path TO public;\n"
 }
