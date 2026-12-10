@@ -19,6 +19,12 @@ jobs:
           # drift when setup-go's "latest 1.26.x" pointer changes. Keep it
           # in step with release.yml.
           go-version: '1.26.12'
+      # The Go-seed acceptance test runs `peng build` (go mod tidy) with
+      # GOPROXY=off, which also needs the test-only dependencies of
+      # modernc.org/sqlite. `go mod download all` puts every module in
+      # the build list into the cache; a plain build doesn't.
+      - name: Download modules
+        run: go mod download all
       # sqlc v1.30.0: the generate tests (they skip without it) and the
       # bookkeeping-code check below need it on PATH.
       - name: Install sqlc
@@ -97,6 +103,12 @@ jobs:
         run: |
           which pg_dump
           pg_dump --version
+      # The Go-seed acceptance test runs `peng build` (go mod tidy) with
+      # GOPROXY=off, which also needs the test-only dependencies of
+      # modernc.org/sqlite. `go mod download all` puts every module in
+      # the build list into the cache; a plain build doesn't.
+      - name: Download modules
+        run: go mod download all
       - name: Install sqlc
         run: |
           curl -fsSL https://github.com/sqlc-dev/sqlc/releases/download/v1.30.0/sqlc_1.30.0_linux_amd64.tar.gz \
