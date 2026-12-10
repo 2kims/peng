@@ -131,13 +131,37 @@ Before matching and digesting, an engine's JSON result is projected:
 1. Drop every `duration_ms` key.
 2. Replace every `applied_at` value that parses as RFC 3339 with `"$TS"`;
    leave others as they are (so a wrong format still differs).
-3. In every string, replace the case root (as given to the engine, and in
-   its symlink-resolved form) with `$ROOT`; on Windows also replace `\`
-   with `/` in the rest of that string.
+3. In every string, replace the case root or vector root (as given to the
+   engine, and in its symlink-resolved form) with `$ROOT`; on Windows also
+   replace `\` with `/` in the rest of a string that contained the root.
 4. In an `error` object whose category is not in the exact-message list
    (contract 4.1), drop `message`.
 5. Drop the envelope's `schema` and `command` keys (checked separately
    against the JSON Schema).
+
+## Runner rules
+
+Both runners follow these, so their digests agree:
+
+- Vectors: the runner sends `kind` and `id` (the case id); the engine echoes
+  `id`, and it stays in the projected result. A DSN vector without
+  `base_dir` resolves against the vector root.
+- Every vector `expect` and every engine step's `expect` must contain `ok`;
+  a scenario must contain at least one engine step or assertion. A case
+  that breaks these rules fails as `mismatch` (it cannot pass by accident).
+- Every engine envelope must have `schema` 1 and `command` equal to the
+  step's op (`up`, `down`, `status`, `drift`); otherwise the step fails.
+- Results that enter a scenario's digest list, in step order: each engine
+  step's projected JSON (not its exit status, which the expectation checks);
+  each assertion as `{"assert": <field>, "pass": bool}`; each
+  `concurrent_up` as `{"assert": "concurrent_up", "pass": bool}`. Runner-side
+  steps (`write`, `delete`, `mkdir`, `symlink`, `chmod`, `exec_sql`,
+  `hold_lock`) contribute nothing.
+- A failed expectation does not stop the scenario; it stops only when a
+  runner-side step itself fails (outcome `mismatch`).
+- Assertions open the database without creating it: if the file does not
+  exist, `table_absent` and `database_absent` pass and the others fail.
+  `exec_sql` opens the database creating the file but not its directory.
 
 ## Digests
 
