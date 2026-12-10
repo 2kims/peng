@@ -10,7 +10,7 @@
 //! | Module | Task |
 //! |---|---|
 //! | `lock` | R-a4 |
-//! | `engine`, `store`, `fk`, `conn` | R-b |
+//! | `engine`, `store`, `fk`, `conn`, `ffi` (the only unsafe code) | R-b |
 //!
 //! ```no_run
 //! use peng_sqlite::{DirSource, Migrator, Options};
@@ -22,6 +22,7 @@
 
 mod conn;
 mod engine;
+mod ffi;
 mod fk;
 mod lock;
 mod store;

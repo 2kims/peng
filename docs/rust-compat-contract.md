@@ -199,7 +199,7 @@ Pre-flight, before any connection is used, in this order:
 2. Validator (5.6).
 3. Directive (5.7).
 
-Then, without the directive: `BEGIN IMMEDIATE`; execute the whole body as one multi-statement exec; on up insert the bookkeeping row, on down delete it (`DELETE FROM main.peng_migrations WHERE version = ?`); `COMMIT`. Any failure rolls back everything. Body failures are wrapped `exec up: <sqlite error>` / `exec down: ...` (`sql`); bookkeeping failures `record applied: ...` / `remove applied row: ...` (`bookkeeping`).
+Bodies are bytes and are executed as bytes, like the Go driver does (a body need not be valid UTF-8); statements run in order and the first error stops the body; a statement with a bound parameter (`?`, `:x`) fails with the driver's text (`missing argument with index 1`, `missing named argument "x"`, category `sql`, no `sqlite_code`). Then, without the directive: `BEGIN IMMEDIATE`; execute the whole body as one multi-statement exec; on up insert the bookkeeping row, on down delete it (`DELETE FROM main.peng_migrations WHERE version = ?`); `COMMIT`. Any failure rolls back everything. `begin tx: …`, `commit: …` (for example a deferred foreign key failing at COMMIT) and the FK-off snapshot errors (`foreign key check before migration: …`, `foreign key check: …`) are category `sql` with `version`, `name`, `direction` and the SQLite fields; any error after the operation was cancelled is `cancelled`. Body failures are wrapped `exec up: <sqlite error>` / `exec down: ...` (`sql`); bookkeeping failures `record applied: ...` / `remove applied row: ...` (`bookkeeping`).
 
 With the directive, see 5.7.
 
@@ -267,9 +267,14 @@ Normalization (`normalize-dsn`):
 - Output: `file:` + the path with `%`, `?`, `#` percent-escaped + `?` + the parameters encoded like Go `url.Values.Encode()` (keys sorted, values in order, `(` → `%28`, `)` → `%29`, space → `+`).
 - Normalizing a normalized DSN returns it unchanged.
 
-Parameters the Rust engine honours (D-R8): `_pragma=<name>(<value>)` applied on every connection in order, `busy_timeout` first; `_txlock=deferred|immediate|exclusive` selects the BEGIN mode; `_time_*` keys are accepted and ignored; any other key starting with `_` fails as `dsn_invalid` in the Rust engine. (The Go engine passes parameters to its driver; the corpus only uses the supported ones.)
+Parameters the Rust engine honours (D-R8): `_pragma=<name>(<value>)` applied on every connection as the statement `pragma <value>`, in the modernc driver's order: values whose trimmed, lower-cased text starts with `busy_timeout` first, then the rest sorted by their trimmed, lower-cased text (not DSN order); `_txlock=deferred|immediate|exclusive` selects the BEGIN mode; `_time_*` keys are accepted and ignored; any other key starting with `_` fails as `dsn_invalid` in the Rust engine. (The Go engine passes parameters to its driver; the corpus only uses the supported ones.)
 
 Opening: up/down create the directory (0755) and the file; status/drift open read-only and, if the file does not exist, report every migration pending (drift: no issues) without creating anything.
+
+Errors while opening or setting up the connection (creating the database
+directory, `sqlite3_open_v2`, a `_pragma` that fails): category
+`bookkeeping` (`sqlite_code` when SQLite reported it), messages
+`peng/sqlite: create database directory: <err>` / `peng/sqlite: open <path>: <err>`.
 
 ### 5.10 Status and drift
 

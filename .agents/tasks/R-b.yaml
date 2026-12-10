@@ -1,11 +1,13 @@
 id: R-b
 title: peng-sqlite engine (store, Up, Down, Status, Drift, FK-off)
+unsafe_allow: ["rs/peng-sqlite/src/ffi.rs"]
 owns:
   - "rs/peng-sqlite/src/engine.rs"
   - "rs/peng-sqlite/src/engine/**"
   - "rs/peng-sqlite/src/store.rs"
   - "rs/peng-sqlite/src/fk.rs"
   - "rs/peng-sqlite/src/conn.rs"
+  - "rs/peng-sqlite/src/ffi.rs"
   - "rs/peng-sqlite/tests/engine_*.rs"
 required_tests:
   - 'peng-sqlite::.*fk_off_rejects_swapped_orphan$'
