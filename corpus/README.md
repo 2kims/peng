@@ -132,8 +132,11 @@ Before matching and digesting, an engine's JSON result is projected:
 2. Replace every `applied_at` value that parses as RFC 3339 with `"$TS"`;
    leave others as they are (so a wrong format still differs).
 3. In every string, replace the case root or vector root (as given to the
-   engine, and in its symlink-resolved form) with `$ROOT`; on Windows also
-   replace `\` with `/` in the rest of a string that contained the root.
+   engine, and in its symlink-resolved form) with `$ROOT`; then, on
+   Windows only, replace every `\` with `/` in every string (labels such as
+   `m\1_a.up.sql` then match the same expectations as on Unix; raw
+   separator differences between engines are still caught by the
+   differential harness, which does not apply this rule).
 4. In an `error` object whose category is not in the exact-message list
    (contract 4.1), drop `message`.
 5. Drop the envelope's `schema` and `command` keys (checked separately
