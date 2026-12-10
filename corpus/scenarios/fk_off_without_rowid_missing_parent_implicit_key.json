@@ -1,0 +1,69 @@
+{
+  "id": "fk_off_without_rowid_missing_parent_implicit_key",
+  "description": "a WITHOUT ROWID child whose FK names a missing parent without columns: every new non-NULL row is a violation (contract 5.7), not an error",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHcyIChrIFRFWFQgUFJJTUFSWSBLRVksIHggUkVGRVJFTkNFUyBnb25lKSBXSVRIT1VUIFJPV0lEOwo=",
+      "op": "write",
+      "path": "m/1_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_schema.down.sql"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCklOU0VSVCBJTlRPIHcyIFZBTFVFUyAoJ2EnLCA1KTsK",
+      "op": "write",
+      "path": "m/2_orphan.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_orphan.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "1"
+          }
+        ],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/2_orphan.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "x",
+              "new_rows": 1,
+              "parent": "gone",
+              "table": "w2",
+              "values": "(5)"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gdzI="
+      }
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "schema",
+          "826c793bd9728327c1d4bd80c2a4939271ac3e4f80530da804fed3843e6c8fb1"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}
