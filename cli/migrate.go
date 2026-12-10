@@ -85,13 +85,18 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 
 		applied, runErr := p.Up(ctx)
 		if *asJSON {
-			return writeJSON(w, struct {
+			// The JSON carries the error for the caller; returning it
+			// too makes the process exit 1 when a migration fails.
+			if err := writeJSON(w, struct {
 				Applied []migrationOut `json:"applied"`
 				Error   string         `json:"error,omitempty"`
 			}{
 				Applied: migrationsToOut(applied),
 				Error:   errString(runErr),
-			})
+			}); err != nil {
+				return err
+			}
+			return runErr
 		}
 		for _, m := range applied {
 			fmt.Fprintf(w, "  ✓  %s_%s\n", m.Version, m.Name)
@@ -245,10 +250,13 @@ func runDownTo(ctx context.Context, w io.Writer, args []string) error {
 				m := migrationToOut(*reverted)
 				out = &m
 			}
-			return writeJSON(w, struct {
+			if err := writeJSON(w, struct {
 				Reverted *migrationOut `json:"reverted"`
 				Error    string        `json:"error,omitempty"`
-			}{Reverted: out, Error: errString(runErr)})
+			}{Reverted: out, Error: errString(runErr)}); err != nil {
+				return err
+			}
+			return runErr
 		}
 		if runErr != nil {
 			return runErr

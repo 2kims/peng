@@ -44,6 +44,18 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- `peng up --json` and `peng down --json` now exit 1 when a migration
+  fails. The JSON on stdout is unchanged and still carries the error;
+  before, the command exited 0.
+- Two migrations with the same version (for example `..._users` and
+  `..._accounts`) are now rejected with an error naming both, instead
+  of running in a random order. When several migration files are
+  broken, the error now always names the lowest one.
+- SQLite: a `-- peng:foreign_keys off` rebuild that changes a column's
+  type no longer fails because an existing orphan's value changed from
+  `42` to `'42'`. Text that prints exactly like a number is now the same
+  foreign key value as that number, and error messages show it
+  unquoted.
 - `peng serve` no longer discards an error from a transport that fails
   while the server is shutting down. Cancellation is still treated as a
   normal exit.

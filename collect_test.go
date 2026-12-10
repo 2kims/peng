@@ -134,3 +134,40 @@ func TestCollectMigrations_LoadsBothBodies(t *testing.T) {
 		t.Errorf("paths not populated: up=%q down=%q", got[0].UpPath, got[0].DownPath)
 	}
 }
+
+func TestCollectMigrations_DuplicateVersionRejected(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "20260603154200_users.up.sql", "select 1;")
+	writeFile(t, dir, "20260603154200_users.down.sql", "select 1;")
+	writeFile(t, dir, "20260603154200_accounts.up.sql", "select 1;")
+	writeFile(t, dir, "20260603154200_accounts.down.sql", "select 1;")
+
+	// Map iteration used to make the result order random; run it enough
+	// times that a nondeterministic answer would show up.
+	const want = "migrations 20260603154200_accounts and 20260603154200_users share version 20260603154200 (every migration needs its own version)"
+	for i := 0; i < 50; i++ {
+		got, err := CollectMigrations(dir)
+		if err == nil {
+			t.Fatalf("expected an error for a duplicate version, got %d migrations", len(got))
+		}
+		if err.Error() != want {
+			t.Fatalf("error = %q, want %q", err.Error(), want)
+		}
+	}
+}
+
+func TestCollectMigrations_FirstErrorIsLowestKey(t *testing.T) {
+	dir := t.TempDir()
+	// Three broken pairs; the reported one must always be the lowest.
+	writeFile(t, dir, "20260603154700_c.up.sql", "select 1;")
+	writeFile(t, dir, "20260603154200_a.down.sql", "select 1;")
+	writeFile(t, dir, "20260603154500_b.up.sql", "select 1;")
+
+	const want = "migration 20260603154200_a is missing its .up.sql file"
+	for i := 0; i < 50; i++ {
+		_, err := CollectMigrations(dir)
+		if err == nil || err.Error() != want {
+			t.Fatalf("error = %v, want %q", err, want)
+		}
+	}
+}
