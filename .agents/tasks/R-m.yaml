@@ -6,7 +6,7 @@ owns:
   - "rs/peng-conformance/src/vectors.rs"
   - "rs/peng-conformance/src/scenarios.rs"
   - "rs/peng-conformance/src/mutants.rs"
-  - "rs/peng-conformance/src/bin/**"
+  - "rs/peng-conformance/src/main.rs"
   - "rs/peng-conformance/tests/**"
 cargo_test:
   - name: conformance
