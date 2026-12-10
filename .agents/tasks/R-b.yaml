@@ -9,6 +9,11 @@ owns:
   - "rs/peng-sqlite/src/conn.rs"
   - "rs/peng-sqlite/src/ffi.rs"
   - "rs/peng-sqlite/tests/engine_*.rs"
+  - "rs/peng-migrate/src/main.rs"
+  - "rs/peng-migrate/src/cli.rs"
+  - "rs/peng-migrate/Cargo.toml"
+  - "rs/peng-migrate/tests/**"
+  - "rs/Cargo.lock"
 required_tests:
   - 'peng-sqlite::.*fk_off_rejects_swapped_orphan$'
   - 'peng-sqlite::.*fk_restored_after_failure$'
