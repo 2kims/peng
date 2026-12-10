@@ -1,0 +1,4 @@
+# Conformance cases a dialect does not run, one per line:
+#   <dialect>/<case>  # reason
+# Coordinator-owned: adding a line needs a recorded decision in
+# docs/sqlite-design-WIP.md.
