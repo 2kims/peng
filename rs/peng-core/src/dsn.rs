@@ -299,8 +299,9 @@ fn parse_normalized_with(os: Os, normalized: &str) -> Result<ParsedDsn, Error> {
     })
 }
 
-/// A `_pragma` value `name(arg)`, as `(name, whole value)`: the engine runs
-/// `pragma <whole value>`, as the Go driver does.
+/// A `_pragma` value `name(arg)`, as `(name, whole value)`: the name
+/// trimmed and lower-cased, the value exactly as given (the engine runs
+/// `pragma <whole value>`, as the Go driver does).
 fn parse_pragma(v: &[u8]) -> Result<(String, String), Error> {
     let bad = || {
         invalid(format!(
@@ -322,7 +323,10 @@ fn parse_pragma(v: &[u8]) -> Result<(String, String), Error> {
     {
         return Err(bad());
     }
-    Ok((name.to_owned(), String::from_utf8_lossy(v).into_owned()))
+    Ok((
+        name.to_ascii_lowercase(),
+        String::from_utf8_lossy(v).into_owned(),
+    ))
 }
 
 /// Go `strings.ToLower`: rune by rune with the simple case mapping, so
@@ -796,11 +800,11 @@ mod tests {
         assert_eq!(
             pragmas,
             [
-                ("Busy_Timeout", " Busy_Timeout(5000)"),
+                ("busy_timeout", " Busy_Timeout(5000)"),
                 ("busy_timeout", "busy_timeout(1)"),
-                ("Auto_Vacuum", " Auto_Vacuum(1)"),
+                ("auto_vacuum", " Auto_Vacuum(1)"),
                 ("cache_size", "cache_size(-2000)"),
-                ("Cache_size", "Cache_size(1)"),
+                ("cache_size", "Cache_size(1)"),
                 ("foreign_keys", "foreign_keys(1)"),
                 ("journal_mode", "journal_mode(WAL)"),
             ]
@@ -857,7 +861,7 @@ mod tests {
         assert_eq!(
             p.pragmas,
             [(
-                "main.Journal_Mode".to_owned(),
+                "main.journal_mode".to_owned(),
                 " main.Journal_Mode ( wal ) ".to_owned()
             )]
         );
