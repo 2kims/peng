@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "dialect": "sqlite",
+  "tables": [
+    {
+      "schema": "main",
+      "name": "customers",
+      "columns": [
+        {"name": "region", "type": "TEXT", "nullable": false, "is_pk": true},
+        {"name": "id", "type": "INTEGER", "nullable": false, "is_pk": true},
+        {"name": "name", "type": "TEXT", "nullable": true, "default": "'anon'"},
+        {"name": "note", "type": "", "nullable": true}
+      ],
+      "primary_key": ["id", "region"],
+      "indexes": [
+        {"name": "customers_name_key", "columns": ["name"], "unique": true}
+      ]
+    },
+    {
+      "schema": "main",
+      "name": "orders",
+      "columns": [
+        {"name": "id", "type": "INTEGER", "nullable": false, "is_pk": true},
+        {"name": "customer_region", "type": "TEXT", "nullable": false},
+        {"name": "customer_id", "type": "INTEGER", "nullable": false},
+        {"name": "total", "type": "NUMERIC(10,2)", "nullable": true, "default": "0"},
+        {"name": "created_at", "type": "TEXT", "nullable": false, "default": "datetime('now')"}
+      ],
+      "primary_key": ["id"],
+      "indexes": [
+        {"name": "orders_customer_idx", "columns": ["customer_id", "customer_region"]}
+      ]
+    }
+  ],
+  "views": [
+    {
+      "schema": "main",
+      "name": "order_totals",
+      "definition": "CREATE VIEW order_totals AS SELECT customer_region, customer_id, sum(total) AS total FROM orders GROUP BY customer_region, customer_id"
+    }
+  ],
+  "foreign_keys": [
+    {
+      "name": "orders_0_fkey",
+      "from_table": "main.orders",
+      "from_columns": ["customer_id", "customer_region"],
+      "to_table": "main.customers",
+      "to_columns": ["id", "region"],
+      "on_delete": "CASCADE",
+      "on_update": "NO ACTION"
+    }
+  ]
+}
