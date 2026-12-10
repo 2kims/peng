@@ -5,7 +5,8 @@
   "steps": [
     {"op": "write", "path": "migrations/1_a.up.sql", "body_b64": "Q09NTUlUOw=="},
     {"op": "write", "path": "migrations/1_a.down.sql", "body_b64": "U0VMRUNUIDE7"},
-    {"op": "up", "expect": {"ok": false, "applied": [], "error": {"category": "validation", "line": 1, "what": "COMMIT"}}},
+    {"op": "up", "expect": {"ok": false, "applied": [], "error": {"category": "validation", "line": 1, "what": "COMMIT",
+      "file": "migrations/1_a.up.sql", "message": "apply 1_a: migrations/1_a.up.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control"}}},
     {"op": "assert", "bookkeeping_rows": []}
   ]
 }

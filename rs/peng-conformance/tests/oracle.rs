@@ -173,8 +173,8 @@ fn fixture_corpus_passes_on_oracle() {
     cases.extend(run_scenarios(&o, &fixture("good"), None).expect("scenarios"));
     let failed = failures(&cases);
     assert!(failed.is_empty(), "{}", failed.join("\n"));
-    // 23 cases, two of them unix-only (skipped, so absent, elsewhere).
-    let unix_only = ["dsn/relative-without-base-dir", "collect/one-pair-labels"];
+    // 23 cases, one of them unix-only (skipped, so absent, elsewhere).
+    let unix_only = ["dsn/relative-without-base-dir"];
     let ran: Vec<String> = cases
         .iter()
         .map(|c| format!("{}/{}", c.kind, c.id))
