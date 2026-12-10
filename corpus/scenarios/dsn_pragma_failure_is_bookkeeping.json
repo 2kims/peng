@@ -1,7 +1,7 @@
 {
   "id": "dsn_pragma_failure_is_bookkeeping",
-  "description": "a _pragma that fails while the connection is set up is category bookkeeping",
-  "dsn": "sqlite:db/app.db?_pragma=x%281%29%29",
+  "description": "a well-formed name(arg) _pragma that SQLite rejects while the connection is set up is category bookkeeping",
+  "dsn": "sqlite:db/app.db?_pragma=journal_mode%28no%20such%29",
   "steps": [
     {
       "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
