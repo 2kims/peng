@@ -16,6 +16,8 @@ forbidden:
   - "seed.go"
   - "config.go"
   - "sqlite/dsn.go"
+  - "oracle_export.go"
+  - "sqlite/oracle_export.go"
   - "pg/sqlrunner.go"
   - "go.mod"
   - "go.sum"
