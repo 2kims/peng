@@ -77,7 +77,7 @@ function parseFlags (command, args) {
   return flags
 }
 
-function options (flags) {
+function options (command, flags) {
   const o = { dsn: flags.dsn, dir: flags.dir }
   if ('base-dir' in flags) o.baseDir = flags['base-dir']
   if ('out-of-order' in flags) o.outOfOrder = flags['out-of-order']
@@ -111,15 +111,15 @@ async function main () {
     }
     return 0
   }
-  if (!(command in COMMANDS)) fail(command || '', `unknown command ${JSON.stringify(command || '')}`, 2)
+  if (!Object.hasOwn(COMMANDS, command || '')) fail(command || '', `unknown command ${JSON.stringify(command || '')}`, 2)
   const flags = parseFlags(command, rest)
   const addon = loadAddon()
   let result
   switch (command) {
-    case 'up': result = await addon.up(options(flags)); break
-    case 'down': result = await addon.down(options(flags)); break
-    case 'status': result = await addon.status(options(flags)); break
-    case 'drift': result = await addon.drift(options(flags)); break
+    case 'up': result = await addon.up(options(command, flags)); break
+    case 'down': result = await addon.down(options(command, flags)); break
+    case 'status': result = await addon.status(options(command, flags)); break
+    case 'drift': result = await addon.drift(options(command, flags)); break
     case 'validate': {
       const fs = require('node:fs')
       let body
