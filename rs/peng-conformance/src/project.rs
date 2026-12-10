@@ -74,14 +74,13 @@ fn walk(v: &Value, roots: &[&str], windows: bool) -> Value {
 
 fn replace_roots(s: &str, roots: &[&str], windows: bool) -> String {
     let mut out = s.to_owned();
-    let mut touched = false;
     for r in roots {
         if out.contains(r) {
             out = out.replace(r, ROOT);
-            touched = true;
         }
     }
-    if windows && touched {
+    // Rule 3, after the roots: on Windows every backslash in every string.
+    if windows {
         out = out.replace('\\', "/");
     }
     out
@@ -281,24 +280,50 @@ mod tests {
 
     #[test]
     fn windows_backslash_rule() {
-        let input = json!({"path": "/var/t/case\\db\\app.db", "other": "a\\b"});
-        // `project` applies the rule exactly on Windows.
-        let want = if WINDOWS {
-            json!({"path": "$ROOT/db/app.db", "other": "a\\b"})
-        } else {
-            json!({"path": "$ROOT\\db\\app.db", "other": "a\\b"})
-        };
-        assert_eq!(project(&input, &roots()), want);
-        assert_eq!(WINDOWS, std::env::consts::OS == "windows");
+        // A root with backslashes (as on Windows), a path under it, a
+        // label relative to --dir, a message embedding one, nested values,
+        // and a key with a backslash (keys are not rewritten).
+        let win_root = vec!["C:\\Temp\\case".to_owned()];
+        let input = json!({
+            "path": "C:\\Temp\\case\\db\\app.db",
+            "error": {"category": "validation", "file": "m\\1_a.up.sql",
+                      "message": "apply 1_a: m\\1_a.up.sql:1: COMMIT is not allowed"},
+            "migrations": [{"up_label": "one\\m\\1_a.up.sql", "n": 1}],
+            "k\\ey": "plain"
+        });
+        let on_windows = json!({
+            "path": "$ROOT/db/app.db",
+            "error": {"category": "validation", "file": "m/1_a.up.sql",
+                      "message": "apply 1_a: m/1_a.up.sql:1: COMMIT is not allowed"},
+            "migrations": [{"up_label": "one/m/1_a.up.sql", "n": 1}],
+            "k\\ey": "plain"
+        });
+        let elsewhere = json!({
+            "path": "$ROOT\\db\\app.db",
+            "error": {"category": "validation", "file": "m\\1_a.up.sql",
+                      "message": "apply 1_a: m\\1_a.up.sql:1: COMMIT is not allowed"},
+            "migrations": [{"up_label": "one\\m\\1_a.up.sql", "n": 1}],
+            "k\\ey": "plain"
+        });
         // Both behaviors, on every platform.
+        assert_eq!(project_with(&input, &win_root, true), on_windows);
+        assert_eq!(project_with(&input, &win_root, false), elsewhere);
+        // Roots are replaced before the slashes are turned: a root spelled
+        // with backslashes still matches.
         assert_eq!(
-            project_with(&input, &roots(), true),
-            json!({"path": "$ROOT/db/app.db", "other": "a\\b"})
+            project_with(&json!({"p": "C:\\Temp\\case\\x"}), &win_root, true),
+            json!({"p": "$ROOT/x"})
         );
+        // Strings without a backslash are untouched either way.
+        let plain = json!({"p": "/var/t/case/m/x", "q": "a/b"});
         assert_eq!(
-            project_with(&input, &roots(), false),
-            json!({"path": "$ROOT\\db\\app.db", "other": "a\\b"})
+            project_with(&plain, &roots(), true),
+            json!({"p": "$ROOT/m/x", "q": "a/b"})
         );
+        // `project` applies the rule exactly on Windows.
+        let want = if WINDOWS { on_windows } else { elsewhere };
+        assert_eq!(project(&input, &win_root), want);
+        assert_eq!(WINDOWS, std::env::consts::OS == "windows");
     }
 
     #[test]
