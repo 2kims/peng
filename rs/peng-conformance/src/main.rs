@@ -34,7 +34,9 @@
 //!   baseline). A fault or mutant is caught by a case that is `ok` on the
 //!   baseline and not `ok` with the fault (or by the engine becoming
 //!   impossible to drive), so a case that already fails cannot catch
-//!   anything. A baseline that cannot be driven at all is exit 1.
+//!   anything; the baseline summary and its failing cases are printed
+//!   (`BASELINE ...` lines). A baseline that cannot be driven at all is
+//!   exit 1.
 //! - `PENG_CONFORMANCE_TIMEOUT_MS` overrides the per-process timeout
 //!   (default 120000 ms; the process is killed and the run fails).
 
@@ -384,16 +386,20 @@ fn baseline(engine: &dyn Engine, corpus: &Path, sel: &Selection) -> Option<BTree
     }
     let map: BTreeMap<String, bool> = run.cases().map(|c| (key(c), c.passed())).collect();
     let passing = map.values().filter(|&&p| p).count();
-    eprintln!(
-        "baseline on engine {}: {} cases, {passing} pass",
+    println!(
+        "BASELINE engine {}: {} cases, {passing} pass, {} fail",
         engine.name(),
-        map.len()
+        map.len(),
+        map.len() - passing
     );
-    for c in run.cases().filter(|c| !c.passed()) {
-        eprintln!(
-            "  baseline FAIL {} ({}): cannot catch anything",
+    let mut failing: Vec<&CaseResult> = run.cases().filter(|c| !c.passed()).collect();
+    failing.sort_by_key(|c| key(c));
+    for c in failing {
+        println!(
+            "BASELINE FAIL {} ({}): cannot catch anything: {}",
             key(c),
-            c.outcome
+            c.outcome,
+            c.detail
         );
     }
     if passing == 0 {

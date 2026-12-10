@@ -321,6 +321,42 @@ fn usage_errors_exit_2() {
 }
 
 #[test]
+fn baseline_failures_are_printed_and_catch_nothing() {
+    // checksum/wrong already fails without any mutant: it is listed as a
+    // baseline failure and never counts as catching one.
+    let oracle = format!("cmd:{}", oracle_path().display());
+    let out = conformance(&[
+        "output-mutants",
+        "--engine",
+        &oracle,
+        "--corpus",
+        &fixture("wrong").to_string_lossy(),
+    ]);
+    let stdout = text(&out.stdout);
+    assert!(
+        stdout.contains("BASELINE engine cmd: 3 cases, 2 pass, 1 fail"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("BASELINE FAIL checksum/wrong (mismatch): cannot catch anything"),
+        "{stdout}"
+    );
+    let upper: Vec<&str> = stdout
+        .lines()
+        .filter(|l| l.starts_with("CAUGHT ChecksumUppercase: "))
+        .collect();
+    assert_eq!(
+        upper,
+        ["CAUGHT ChecksumUppercase: checksum/right (mismatch)"],
+        "{stdout}"
+    );
+    // ExitZeroOnFailure is caught by the failing up; DropLastApplied has
+    // no applied migration to drop here, so it is missed and the run fails.
+    assert!(stdout.contains("MISSED DropLastApplied"), "{stdout}");
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+}
+
+#[test]
 fn mutants_on_an_engine_without_faults_miss() {
     // pengoracle ignores PENG_FAULT: nothing may count as caught.
     let oracle = format!("cmd:{}", oracle_path().display());
