@@ -174,7 +174,7 @@ func isPrintable(b []byte) bool {
 // returns every row as strings (NULL as "NULL"), like pg.RunQuery. A
 // missing database file is not created.
 func (p *Provider) RunQuery(ctx context.Context, query string, args []any) (*peng.QueryResult, error) {
-	db, _, done, err := p.readOrEmptyDB(ctx)
+	db, missing, done, err := p.readOrEmptyDB(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -182,6 +182,9 @@ func (p *Provider) RunQuery(ctx context.Context, query string, args []any) (*pen
 
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
+		if missing {
+			return nil, fmt.Errorf("query: %w (the database file %s does not exist yet; `peng up` creates it)", err, p.path)
+		}
 		return nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()
