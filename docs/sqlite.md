@@ -154,3 +154,7 @@ included, so foreign keys are enforced inside seeds too.
 | Functions, enums in the model | yes | none |
 | `adopt --mode=baseline` | yes | **no**, use `--mode=import` |
 | Schema dump tool | `pg_dump` | built in |
+
+## Background
+
+Design decisions: [sqlite-design-WIP.md](sqlite-design-WIP.md). How the feature was built and verified: [sqlite-delivery-report.md](sqlite-delivery-report.md).
