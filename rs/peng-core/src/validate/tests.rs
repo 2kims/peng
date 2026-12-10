@@ -737,6 +737,10 @@ fn value_unquotes() {
     assert_eq!(&*value(&tok(Kind::QuotedIdent, b"[a''b]")), b"a''b");
     // Three quotes in a row: the first two are one, the third stays.
     assert_eq!(&*value(&tok(Kind::Str, b"'a'''")), b"a'");
+    // value() is strings.ReplaceAll(inner, qq, q) even for a lone quote,
+    // which the lexer never leaves inside a token.
+    assert_eq!(&*value(&tok(Kind::Str, b"'a'b'")), b"a'b");
+    assert_eq!(&*value(&tok(Kind::QuotedIdent, b"\"\"a\"")), b"\"a");
 }
 
 #[test]
