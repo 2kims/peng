@@ -1,0 +1,8 @@
+{
+  "name": "peng-node-electron-smoke",
+  "version": "0.1.0",
+  "description": "Electron main-process smoke test for the peng-node add-on",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "main.js"
+}
