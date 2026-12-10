@@ -14,13 +14,16 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -59,8 +62,11 @@ type Manifest struct {
 	// Rust engine port checks (docs/rust-engine-plan-WIP.md 5.6). How
 	// each merges with .agents/verify.yaml is noted per field.
 
-	// CargoTest: task list replaces the defaults if non-empty.
-	CargoTest []CargoTestRun `yaml:"cargo_test"`
+	// CargoTest: task entries are appended to the defaults' (an entry
+	// identical to a default one is not repeated) unless
+	// CargoTestReplace is set. Names must be unique.
+	CargoTest        []CargoTestRun `yaml:"cargo_test"`
+	CargoTestReplace bool           `yaml:"cargo_test_replace"`
 	// UnsafeAllow: defaults + task (appended).
 	UnsafeAllow []string `yaml:"unsafe_allow"`
 	// CorpusMin: maps merged; a task key overrides the default key.
@@ -75,9 +81,11 @@ type Manifest struct {
 	// DepsAllowFile: task overrides the default if set. Read from the
 	// contract commit, not from HEAD.
 	DepsAllowFile string `yaml:"deps_allow_file"`
-	// DepsCrates: task list replaces the defaults if non-empty. Empty
+	// DepsCrates: task crates are appended to the defaults' (without
+	// repeats) unless DepsCratesReplace is set. Empty after merging
 	// means every workspace member (cargo tree --workspace).
-	DepsCrates []string `yaml:"deps_crates"`
+	DepsCrates        []string `yaml:"deps_crates"`
+	DepsCratesReplace bool     `yaml:"deps_crates_replace"`
 	// SizeBudget: defaults + task (appended).
 	SizeBudget []SizeBudget `yaml:"size_budget"`
 	// Mutants: merged field by field, like CorpusDigest. Slow tier.
@@ -116,6 +124,14 @@ type CanaryMutants struct {
 func (c *CanaryMutants) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.SequenceNode {
 		return n.Decode(&c.Names)
+	}
+	// Node.Decode does not inherit the decoder's KnownFields: check keys.
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i < len(n.Content); i += 2 {
+			if k := n.Content[i].Value; k != "cmd" && k != "names" {
+				return fmt.Errorf("line %d: field %s not found in canary_mutants", n.Content[i].Line, k)
+			}
+		}
 	}
 	type plain CanaryMutants
 	return n.Decode((*plain)(c))
@@ -185,7 +201,7 @@ type Evidence struct {
 	Checks      []Check        `json:"checks"`
 	TestCounts  map[string]int `json:"test_counts"`
 	// Artifacts are files copied out of the worktree (fuzz failures),
-	// as paths under the evidence directory.
+	// as slash paths relative to the evidence file's directory.
 	Artifacts []string `json:"artifacts"`
 	Passed    bool     `json:"passed"`
 }
@@ -290,14 +306,14 @@ func loadManifest(repo, baseSHA, task string) (*Manifest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("defaults not found at base (commit .agents/verify.yaml first): %w", err)
 	}
-	if err := yaml.Unmarshal([]byte(defRaw), &def); err != nil {
+	if err := decodeStrict(defRaw, &def); err != nil {
 		return nil, fmt.Errorf("parse verify.yaml: %w", err)
 	}
 	raw, err := git(repo, "show", baseSHA+":.agents/tasks/"+task+".yaml")
 	if err != nil {
 		return nil, fmt.Errorf("task contract not found at base: %w", err)
 	}
-	if err := yaml.Unmarshal([]byte(raw), &m); err != nil {
+	if err := decodeStrict(raw, &m); err != nil {
 		return nil, fmt.Errorf("parse task contract: %w", err)
 	}
 	if !m.CoordinatorTask {
@@ -316,14 +332,32 @@ func loadManifest(repo, baseSHA, task string) (*Manifest, error) {
 	return &m, nil
 }
 
+// decodeStrict decodes YAML, rejecting fields Manifest does not have,
+// so a misspelled field fails instead of being ignored. An empty
+// document is allowed.
+func decodeStrict(raw string, v any) error {
+	dec := yaml.NewDecoder(strings.NewReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
+}
+
 // mergeRust merges the Rust-port fields of the defaults into m; the
 // rule for each field is documented on Manifest.
 func mergeRust(m, def *Manifest) {
 	if m.GoTestAlways == nil {
 		m.GoTestAlways = def.GoTestAlways
 	}
-	if len(m.CargoTest) == 0 {
-		m.CargoTest = def.CargoTest
+	if !m.CargoTestReplace {
+		merged := append([]CargoTestRun{}, def.CargoTest...)
+		for _, t := range m.CargoTest {
+			if !slices.ContainsFunc(merged, func(d CargoTestRun) bool { return reflect.DeepEqual(d, t) }) {
+				merged = append(merged, t)
+			}
+		}
+		m.CargoTest = merged
 	}
 	m.UnsafeAllow = append(append([]string{}, def.UnsafeAllow...), m.UnsafeAllow...)
 	if len(def.CorpusMin) > 0 {
@@ -366,8 +400,14 @@ func mergeRust(m, def *Manifest) {
 	if m.DepsAllowFile == "" {
 		m.DepsAllowFile = def.DepsAllowFile
 	}
-	if len(m.DepsCrates) == 0 {
-		m.DepsCrates = def.DepsCrates
+	if !m.DepsCratesReplace {
+		merged := append([]string{}, def.DepsCrates...)
+		for _, c := range m.DepsCrates {
+			if !slices.Contains(merged, c) {
+				merged = append(merged, c)
+			}
+		}
+		m.DepsCrates = merged
 	}
 	m.SizeBudget = append(append([]SizeBudget{}, def.SizeBudget...), m.SizeBudget...)
 	if d := def.Mutants; d != nil {
@@ -388,16 +428,6 @@ func mergeRust(m, def *Manifest) {
 		m.MutantsTimeoutsCaught = def.MutantsTimeoutsCaught
 	}
 	m.MutantsZeroMiss = append(append([]string{}, def.MutantsZeroMiss...), m.MutantsZeroMiss...)
-}
-
-// goFilesChanged reports whether any changed file can affect Go tests.
-func goFilesChanged(changed []string) bool {
-	for _, f := range changed {
-		if base := path.Base(f); strings.HasSuffix(f, ".go") || base == "go.mod" || base == "go.sum" {
-			return true
-		}
-	}
-	return false
 }
 
 func run(o options) (*Evidence, string, error) {
@@ -465,13 +495,12 @@ func run(o options) (*Evidence, string, error) {
 		ev.Checks = append(ev.Checks, Check{Name: "up to date with base", OK: false,
 			Detail: fmt.Sprintf("head does not contain base %s; rebase onto %s first", short(baseSHA), baseRef)})
 	}
-	changedRaw, err := git(repo, "diff", "--name-only", mergeBase, headSHA)
-	if err != nil {
+	// --no-renames: a protected file moved into an owned path must show
+	// up as the deleted source as well as the added destination.
+	if ev.Changed, err = changedFiles(repo, mergeBase, headSHA); err != nil {
 		return nil, "", err
 	}
-	if changedRaw != "" {
-		ev.Changed = strings.Split(changedRaw, "\n")
-	}
+	one(func() Check { return checkCommands(m) })
 	one(func() Check { return checkOwnership(ev.Changed, m.Owns, m.Forbidden) })
 	if len(ev.Changed) == 0 {
 		ev.Checks = append(ev.Checks, Check{Name: "has changes", OK: false, Detail: "no files changed"})
@@ -515,14 +544,42 @@ func run(o options) (*Evidence, string, error) {
 	}
 
 	results := map[string]string{} // test id -> final action
+	step(func() []Check { return checkCargoTestNames(m.CargoTest) })
+	baseWT := ""
+	defer func() {
+		if baseWT != "" {
+			_, _ = git(repo, "worktree", "remove", "--force", baseWT)
+		}
+	}()
+	getBaseWT := func() (string, error) {
+		if baseWT != "" {
+			return baseWT, nil
+		}
+		d, err := os.MkdirTemp("", "verifytask-base-"+task+"-")
+		if err != nil {
+			return "", err
+		}
+		if _, err := git(repo, "worktree", "add", "--detach", d, mergeBase); err != nil {
+			return "", err
+		}
+		baseWT = d
+		return d, nil
+	}
 	for _, r := range m.CargoTest {
+		var listed []listedTest
 		one(func() Check {
-			c, res := runCargoTest(wt, scratch, r)
+			c, res, l := runCargoTest(wt, scratch, r)
+			listed = l
 			for k, v := range res {
 				results[r.Name+":"+k] = v
 			}
 			return c
 		})
+		if listed != nil {
+			one(func() Check {
+				return checkInventory(repo, mergeBase, getBaseWT, scratch, r, listed, m.AllowRemovedTests)
+			})
+		}
 	}
 	if cd := m.CorpusDigest; cd != nil && len(cd.Kinds) > 0 {
 		one(func() Check { return checkCorpusDigest(wt, cd) })
@@ -533,12 +590,18 @@ func run(o options) (*Evidence, string, error) {
 	for _, fz := range m.FuzzSmoke {
 		one(func() Check {
 			c, copied := runFuzzSmoke(wt, filepath.Join(artifactDir, safeName(fz.Name)), fz)
-			ev.Artifacts = append(ev.Artifacts, copied...)
+			for _, p := range copied {
+				// Relative to the evidence file, so the evidence directory can move.
+				if rel, err := filepath.Rel(filepath.Dir(evPath), p); err == nil {
+					p = filepath.ToSlash(rel)
+				}
+				ev.Artifacts = append(ev.Artifacts, p)
+			}
 			return c
 		})
 	}
 	if m.DepsAllowFile != "" {
-		one(func() Check { return checkDeps(repo, contractSHA, wt, m.DepsAllowFile, m.DepsCrates) })
+		one(func() Check { return checkDeps(repo, contractSHA, baseSHA, wt, m.DepsAllowFile, m.DepsCrates) })
 		if o.Tier == "slow" {
 			one(func() Check {
 				c := runShell(filepath.Join(wt, rustWorkspace), "cargo deny check")
@@ -553,7 +616,7 @@ func run(o options) (*Evidence, string, error) {
 		one(func() Check { return checkSizeBudget(wt, sb) })
 	}
 
-	goSkipped := !goFilesChanged(ev.Changed) && (m.GoTestAlways == nil || !*m.GoTestAlways)
+	goSkipped := !goFilesChanged(repo, mergeBase, headSHA, ev.Changed) && (m.GoTestAlways == nil || !*m.GoTestAlways)
 	if goSkipped {
 		if len(m.GoTest) > 0 {
 			ev.Checks = append(ev.Checks, Check{Name: "go tests skipped: no Go files changed", OK: true})

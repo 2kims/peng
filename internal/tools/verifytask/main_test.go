@@ -301,13 +301,20 @@ func TestPackageFailureSummary_TimeoutShowsRunningTests(t *testing.T) {
 // TestMain puts ~/.cargo/bin on PATH, where rustup and cargo install
 // put cargo, cargo-nextest and cargo-mutants.
 func TestMain(m *testing.M) {
+	cache, err := os.MkdirTemp("", "verifytask-test-cache-")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("VERIFYTASK_CACHE_DIR", cache)
 	if home, err := os.UserHomeDir(); err == nil {
 		bin := filepath.Join(home, ".cargo", "bin")
 		if _, err := os.Stat(bin); err == nil {
 			_ = os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		}
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = os.RemoveAll(cache)
+	os.Exit(code)
 }
 
 // needCargo fails (never skips) a test whose tool is missing.
@@ -373,7 +380,7 @@ func newRustFixture(t *testing.T, defaults, contract string) *fixture {
 	f.write("corpus/vectors/validator/b.json", "{\"id\":\"b\"}\n")
 	f.write("corpus/vectors/directive/c.json", "{\"id\":\"c\"}\n")
 	f.writeManifest()
-	f.write("tools/digest.sh", "for k in $(echo \"$2\" | tr , ' '); do grep \"^$k/\" \"$1\"; done | sort\n")
+	f.write("tools/digest.sh", "grep -E \"^($(echo \"$2\" | tr , '|'))/\" \"$1\" || true\n")
 	digests := "directive/c ok " + strings.Repeat("c", 64) + "\nvalidator/a ok " + strings.Repeat("a", 64) + "\nvalidator/b syntax " + strings.Repeat("b", 64) + "\n"
 	f.write("tools/go.txt", digests)
 	f.write("tools/rust.txt", digests)
@@ -560,6 +567,11 @@ func TestVerify_RustWeakening_Fails(t *testing.T) {
 		{"early_return", lib, "", rep("fn adds() {\n", "fn adds() {\n        return;\n"), "rust: no tests that return immediately"},
 		{"nextest_retries", "rs/.config/nextest.toml", "[profile.default]\nslow-timeout = \"60s\"\n", rep("slow-timeout", "retries = 2\nslow-timeout"), "rust: no retries or default-filter added"},
 		{"nextest_default_filter", "rs/.config/nextest.toml", "[profile.default]\nslow-timeout = \"60s\"\n", rep("slow-timeout", "default-filter = \"not test(slow)\"\nslow-timeout"), "rust: no retries or default-filter added"},
+		{"mutants_skip_spaced", lib, "", rep("pub fn is_pos", "# [ mutants :: skip ]\npub fn is_pos"), "rust: no new #[mutants::skip]"},
+		{"mutants_skip_comment", lib, "", rep("pub fn is_pos", "#[mutants:: /* flaky */ skip]\npub fn is_pos"), "rust: no new #[mutants::skip]"},
+		{"mutants_skip_path", lib, "", rep("pub fn is_pos", "#[::mutants::skip]\npub fn is_pos"), "rust: no new #[mutants::skip]"},
+		{"cfg_attr_mutants_skip", lib, "", rep("pub fn is_pos", "#[cfg_attr(not(test), mutants::skip)]\npub fn is_pos"), "rust: no new #[mutants::skip]"},
+		{"cfg_attr_any_mutants_skip", lib, "", rep("pub fn is_pos", "#[cfg_attr(any(), mutants :: skip)]\npub fn is_pos"), "rust: no new #[mutants::skip]"},
 		{"mutants_retries", "rs/.cargo/mutants.toml", "timeout_multiplier = 2.0\n", rep("timeout_multiplier", "additional_cargo_test_args = [\"--retries\"]\nretries = 3\ntimeout_multiplier"), "rust: no retries or default-filter added"},
 	}
 	for _, tc := range cases {
@@ -718,10 +730,34 @@ func TestVerify_CorpusDigest_Fails(t *testing.T) {
 		{"missing_case", "[validator, directive]", "rust: (missing)", func(s string) string {
 			return strings.Replace(s, "validator/a ok "+strings.Repeat("a", 64)+"\n", "", 1)
 		}},
-		{"internal_category", "[validator, directive]", "category internal", func(s string) string {
+		{"internal_category", "[validator, directive]", "outcome internal", func(s string) string {
 			return strings.Replace(s, "validator/b syntax", "validator/b internal", 1)
 		}},
 		{"kind_without_lines", "[validator, directive, dsn]", "no lines for kind dsn", func(s string) string { return s }},
+	}
+	h := func(c string) string { return strings.Repeat(c, 64) }
+	both := []struct{ name, want, digests string }{
+		{"internal_both_sides", "go: outcome internal", "directive/c ok " + h("c") + "\nvalidator/a internal " + h("a") + "\n"},
+		{"cr", "output contains CR", "directive/c ok " + h("c") + "\r\nvalidator/a ok " + h("a") + "\n"},
+		{"unsorted", "not sorted", "directive/c ok " + h("c") + "\nvalidator/b ok " + h("b") + "\nvalidator/a ok " + h("a") + "\n"},
+		{"duplicate_id", "duplicate id validator/a", "directive/c ok " + h("c") + "\nvalidator/a ok " + h("a") + "\nvalidator/a ok " + h("b") + "\n"},
+		{"empty_id", "malformed", "directive/c ok " + h("c") + "\nvalidator/ ok " + h("a") + "\n"},
+		{"upper_hex", "malformed", "directive/c ok " + strings.Repeat("C", 64) + "\nvalidator/a ok " + h("a") + "\n"},
+		{"short_hash", "malformed", "directive/c ok " + h("c")[:63] + "\nvalidator/a ok " + h("a") + "\n"},
+		{"two_spaces", "malformed", "directive/c  ok " + h("c") + "\nvalidator/a ok " + h("a") + "\n"},
+	}
+	for _, tc := range both {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRustFixture(t, digestDefaults, "corpus_digest:\n  kinds: [validator, directive]\n")
+			f.write("tools/go.txt", tc.digests)
+			f.write("tools/rust.txt", tc.digests)
+			f.commit(tc.name)
+			c := mustFail(t, f.verify(), "corpus digest parity")
+			if !strings.Contains(c.Tail, tc.want) {
+				t.Errorf("tail %q should contain %q", c.Tail, tc.want)
+			}
+		})
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -766,11 +802,12 @@ func TestVerify_FuzzSmoke_FailsAndSavesArtifacts(t *testing.T) {
 	f.touch()
 	ev := f.verify()
 	mustFail(t, ev, "fuzz smoke validator")
-	want := filepath.Join(strings.TrimSuffix(f.evPath, ".json")+"-artifacts", "validator", "rs", "fuzz", "artifacts", "v", "crash-1")
+	// Paths are relative to the evidence file's directory.
+	want := "T-artifacts/validator/rs/fuzz/artifacts/v/crash-1"
 	if len(ev.Artifacts) != 1 || ev.Artifacts[0] != want {
 		t.Fatalf("artifacts = %v, want [%s]", ev.Artifacts, want)
 	}
-	if b, err := os.ReadFile(want); err != nil || string(b) != "crash-input\n" {
+	if b, err := os.ReadFile(filepath.Join(filepath.Dir(f.evPath), filepath.FromSlash(want))); err != nil || string(b) != "crash-input\n" {
 		t.Fatalf("artifact not copied before the worktree was removed: %q %v", b, err)
 	}
 }
@@ -898,7 +935,7 @@ func TestVerify_MutantsAllowed_Passes(t *testing.T) {
 	t.Parallel()
 	needCargo(t, "mutants")
 	f := newMutantsFixture(t, "  min_caught_pct: 80\nmutants_zero_miss: [\"rs/demo/src/neg.rs\"]\n",
-		"# signed off by the coordinator\ndemo/src/neg.rs: replace < with <= in is_neg\n")
+		"# <file>:<line>: <mutant description>  # reason\ndemo/src/neg.rs:2: replace < with <= in is_neg  # 0 is not negative either way\n")
 	ev := f.verifyTier("slow")
 	mustPass(t, ev)
 	if c := findCheck(ev, "cargo mutants"); c == nil || ev.Tier != "slow" {
@@ -909,9 +946,9 @@ func TestVerify_MutantsAllowed_Passes(t *testing.T) {
 func TestVerify_GoTestsSkippedWithoutGoChange(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.write(".agents/tasks/T.yaml", "id: T\nowns: [\"app/**\"]\ngo_test:\n  - name: unit\n    args: [\"./...\"]\nrequired_tests: ['app\\.TestAdd$']\n")
+	f.write(".agents/tasks/T.yaml", "id: T\nowns: [\"app/**\", \"docs/**\"]\ngo_test:\n  - name: unit\n    args: [\"./...\"]\nrequired_tests: ['app\\.TestAdd$']\n")
 	f.setBase("contract with a required Go test")
-	f.write("app/README.md", "docs only\n")
+	f.write("docs/notes.md", "docs only\n")
 	f.commit("docs")
 	ev := f.verify()
 	mustPass(t, ev)
@@ -929,9 +966,9 @@ func TestVerify_GoTestsSkippedWithoutGoChange(t *testing.T) {
 func TestVerify_GoTestAlwaysRunsGoTests(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.write(".agents/tasks/T.yaml", "id: T\nowns: [\"app/**\"]\ngo_test_always: true\ngo_test:\n  - name: unit\n    args: [\"./...\"]\n")
+	f.write(".agents/tasks/T.yaml", "id: T\nowns: [\"app/**\", \"docs/**\"]\ngo_test_always: true\ngo_test:\n  - name: unit\n    args: [\"./...\"]\n")
 	f.setBase("go_test_always")
-	f.write("app/README.md", "docs only\n")
+	f.write("docs/notes.md", "docs only\n")
 	f.commit("docs")
 	ev := f.verify()
 	mustPass(t, ev)
@@ -1002,5 +1039,425 @@ func TestLoadManifest_RustMerge(t *testing.T) {
 	}
 	if len(m.FuzzSmoke) != 2 || !*m.MutantsTimeoutsCaught {
 		t.Errorf("fuzz_smoke / mutants_timeouts_caught: %+v %v", m.FuzzSmoke, m.MutantsTimeoutsCaught)
+	}
+}
+
+// ---- R-V0 follow-up: Codex review findings ----
+
+// 1. Renames.
+func TestVerify_RenameForbiddenIntoOwned_Fails(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("protected/data.txt", "protected bytes\n")
+	f.setBase("protected data")
+	f.git("mv", "protected/data.txt", "app/data.txt")
+	f.commit("move a protected file into an owned path")
+	c := mustFail(t, f.verify(), "file ownership")
+	if !strings.Contains(c.Detail, "protected/data.txt (forbidden)") {
+		t.Errorf("the deleted source must be listed: %q", c.Detail)
+	}
+}
+
+// 2. Test inventory against the base listing.
+func TestVerify_TestModuleCfgOut_Fails(t *testing.T) {
+	t.Parallel()
+	needCargo(t, "nextest")
+	f := newRustFixture(t, "", cargoContract)
+	f.write("rs/demo/src/lib.rs", strings.Replace(demoLib, "#[cfg(test)]\nmod tests {", "#[cfg(any())]\n#[cfg(test)]\nmod tests {", 1))
+	f.commit("compile the unit tests out")
+	ev := f.verify()
+	c := mustFail(t, ev, "rust tests not removed (core)")
+	if !strings.Contains(c.Detail, "demo::tests::adds") || !strings.Contains(c.Detail, "demo::tests::positive") {
+		t.Errorf("detail should name the vanished tests: %q", c.Detail)
+	}
+	// The textual checks cannot see it; only the inventory does.
+	for _, name := range []string{"rust: no #[test] functions removed", "rust: no new #[cfg(...)] on test items", "cargo test core"} {
+		if c := findCheck(ev, name); c == nil || !c.OK {
+			t.Errorf("%s should pass here: %+v", name, c)
+		}
+	}
+}
+
+func TestVerify_TestInventory_AllowedAndCached(t *testing.T) {
+	t.Parallel()
+	needCargo(t, "nextest")
+	f := newRustFixture(t, "", cargoContract+"allow_removed_tests: ['demo::tests::.*']\n")
+	f.write("rs/demo/src/lib.rs", strings.Replace(demoLib, "#[cfg(test)]\nmod tests {", "#[cfg(any())]\n#[cfg(test)]\nmod tests {", 1))
+	f.commit("compile the unit tests out, allowed")
+	mustPass(t, f.verify())
+	ev := f.verify()
+	mustPass(t, ev)
+	if c := findCheck(ev, "rust tests not removed (core)"); c == nil || !strings.Contains(c.Detail, "(cached)") {
+		t.Errorf("the second run should use the cached base listing: %+v", c)
+	}
+}
+
+// 3. Empty runs and JUnit reconciliation.
+func TestVerify_CargoTestNoTests_Fails(t *testing.T) {
+	// Not parallel: sets the environment.
+	needCargo(t, "nextest")
+	t.Setenv("NEXTEST_NO_TESTS", "pass")
+	f := newRustFixture(t, "", "cargo_test:\n  - name: core\n    dir: rs\n    args: [\"-p\", \"demo\", \"-E\", \"test(=no_such_test)\"]\n")
+	f.touch()
+	c := mustFail(t, f.verify(), "cargo test core")
+	if !strings.Contains(c.Command, "--no-tests=fail") {
+		t.Errorf("command: %q", c.Command)
+	}
+}
+
+func listing(pairs ...string) []listedTest {
+	var out []listedTest
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out = append(out, listedTest{Binary: pairs[i], Name: pairs[i+1], Status: "matches"})
+	}
+	return out
+}
+
+func junit(cases ...string) []byte {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><testsuites name="nextest-run">`)
+	for i := 0; i+1 < len(cases); i += 2 {
+		fmt.Fprintf(&b, `<testsuite name=%q><testcase name=%q classname=%q/></testsuite>`, cases[i], cases[i+1], cases[i])
+	}
+	b.WriteString(`</testsuites>`)
+	return []byte(b.String())
+}
+
+func TestReconcileJUnit_Passes(t *testing.T) {
+	l := listing("demo", "tests::a", "demo::integ", "b")
+	l = append(l, listedTest{Binary: "demo", Name: "tests::slow", Status: "mismatch", Reason: "ignored"},
+		listedTest{Binary: "demo", Name: "tests::other", Status: "mismatch", Reason: "expression"})
+	rec := reconcileJUnit(l, junit("demo", "tests::a", "demo::integ", "b"))
+	if len(rec.problems) != 0 || rec.passed != 2 || rec.notRun != 1 || rec.res["demo::tests::slow"] != "skip" {
+		t.Fatalf("%+v", rec)
+	}
+	if _, ok := rec.res["demo::tests::other"]; ok {
+		t.Error("a test excluded by an explicit filter must not count")
+	}
+}
+
+func TestReconcileJUnit_Fails(t *testing.T) {
+	cases := []struct {
+		name   string
+		listed []listedTest
+		xml    []byte
+		want   string
+	}{
+		{"bad_root", listing("demo", "a"), []byte(`<testsuite name="demo"><testcase name="a"/></testsuite>`), "root element is <testsuite>"},
+		{"not_xml", listing("demo", "a"), []byte(`not xml`), "no root element"},
+		{"duplicate_case", listing("demo", "a"), junit("demo", "a", "demo", "a"), "duplicate JUnit test case: demo::a"},
+		{"listed_missing", listing("demo", "a", "demo", "b"), junit("demo", "a"), "listed but missing from JUnit: demo::b"},
+		{"unlisted_case", listing("demo", "a"), junit("demo", "a", "demo", "x"), "JUnit test case not in the listing: demo::x"},
+		{"id_collision", listing("demo", "integ::it_works", "demo::integ", "it_works"), junit("demo", "integ::it_works", "demo::integ", "it_works"), "test ID collision: demo::integ::it_works"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := reconcileJUnit(tc.listed, tc.xml)
+			if !strings.Contains(strings.Join(rec.problems, "\n"), tc.want) {
+				t.Fatalf("problems %q should contain %q", rec.problems, tc.want)
+			}
+		})
+	}
+}
+
+func TestPrepareReport_Fails(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "junit.xml")
+	if err := os.MkdirAll(filepath.Join(p, "child"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareReport(p); err == nil {
+		t.Fatal("a report path that cannot be removed must be an error")
+	}
+	if err := prepareReport(filepath.Join(dir, "absent.xml")); err != nil {
+		t.Fatalf("an absent report is fine: %v", err)
+	}
+	stale := filepath.Join(dir, "stale.xml")
+	_ = os.WriteFile(stale, []byte("<testsuites/>"), 0o644)
+	if err := prepareReport(stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); err == nil {
+		t.Fatal("a stale report must be removed")
+	}
+}
+
+// 4. Identity keys.
+func TestVerify_CargoTestIDCollision_Fails(t *testing.T) {
+	t.Parallel()
+	needCargo(t, "nextest")
+	f := newRustFixture(t, "", cargoContract)
+	// Unit test demo / integ::it_works collides with tests/integ.rs's
+	// demo::integ / it_works: both display as demo::integ::it_works.
+	f.write("rs/demo/src/lib.rs", demoLib+"\n#[cfg(test)]\nmod integ {\n    #[test]\n    fn it_works() {\n        assert_eq!(super::add(1, 1), 2);\n    }\n}\n")
+	f.commit("colliding test id")
+	c := mustFail(t, f.verify(), "cargo test core")
+	if !strings.Contains(c.Detail, "test ID collision: demo::integ::it_works") {
+		t.Errorf("detail: %q", c.Detail)
+	}
+}
+
+func TestVerify_CargoTestDuplicateNames_Fails(t *testing.T) {
+	t.Parallel()
+	f := newRustFixture(t, "cargo_test:\n  - name: core\n    dir: rs\n    args: [\"--workspace\"]\n", "")
+	f.write(".agents/tasks/T.yaml", "id: T\nowns: [\"rs/**\"]\ncargo_test:\n  - name: core\n    dir: rs\n    args: [\"-p\", \"demo\"]\n")
+	f.setBase("two runs named core")
+	m, err := loadManifest(f.dir, "HEAD", "T")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := checkCargoTestNames(m.CargoTest); len(c) != 1 || c[0].OK || c[0].Detail != "duplicate names: core" {
+		t.Fatalf("duplicate cargo_test names must fail: %+v", c)
+	}
+}
+
+// 7. Command templates and unknown fields.
+func TestCheckCommands_Fails(t *testing.T) {
+	cases := []struct {
+		name string
+		m    Manifest
+		want string
+	}{
+		{"digest_without_kinds", Manifest{CorpusDigest: &CorpusDigest{Kinds: []string{"dsn"}, GoCmd: "go run ./x", RustCmd: "r {kinds}"}}, "corpus_digest.go_cmd lacks {kinds}"},
+		{"digest_default_without_kinds", Manifest{CorpusDigest: &CorpusDigest{GoCmd: "g {kinds}", RustCmd: "r"}}, "corpus_digest.rust_cmd lacks {kinds}"},
+		{"digest_blank", Manifest{CorpusDigest: &CorpusDigest{Kinds: []string{"dsn"}, GoCmd: "g {kinds}", RustCmd: "  "}}, "corpus_digest.rust_cmd is empty"},
+		{"canary_without_names", Manifest{CanaryMutants: &CanaryMutants{Cmd: "run-all", Names: []string{"a"}}}, "canary_mutants.cmd lacks {names}"},
+		{"canary_missing_cmd", Manifest{CanaryMutants: &CanaryMutants{Names: []string{"a"}}}, "canary_mutants.cmd is empty"},
+		{"must_pass_blank", Manifest{MustPass: []string{"go build ./...", " \t"}}, "must_pass[1] is empty"},
+		{"fuzz_blank", Manifest{FuzzSmoke: []FuzzSmoke{{Name: "f", Cmd: ""}}}, "fuzz_smoke[0] (f) cmd is empty"},
+		{"size_blank", Manifest{SizeBudget: []SizeBudget{{Name: "s", Build: " ", Artifact: "a"}}}, "size_budget[0] (s) build is empty"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := checkCommands(&tc.m)
+			if c.OK || !strings.Contains(c.Detail, tc.want) {
+				t.Fatalf("got %+v, want failure %q", c, tc.want)
+			}
+		})
+	}
+	ok := Manifest{MustPass: []string{"true"}, CorpusDigest: &CorpusDigest{Kinds: []string{"dsn"}, GoCmd: "g {kinds}", RustCmd: "r {kinds}"},
+		CanaryMutants: &CanaryMutants{Cmd: "c {names}", Names: []string{"a"}}}
+	if c := checkCommands(&ok); !c.OK {
+		t.Fatalf("valid commands rejected: %+v", c)
+	}
+}
+
+func TestVerify_CommandTemplateMissing_Fails(t *testing.T) {
+	t.Parallel()
+	f := newRustFixture(t, "", "canary_mutants:\n  cmd: \"sh tools/canary.sh validator_skipped\"\n  names: [validator_skipped]\n")
+	f.touch()
+	c := mustFail(t, f.verify(), "contract commands valid")
+	if c.Detail != "canary_mutants.cmd lacks {names}" {
+		t.Errorf("detail: %q", c.Detail)
+	}
+}
+
+func TestLoadManifest_UnknownField_Fails(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ name, defaults, contract string }{
+		{"task_top_level", "", "cargo_tests:\n  - name: core\n"},
+		{"task_nested", "", "cargo_test:\n  - name: core\n    arg: [\"-p\"]\n"},
+		{"task_canary_mapping", "", "canary_mutants:\n  cmd: \"x {names}\"\n  name: [a]\n"},
+		{"defaults", "mutant_zero_miss: [\"rs/**\"]\n", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRustFixture(t, tc.defaults, tc.contract)
+			if _, err := loadManifest(f.dir, "HEAD", "T"); err == nil {
+				t.Fatal("a misspelled field must be an error")
+			}
+		})
+	}
+}
+
+// 8. size_budget.
+func TestVerify_SizeBudgetArtifact_Fails(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ name, build, want string }{
+		{"directory", "mkdir -p out/cli.bin", "not a regular file"},
+		{"symlink", "mkdir -p out && head -c 10 /dev/zero > out/real && ln -s real out/cli.bin", "not a regular file"},
+		{"stale", "true", "was not written by the build"},
+		{"missing", "mkdir -p out", "artifact missing"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRustFixture(t, "", "size_budget:\n  - name: cli\n    build: \""+tc.build+"\"\n    artifact: out/cli.bin\n    max_bytes: 1000\n")
+			if tc.name == "stale" {
+				f.write("out/cli.bin", "committed, not built\n")
+				f.setBase("committed artifact")
+			}
+			f.touch()
+			c := mustFail(t, f.verify(), "size budget cli")
+			if !strings.Contains(c.Detail, tc.want) {
+				t.Errorf("detail %q should contain %q", c.Detail, tc.want)
+			}
+		})
+	}
+}
+
+func TestVerify_SizeBudgetBraceArtifact_Passes(t *testing.T) {
+	t.Parallel()
+	f := newRustFixture(t, "", "size_budget:\n  - name: lib\n    build: \"mkdir -p out && head -c 100 /dev/zero > out/libx.dylib\"\n    artifact: \"out/libx.{so,dylib,dll}\"\n    max_bytes: 1000\n")
+	f.touch()
+	ev := f.verify()
+	mustPass(t, ev)
+	if c := findCheck(ev, "size budget lib"); c == nil || c.Detail != "out/libx.dylib: 100 bytes (max 1000)" {
+		t.Errorf("check: %+v", c)
+	}
+}
+
+func TestExpandBraces(t *testing.T) {
+	got := strings.Join(expandBraces("t/{a,b}/lib.{so,dll}"), " ")
+	if got != "t/a/lib.so t/a/lib.dll t/b/lib.so t/b/lib.dll" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// 9. deps.
+func TestVerify_DepsImplicitMember_Fails(t *testing.T) {
+	t.Parallel()
+	f := newRustFixture(t, "", "deps_allow_file: rs/deps.allow\ndeps_crates: [demo]\n")
+	f.write("rs/deps.allow", "# nothing beyond the workspace\n")
+	f.setBase("allowlist")
+	// A path crate under rs/ joins the workspace implicitly; it is not a
+	// [workspace] member at base, so it is not exempt.
+	f.write("rs/demo/sneaky/Cargo.toml", "[package]\nname = \"sneaky\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+	f.write("rs/demo/sneaky/src/lib.rs", "pub fn s() {}\n")
+	f.write("rs/demo/Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsneaky = { path = \"sneaky\" }\n")
+	f.write("rs/Cargo.lock", demoLock+"dependencies = [\n \"sneaky\",\n]\n\n[[package]]\nname = \"sneaky\"\nversion = \"0.1.0\"\n")
+	f.commit("vendor a crate inside the workspace")
+	c := mustFail(t, f.verify(), "deps within rs/deps.allow")
+	if !strings.Contains(c.Detail, "sneaky (via -p demo)") {
+		t.Errorf("detail: %q", c.Detail)
+	}
+}
+
+func TestTreeCrates_EmptyFails(t *testing.T) {
+	if _, err := treeCrates("\n\n"); err == nil {
+		t.Fatal("an empty cargo tree must be an error")
+	}
+	if n, err := treeCrates("demo v0.1.0 (/x)\nleftpad v0.1.0\n"); err != nil || strings.Join(n, ",") != "demo,leftpad" {
+		t.Fatalf("got %v %v", n, err)
+	}
+}
+
+func TestWorkspaceMembers(t *testing.T) {
+	t.Parallel()
+	f := newRustFixture(t, "", "")
+	f.write("rs/Cargo.toml", "# comment\n[workspace]\nresolver = \"2\"\nmembers = [\n    \"demo\",  # the demo\n    'crates/*',\n]\nexclude = [\"spike\"]\n\n[workspace.package]\nversion = \"0.1.0\"\n")
+	f.write("rs/crates/one/Cargo.toml", "[package]\nname = \"peng-one\"\nversion = \"0.1.0\"\n\n[dependencies]\nname = \"not-this\"\n")
+	f.write("rs/spike/Cargo.toml", "[package]\nname = \"spike\"\n")
+	f.commit("members")
+	got, err := workspaceMembers(f.dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !got["demo"] || !got["peng-one"] {
+		t.Fatalf("members = %v", got)
+	}
+}
+
+// 10. Go-change detection.
+func TestGoFilesChanged(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("app/embed.go", "package app\n\nimport \"embed\"\n\n//go:embed assets/* \"quoted dir\"\nvar FS embed.FS\n")
+	f.commit("embed")
+	head := f.git("rev-parse", "HEAD")
+	cases := []struct {
+		file string
+		want bool
+	}{
+		{"go.work", true},
+		{"go.work.sum", true},
+		{"asm/x_amd64.s", true},
+		{"csrc/a.c", true},
+		{"csrc/a.h", true},
+		{"app/data.txt", true},
+		{"app/testdata/golden.json", true},
+		{"app/sub/testdata/x", true},
+		{"app/assets/logo.png", true},
+		{"app/quoted dir/x", true},
+		{"app/other/x.txt", false},
+		{"docs/notes.md", false},
+		{"rs/demo/src/lib.rs", false},
+	}
+	for _, tc := range cases {
+		if got := goFilesChanged(f.dir, "base", head, []string{tc.file}); got != tc.want {
+			t.Errorf("goFilesChanged(%q) = %v, want %v", tc.file, got, tc.want)
+		}
+	}
+}
+
+func TestVerify_GoTestdataChange_RunsGoTests(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("app/testdata/golden.txt", "golden\n")
+	f.commit("testdata only")
+	ev := f.verify()
+	mustPass(t, ev)
+	if findCheck(ev, "go tests skipped") != nil || ev.TestCounts["pass"] != 2 {
+		t.Fatalf("a testdata change must run Go tests: %v %+v", ev.TestCounts, ev.Checks)
+	}
+}
+
+// 11. Merge semantics.
+func TestLoadManifest_ListMerge(t *testing.T) {
+	t.Parallel()
+	defaults := "cargo_test:\n  - name: workspace\n    dir: rs\n    args: [\"--workspace\"]\ndeps_crates: [peng-core, peng-sqlite]\n"
+	cases := []struct {
+		name, contract, wantRuns, wantCrates string
+	}{
+		{"omitted", "", "workspace", "peng-core,peng-sqlite"},
+		{"empty", "cargo_test: []\ndeps_crates: []\n", "workspace", "peng-core,peng-sqlite"},
+		{"appended", "cargo_test:\n  - name: core\n    dir: rs\n    args: [\"-p\", \"peng-core\"]\ndeps_crates: [peng-node]\n", "workspace,core", "peng-core,peng-sqlite,peng-node"},
+		{"identical_not_repeated", "cargo_test:\n  - name: workspace\n    dir: rs\n    args: [\"--workspace\"]\ndeps_crates: [peng-core]\n", "workspace", "peng-core,peng-sqlite"},
+		{"replaced", "cargo_test_replace: true\ncargo_test:\n  - name: core\n    dir: rs\ndeps_crates_replace: true\ndeps_crates: [peng-node]\n", "core", "peng-node"},
+		{"replaced_empty", "cargo_test_replace: true\ncargo_test: []\ndeps_crates_replace: true\n", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRustFixture(t, defaults, tc.contract)
+			m, err := loadManifest(f.dir, "HEAD", "T")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var runs []string
+			for _, r := range m.CargoTest {
+				runs = append(runs, r.Name)
+			}
+			if got := strings.Join(runs, ","); got != tc.wantRuns {
+				t.Errorf("cargo_test = %q, want %q", got, tc.wantRuns)
+			}
+			if got := strings.Join(m.DepsCrates, ","); got != tc.wantCrates {
+				t.Errorf("deps_crates = %q, want %q", got, tc.wantCrates)
+			}
+		})
+	}
+}
+
+// 5. mutants.allow forms.
+func TestMutantAllowed(t *testing.T) {
+	name := "peng-core/src/validate/mod.rs:12:9: replace < with <= in is_ws"
+	for _, entry := range []string{
+		name,
+		"peng-core/src/validate/mod.rs:12: replace < with <= in is_ws",
+		"peng-core/src/validate/mod.rs: replace < with <= in is_ws",
+		"rs/peng-core/src/validate/mod.rs:40: replace < with <= in is_ws",
+	} {
+		if !mutantAllowed([]string{entry}, "rs", name) {
+			t.Errorf("entry %q should allow %q", entry, name)
+		}
+	}
+	for _, entry := range []string{
+		"peng-core/src/validate/other.rs:12: replace < with <= in is_ws",
+		"peng-core/src/validate/mod.rs:12: replace < with > in is_ws",
+	} {
+		if mutantAllowed([]string{entry}, "rs", name) {
+			t.Errorf("entry %q must not allow %q", entry, name)
+		}
 	}
 }

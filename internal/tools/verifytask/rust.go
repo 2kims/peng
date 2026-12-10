@@ -7,7 +7,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"encoding/xml"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,18 +20,6 @@ import (
 
 // rustWorkspace is the cargo workspace, relative to the repository root.
 const rustWorkspace = "rs"
-
-// nextestProfile is the profile verifytask adds through
-// --tool-config-file. JUnit lands in <target>/nextest/<profile>/.
-const nextestProfile = "verifytask"
-
-const nextestToolConfig = `[profile.verifytask]
-retries = 0
-fail-fast = false
-
-[profile.verifytask.junit]
-path = "junit.xml"
-`
 
 // rustTestAttr matches a test attribute: #[test], #[tokio::test(...)].
 const rustTestAttr = `#\[(?:\w+::)*test\b[^\]]*\]`
@@ -49,11 +37,23 @@ var (
 	rsTestFnRE     = regexp.MustCompile(rustTestAttr + `\s*` + rustAttrs + rustFnHead + `(\w+)`)
 	rsEarlyRetRE   = regexp.MustCompile(rustTestAttr + `\s*` + rustAttrs + rustFnHead +
 		`\w+\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?:->\s*[^{]+)?\{\s*return\b`)
-	rsUnsafeRE     = regexp.MustCompile(`\bunsafe\s*(?:\{|\(|fn\b|impl\b|trait\b|extern\b)`)
-	rsToolConfRE   = regexp.MustCompile(`\b(?:retries|default-filter)\s*=`)
-	mutantsLocRE   = regexp.MustCompile(`^([^:]+):\d+:\d+: `)
+	rsUnsafeRE   = regexp.MustCompile(`\bunsafe\s*(?:\{|\(|fn\b|impl\b|trait\b|extern\b)`)
+	rsToolConfRE = regexp.MustCompile(`\b(?:retries|default-filter)\s*=`)
+	// mutantsNameRE splits a cargo-mutants name or a mutants.allow
+	// entry: <path>[:line[:col]]: <description>.
+	mutantsNameRE  = regexp.MustCompile(`^([^:\s]+)(?::\d+)*: (.+)$`)
 	unsafeNameChar = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 )
+
+// rsGap is whitespace and comments between tokens.
+const rsGap = `(?:\s|//[^\n]*\n|/\*(?s:.*?)\*/)*`
+
+// rsMutantsSkipRE matches #[mutants::skip] in any spelling (spaces or
+// comments between tokens, a leading ::, an inner #![...]) and
+// cfg_attr(<any condition>, mutants::skip).
+var rsMutantsSkipRE = regexp.MustCompile(
+	`#` + rsGap + `!?` + rsGap + `\[` + rsGap + `(?:::` + rsGap + `)?mutants` + rsGap + `::` + rsGap + `skip` + rsGap + `\]` +
+		`|cfg_attr` + rsGap + `\([^\]]*?\bmutants` + rsGap + `::` + rsGap + `skip\b`)
 
 // rustAdded are the patterns whose count may not grow in a changed .rs
 // file. testOnly patterns are counted in the test region only.
@@ -70,7 +70,7 @@ var rustAdded = []struct {
 	{"no new cfg!( in tests", regexp.MustCompile(`\bcfg!\s*\(`), true},
 	{"no new #[allow(...)]", regexp.MustCompile(`#!?\[\s*(?:allow|expect)\s*\(`), false},
 	{"no new #[should_panic]", regexp.MustCompile(`#\[\s*should_panic\b`), false},
-	{"no new #[mutants::skip]", regexp.MustCompile(`#\[\s*mutants::skip\s*\]`), false},
+	{"no new #[mutants::skip]", rsMutantsSkipRE, false},
 	{"no new todo!/unimplemented!/dbg!", regexp.MustCompile(`\b(?:todo|unimplemented|dbg)!\s*[(\[{]`), false},
 }
 
@@ -197,172 +197,6 @@ func safeName(s string) string {
 	return s
 }
 
-type nextestList struct {
-	BuildMeta struct {
-		TargetDir string `json:"target-directory"`
-	} `json:"rust-build-meta"`
-	Suites map[string]struct {
-		BinaryID  string `json:"binary-id"`
-		Testcases map[string]struct {
-			Ignored     bool `json:"ignored"`
-			FilterMatch struct {
-				Status string `json:"status"`
-				Reason string `json:"reason"`
-			} `json:"filter-match"`
-		} `json:"testcases"`
-	} `json:"rust-suites"`
-}
-
-type junitReport struct {
-	Suites []struct {
-		Name  string `xml:"name,attr"`
-		Cases []struct {
-			Name    string    `xml:"name,attr"`
-			Failure *junitMsg `xml:"failure"`
-			Error   *junitMsg `xml:"error"`
-			Skipped *junitMsg `xml:"skipped"`
-			Out     string    `xml:"system-out"`
-			Err     string    `xml:"system-err"`
-		} `xml:"testcase"`
-	} `xml:"testsuite"`
-}
-
-type junitMsg struct {
-	Message string `xml:"message,attr"`
-	Body    string `xml:",chardata"`
-}
-
-func cargoToolMissing(sub, install string) string {
-	if err := exec.Command("cargo", sub, "--version").Run(); err != nil {
-		return fmt.Sprintf("cargo-%s is not installed or not on PATH (%v); install it with `%s`", sub, err, install)
-	}
-	return ""
-}
-
-// runCargoTest runs `cargo nextest run` with JUnit output and returns
-// each test's result keyed "<binary-id>::<test path>", where binary-id
-// is nextest's: "<crate>" for lib unit tests, "<crate>::<file stem>"
-// for tests/*.rs, "<crate>::bin/<name>" for binaries. Tests that
-// `cargo nextest list` (same args) reports and that did not execute
-// (ignored, or excluded by a default-filter) are recorded as "skip";
-// tests excluded by an explicit filter in Args are not.
-func runCargoTest(wt, scratch string, r CargoTestRun) (Check, map[string]string) {
-	c := Check{Name: "cargo test " + r.Name}
-	if msg := cargoToolMissing("nextest", "cargo install cargo-nextest --locked"); msg != "" {
-		c.Detail = msg
-		return c, nil
-	}
-	dir := r.Dir
-	if dir == "" {
-		dir = rustWorkspace
-	}
-	cdir := filepath.Join(wt, filepath.FromSlash(dir))
-	args := append([]string{}, r.Args...)
-	if !contains(args, "--locked") {
-		args = append(args, "--locked")
-	}
-	cfg := filepath.Join(scratch, "nextest-"+safeName(r.Name)+".toml")
-	if err := os.WriteFile(cfg, []byte(nextestToolConfig), 0o644); err != nil {
-		c.Detail = err.Error()
-		return c, nil
-	}
-	common := []string{"--tool-config-file", "verifytask:" + cfg, "--profile", nextestProfile}
-
-	listArgs := append(append(append([]string{"nextest", "list"}, args...), "--message-format", "json"), common...)
-	list := exec.Command("cargo", listArgs...)
-	list.Dir = cdir
-	var listErr bytes.Buffer
-	list.Stderr = &listErr
-	listOut, err := list.Output()
-	var listed nextestList
-	if err == nil {
-		err = json.Unmarshal(listOut, &listed)
-	}
-	if err != nil {
-		c.Command = "cargo " + strings.Join(listArgs, " ")
-		c.Exit = exitCode(err)
-		c.Detail = "cargo nextest list failed: " + err.Error()
-		c.Tail = tail(listErr.String()+string(listOut), 30)
-		return c, nil
-	}
-	junitPath := filepath.Join(listed.BuildMeta.TargetDir, "nextest", nextestProfile, "junit.xml")
-	_ = os.Remove(junitPath)
-
-	runArgs := append(append(append([]string{"nextest", "run"}, args...), "--no-fail-fast", "--retries", "0"), common...)
-	c.Command = "cargo " + strings.Join(runArgs, " ")
-	cmd := exec.Command("cargo", runArgs...)
-	cmd.Dir = cdir
-	out, runErr := cmd.CombinedOutput()
-
-	res := map[string]string{}
-	raw, err := os.ReadFile(junitPath)
-	var rep junitReport
-	if err == nil {
-		err = xml.Unmarshal(raw, &rep)
-	}
-	if err != nil {
-		c.Exit = exitCode(runErr)
-		c.Detail = "no JUnit report from cargo nextest run: " + err.Error()
-		c.Tail = tail(string(out), 30)
-		return c, nil
-	}
-	var failed []string
-	var failTail strings.Builder
-	passed := 0
-	for _, s := range rep.Suites {
-		for _, tc := range s.Cases {
-			key := s.Name + "::" + tc.Name
-			switch {
-			case tc.Failure != nil || tc.Error != nil:
-				res[key] = "fail"
-				failed = append(failed, key)
-				if len(failed) <= 5 {
-					msg := tc.Failure
-					if msg == nil {
-						msg = tc.Error
-					}
-					failTail.WriteString(key + ":\n" + tail(msg.Body+"\n"+tc.Err, 12) + "\n")
-				}
-			case tc.Skipped != nil:
-				res[key] = "skip"
-			default:
-				res[key] = "pass"
-				passed++
-			}
-		}
-	}
-	notRun := 0
-	for id, s := range listed.Suites {
-		if s.BinaryID != "" {
-			id = s.BinaryID
-		}
-		for name, tc := range s.Testcases {
-			fm := tc.FilterMatch
-			if fm.Status != "matches" && fm.Reason != "ignored" && fm.Reason != "default-filter" {
-				continue // excluded by an explicit filter in the contract's args
-			}
-			key := id + "::" + name
-			if _, ok := res[key]; !ok {
-				res[key] = "skip"
-				notRun++
-			}
-		}
-	}
-	sort.Strings(failed)
-	c.Detail = fmt.Sprintf("%d passed, %d failed, %d listed but not run", passed, len(failed), notRun)
-	c.OK = runErr == nil && len(failed) == 0
-	if !c.OK {
-		c.Exit = exitCode(runErr)
-		if len(failed) > 0 {
-			c.Detail += ": " + strings.Join(firstN(failed, 8), ", ")
-			c.Tail = failTail.String()
-		} else {
-			c.Tail = tail(string(out), 30)
-		}
-	}
-	return c, res
-}
-
 // readList reads a coordinator list file (one entry per line, '#'
 // starts a comment) from a commit.
 func readList(repo, rev, file string) ([]string, error) {
@@ -384,9 +218,12 @@ func readList(repo, rev, file string) ([]string, error) {
 
 // checkDeps requires every crate in the normal dependency tree of the
 // named crates (all workspace members if none are named) to be listed
-// in allowFile, read from the contract commit. Workspace members are
-// exempt. Names are compared without versions.
-func checkDeps(repo, contractSHA, wt, allowFile string, crates []string) Check {
+// in allowFile, read from the contract commit. Only the crates listed
+// as [workspace] members in rs/Cargo.toml at the base commit are
+// exempt (a path crate added under rs/ joins the workspace implicitly
+// and is not). Names are compared without versions. An empty tree
+// fails.
+func checkDeps(repo, contractSHA, baseSHA, wt, allowFile string, crates []string) Check {
 	c := Check{Name: "deps within " + allowFile}
 	allowList, err := readList(repo, contractSHA, allowFile)
 	if err != nil {
@@ -398,24 +235,10 @@ func checkDeps(repo, contractSHA, wt, allowFile string, crates []string) Check {
 		allowed[strings.Fields(a)[0]] = true
 	}
 	rsDir := filepath.Join(wt, rustWorkspace)
-	meta := exec.Command("cargo", "metadata", "--format-version", "1", "--no-deps", "--locked")
-	meta.Dir = rsDir
-	metaOut, err := meta.Output()
-	var md struct {
-		Packages []struct {
-			Name string `json:"name"`
-		} `json:"packages"`
-	}
-	if err == nil {
-		err = json.Unmarshal(metaOut, &md)
-	}
+	members, err := workspaceMembers(repo, baseSHA)
 	if err != nil {
-		c.Detail = "cargo metadata: " + err.Error()
+		c.Detail = "workspace members at base: " + err.Error()
 		return c
-	}
-	members := map[string]bool{}
-	for _, p := range md.Packages {
-		members[p.Name] = true
 	}
 	var selections [][]string
 	if len(crates) == 0 {
@@ -439,14 +262,19 @@ func checkDeps(repo, contractSHA, wt, allowFile string, crates []string) Check {
 			c.Tail = tail(stderr.String(), 20)
 			return c
 		}
-		for _, l := range strings.Split(string(out), "\n") {
-			fs := strings.Fields(l)
-			if len(fs) == 0 || members[fs[0]] || allowed[fs[0]] {
+		names, err := treeCrates(string(out))
+		if err != nil {
+			c.Command = "cargo " + strings.Join(args, " ")
+			c.Detail = err.Error()
+			return c
+		}
+		for _, n := range names {
+			if members[n] || allowed[n] {
 				continue
 			}
 			root := strings.Join(sel, " ")
-			if !contains(bad[fs[0]], root) {
-				bad[fs[0]] = append(bad[fs[0]], root)
+			if !contains(bad[n], root) {
+				bad[n] = append(bad[n], root)
 			}
 		}
 	}
@@ -464,6 +292,102 @@ func checkDeps(repo, contractSHA, wt, allowFile string, crates []string) Check {
 	return c
 }
 
+// treeCrates returns the crate names in `cargo tree --prefix none`
+// output; no crates at all is an error.
+func treeCrates(out string) ([]string, error) {
+	var names []string
+	for _, l := range strings.Split(out, "\n") {
+		if fs := strings.Fields(l); len(fs) > 0 {
+			names = append(names, fs[0])
+		}
+	}
+	if len(names) == 0 {
+		return nil, errors.New("cargo tree printed no crates")
+	}
+	return names, nil
+}
+
+var (
+	tomlHeaderRE = regexp.MustCompile(`^\s*\[\s*([^\]]+?)\s*\]\s*(?:#.*)?$`)
+	tomlStringRE = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+)
+
+// tomlTableKey returns the raw value of key in [table] of a TOML file,
+// including a multi-line array, or "" if absent. It handles the shapes
+// Cargo.toml uses, not TOML in general.
+func tomlTableKey(src, table, key string) string {
+	lines := strings.Split(src, "\n")
+	cur := ""
+	keyRE := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(key) + `\s*=\s*(.*)$`)
+	for i := 0; i < len(lines); i++ {
+		if m := tomlHeaderRE.FindStringSubmatch(lines[i]); m != nil {
+			cur = m[1]
+			continue
+		}
+		if cur != table {
+			continue
+		}
+		m := keyRE.FindStringSubmatch(lines[i])
+		if m == nil {
+			continue
+		}
+		val := m[1]
+		if strings.HasPrefix(strings.TrimSpace(val), "[") {
+			for !strings.Contains(stripTOMLComment(val), "]") && i+1 < len(lines) {
+				i++
+				val += "\n" + stripTOMLComment(lines[i])
+			}
+		}
+		return val
+	}
+	return ""
+}
+
+func stripTOMLComment(l string) string {
+	if i := strings.Index(l, "#"); i >= 0 {
+		return l[:i]
+	}
+	return l
+}
+
+func tomlStrings(val string) []string {
+	var out []string
+	for _, m := range tomlStringRE.FindAllStringSubmatch(val, -1) {
+		out = append(out, m[1]+m[2])
+	}
+	return out
+}
+
+// workspaceMembers returns the package names of the [workspace]
+// members of rs/Cargo.toml at rev (member globs are matched against
+// directories that hold a Cargo.toml at rev).
+func workspaceMembers(repo, rev string) (map[string]bool, error) {
+	root := rustWorkspace + "/Cargo.toml"
+	src, err := git(repo, "show", rev+":"+root)
+	if err != nil {
+		return nil, err
+	}
+	pats := tomlStrings(tomlTableKey(src, "workspace", "members"))
+	listing, err := git(repo, "ls-tree", "-r", "--name-only", rev, "--", rustWorkspace+"/")
+	if err != nil {
+		return nil, err
+	}
+	members := map[string]bool{}
+	for _, f := range strings.Split(listing, "\n") {
+		if !strings.HasSuffix(f, "/Cargo.toml") || f == root {
+			continue
+		}
+		dir := strings.TrimSuffix(strings.TrimPrefix(f, rustWorkspace+"/"), "/Cargo.toml")
+		if !matchAny(pats, dir) {
+			continue
+		}
+		if names := tomlStrings(tomlTableKey(showFile(repo, rev, f), "package", "name")); len(names) > 0 {
+			members[names[0]] = true
+		}
+	}
+	return members, nil
+}
+
 type mutantsOutcomes struct {
 	Outcomes []struct {
 		Scenario json.RawMessage `json:"scenario"`
@@ -475,8 +399,8 @@ type mutantsOutcomes struct {
 // caught% = caught / (caught + missed); unviable mutants are left out;
 // a timeout counts as caught only if timeoutsCaught, otherwise as
 // missed. A missed mutant in a file matching zeroMiss fails unless
-// rs/mutants.allow (read from the contract commit) lists it, as
-// cargo-mutants names it, with or without its ":line:col".
+// rs/mutants.allow (read from the contract commit) lists it; see
+// mutantAllowed for the accepted forms.
 func runMutants(repo, contractSHA, wt, scratch string, mu *MutantsSpec, timeoutsCaught bool, zeroMiss []string) Check {
 	c := Check{Name: "cargo mutants"}
 	if msg := cargoToolMissing("mutants", "cargo install cargo-mutants --locked"); msg != "" {
@@ -555,8 +479,7 @@ func runMutants(repo, contractSHA, wt, scratch string, mu *MutantsSpec, timeouts
 		missedN++
 		missed = append(missed, s.Mutant.Name+" ("+o.Summary+")")
 		file := crateDir + "/" + s.Mutant.File
-		short := mutantsLocRE.ReplaceAllString(s.Mutant.Name, "$1: ")
-		if matchAny(zeroMiss, file) && !contains(allow, s.Mutant.Name) && !contains(allow, short) {
+		if matchAny(zeroMiss, file) && !mutantAllowed(allow, crateDir, s.Mutant.Name) {
 			zeroBad = append(zeroBad, s.Mutant.Name)
 		}
 	}
@@ -587,4 +510,27 @@ func runMutants(repo, contractSHA, wt, scratch string, mu *MutantsSpec, timeouts
 	}
 	c.OK = true
 	return c
+}
+
+// mutantAllowed reports whether a cargo-mutants name
+// ("<file>:<line>:<col>: <description>", file relative to crateDir) is
+// listed in mutants.allow. An entry is "<path>[:line[:col]]: <description>";
+// path is relative to crateDir or to the repository (with the crateDir/
+// prefix); line and column are optional and ignored, so an entry
+// survives code moving within the file.
+func mutantAllowed(allow []string, crateDir, name string) bool {
+	m := mutantsNameRE.FindStringSubmatch(name)
+	if m == nil {
+		return contains(allow, name)
+	}
+	for _, a := range allow {
+		e := mutantsNameRE.FindStringSubmatch(strings.TrimSpace(a))
+		if e == nil {
+			continue
+		}
+		if strings.TrimPrefix(e[1], crateDir+"/") == m[1] && strings.TrimSpace(e[2]) == m[2] {
+			return true
+		}
+	}
+	return false
 }

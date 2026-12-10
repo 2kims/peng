@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 const corpusDir = "corpus"
@@ -175,27 +176,48 @@ func shellOut(dir, command string) (string, string) {
 	return string(out), ""
 }
 
-// digestLines parses "<kind>/<case-id> <category> <sha256-hex>" lines
-// into id -> line, counting lines per kind and collecting problems.
+// digestLineRE is one digest line: <kind>/<id> <outcome> <sha256>,
+// single spaces, non-empty kind and id, lower-case hex.
+var digestLineRE = regexp.MustCompile(`^([^/\s]+)/(\S+) (\S+) ([0-9a-f]{64})$`)
+
+// digestLines validates a runner's output and returns id -> line.
+// Problems: a CR anywhere, a line that is not <kind>/<id> <outcome>
+// <64 lower-hex>, an empty line, lines not in strictly increasing byte
+// order, a repeated ID, the outcome internal, and no line for a
+// requested kind. Output must end with LF unless it is empty.
 func digestLines(who, out string, kinds []string) (map[string]string, []string) {
 	byID := map[string]string{}
 	perKind := map[string]int{}
 	var problems []string
-	for _, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
-		if l == "" {
+	if strings.Contains(out, "\r") {
+		problems = append(problems, who+": output contains CR (LF line endings only)")
+		out = strings.ReplaceAll(out, "\r", "")
+	}
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		problems = append(problems, who+": last line has no LF")
+	}
+	prev := ""
+	for i, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+		if out == "" {
+			break
+		}
+		m := digestLineRE.FindStringSubmatch(l)
+		if m == nil {
+			problems = append(problems, fmt.Sprintf("%s: line %d malformed: %q", who, i+1, l))
 			continue
 		}
-		f := strings.Fields(l)
-		if len(f) != 3 || !strings.Contains(f[0], "/") {
-			problems = append(problems, fmt.Sprintf("%s: malformed line %q", who, l))
-			continue
+		id := m[1] + "/" + m[2]
+		if _, dup := byID[id]; dup {
+			problems = append(problems, fmt.Sprintf("%s: duplicate id %s", who, id))
+		} else if i > 0 && l <= prev {
+			problems = append(problems, fmt.Sprintf("%s: line %d not sorted: %q after %q", who, i+1, l, prev))
 		}
-		if f[1] == "internal" {
-			problems = append(problems, fmt.Sprintf("%s: category internal: %s", who, l))
+		prev = l
+		if m[3] == "internal" {
+			problems = append(problems, fmt.Sprintf("%s: outcome internal: %s", who, l))
 		}
-		kind, _, _ := strings.Cut(f[0], "/")
-		perKind[kind]++
-		byID[f[0]] = l
+		perKind[m[1]]++
+		byID[id] = l
 	}
 	for _, k := range kinds {
 		if perKind[k] == 0 {
@@ -345,17 +367,59 @@ func globFiles(root string, globs []string) []string {
 }
 
 // checkSizeBudget builds an artifact and requires its size to be at or
-// under the budget.
+// under the budget. The artifact must be a regular file (not a
+// directory or symlink) modified after the build started, so a
+// committed or stale file cannot stand in. Artifact may hold {a,b,...}
+// alternatives (e.g. lib{peng_node.so,peng_node.dylib} or
+// libx.{so,dylib,dll}); exactly one expansion must exist.
 func checkSizeBudget(wt string, sb SizeBudget) Check {
 	name := "size budget " + sb.Name
+	started := time.Now()
 	if c := runShell(wt, sb.Build); !c.OK {
 		c.Name = name
 		c.Detail = "build failed"
 		return c
 	}
-	fi, err := os.Stat(filepath.Join(wt, filepath.FromSlash(sb.Artifact)))
-	if err != nil {
-		return Check{Name: name, Detail: "artifact missing: " + err.Error()}
+	var found []string
+	for _, cand := range expandBraces(sb.Artifact) {
+		if _, err := os.Lstat(filepath.Join(wt, filepath.FromSlash(cand))); err == nil {
+			found = append(found, cand)
+		}
 	}
-	return Check{Name: name, OK: fi.Size() <= sb.MaxBytes, Detail: fmt.Sprintf("%s: %d bytes (max %d)", sb.Artifact, fi.Size(), sb.MaxBytes)}
+	switch len(found) {
+	case 0:
+		return Check{Name: name, Detail: "artifact missing: " + sb.Artifact}
+	case 1:
+	default:
+		return Check{Name: name, Detail: "ambiguous artifact, several exist: " + strings.Join(found, ", ")}
+	}
+	art := found[0]
+	fi, err := os.Lstat(filepath.Join(wt, filepath.FromSlash(art)))
+	if err != nil {
+		return Check{Name: name, Detail: err.Error()}
+	}
+	if !fi.Mode().IsRegular() {
+		return Check{Name: name, Detail: fmt.Sprintf("%s is not a regular file (%s)", art, fi.Mode().Type())}
+	}
+	if !fi.ModTime().After(started) {
+		return Check{Name: name, Detail: fmt.Sprintf("%s was not written by the build (modified %s, build started %s)",
+			art, fi.ModTime().Format(time.RFC3339Nano), started.Format(time.RFC3339Nano))}
+	}
+	return Check{Name: name, OK: fi.Size() <= sb.MaxBytes, Detail: fmt.Sprintf("%s: %d bytes (max %d)", art, fi.Size(), sb.MaxBytes)}
+}
+
+// expandBraces expands every {a,b,...} group (no nesting).
+func expandBraces(s string) []string {
+	i := strings.IndexByte(s, '{')
+	j := strings.IndexByte(s, '}')
+	if i < 0 || j < i {
+		return []string{s}
+	}
+	var out []string
+	for _, alt := range strings.Split(s[i+1:j], ",") {
+		for _, rest := range expandBraces(s[j+1:]) {
+			out = append(out, s[:i]+alt+rest)
+		}
+	}
+	return out
 }
