@@ -78,10 +78,14 @@ func TestStatus_MissingDatabaseNotCreated(t *testing.T) {
 	// Ad-hoc SQL needs a real database: it fails clearly rather than
 	// answering from a stand-in (or creating the file).
 	wantMissing := "database " + filepath.Join(dbDir, "app.db") + " does not exist yet; run `peng up` first"
-	for _, q := range []string{"SELECT 1 AS one", "SELECT * FROM widgets", "CREATE TABLE widgets (id INTEGER)"} {
-		if _, err := p.RunSQL(ctx, q, 0); !errors.Is(err, ErrDatabaseNotFound) || err.Error() != wantMissing {
-			t.Fatalf("RunSQL %q on a missing database: err = %v, want %q", q, err, wantMissing)
-		}
+	if _, err := p.RunSQL(ctx, "SELECT 1 AS one", 0); !errors.Is(err, ErrDatabaseNotFound) || err.Error() != wantMissing {
+		t.Fatalf("RunSQL SELECT 1 on a missing database: err = %v, want %q", err, wantMissing)
+	}
+	if _, err := p.RunSQL(ctx, "SELECT * FROM widgets", 0); !errors.Is(err, ErrDatabaseNotFound) || err.Error() != wantMissing {
+		t.Fatalf("RunSQL on a missing table of a missing database: err = %v, want %q", err, wantMissing)
+	}
+	if _, err := p.RunSQL(ctx, "CREATE TABLE widgets (id INTEGER)", 0); !errors.Is(err, ErrDatabaseNotFound) || err.Error() != wantMissing {
+		t.Fatalf("RunSQL CREATE TABLE on a missing database: err = %v, want %q (it would have gone nowhere)", err, wantMissing)
 	}
 	if _, err := p.RunQuery(ctx, "SELECT ?1 AS v", []any{"x"}); !errors.Is(err, ErrDatabaseNotFound) || err.Error() != wantMissing {
 		t.Fatalf("RunQuery on a missing database: err = %v, want %q", err, wantMissing)
