@@ -14,7 +14,6 @@ import (
 	flag "github.com/spf13/pflag"
 
 	"github.com/2kims/peng"
-	"github.com/2kims/peng/pg"
 )
 
 // seedRunnerMainTemplate is the dispatcher that every Go seed gets
@@ -121,13 +120,18 @@ func runBuildTo(ctx context.Context, w io.Writer, args []string) error {
 		return fmt.Errorf("%s/go.mod not found — run `peng init` first", pengDir)
 	}
 
-	seeds, err := pg.DiscoverSeeds(seedsDir)
+	dialect, err := detectProjectDialect()
+	if err != nil {
+		return fmt.Errorf("build: %w", err)
+	}
+
+	seeds, err := peng.DiscoverSeeds(seedsDir)
 	if err != nil {
 		return err
 	}
-	var goSeeds []pg.Seed
+	var goSeeds []peng.Seed
 	for _, s := range seeds {
-		if s.Kind == pg.SeedGo {
+		if s.Kind == peng.SeedGo {
 			goSeeds = append(goSeeds, s)
 		}
 	}
@@ -141,7 +145,7 @@ func runBuildTo(ctx context.Context, w io.Writer, args []string) error {
 		return fmt.Errorf("create dispatcher dir: %w", err)
 	}
 	dispatcherPath := filepath.Join(dispatcherDir, "main.go")
-	if err := writeSeedRunnerDispatcher(dispatcherPath, goSeeds); err != nil {
+	if err := writeSeedRunnerDispatcher(dispatcherPath, dialect, goSeeds); err != nil {
 		return fmt.Errorf("write dispatcher: %w", err)
 	}
 	fmt.Fprintln(w, "  ✓  Wrote", dispatcherPath)
@@ -173,10 +177,21 @@ func runBuildTo(ctx context.Context, w io.Writer, args []string) error {
 }
 
 // writeSeedRunnerDispatcher renders the dispatcher main.go for the
-// given Go seeds at outPath. Aliases are derived from the seed name
-// (which is already a valid Go identifier) — collisions are impossible
-// because seed names must be unique within seedsDir.
-func writeSeedRunnerDispatcher(outPath string, goSeeds []pg.Seed) error {
+// given Go seeds at outPath, using the dialect's template (pgx for
+// Postgres, database/sql + modernc.org/sqlite for SQLite). Aliases are
+// derived from the seed name (which is already a valid Go identifier)
+// — collisions are impossible because seed names must be unique
+// within seedsDir.
+func writeSeedRunnerDispatcher(outPath, dialect string, goSeeds []peng.Seed) error {
+	var mainTemplate string
+	switch dialect {
+	case peng.DialectPostgres:
+		mainTemplate = seedRunnerMainTemplate
+	case peng.DialectSQLite:
+		mainTemplate = seedRunnerMainTemplateSQLite
+	default:
+		return fmt.Errorf("no seed-runner template for dialect %q", dialect)
+	}
 	data := seedRunnerData{Seeds: make([]seedRunnerEntry, 0, len(goSeeds))}
 	for _, s := range goSeeds {
 		data.Seeds = append(data.Seeds, seedRunnerEntry{
@@ -185,7 +200,7 @@ func writeSeedRunnerDispatcher(outPath string, goSeeds []pg.Seed) error {
 			Name:    s.Name,
 		})
 	}
-	tmpl, err := template.New("seedrunner").Parse(seedRunnerMainTemplate)
+	tmpl, err := template.New("seedrunner").Parse(mainTemplate)
 	if err != nil {
 		return err
 	}

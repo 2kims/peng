@@ -28,7 +28,11 @@ func runGenerateTo(ctx context.Context, w io.Writer, args []string) error {
 	}
 
 	seedsDir, migrationsDir := resolveSeedsAndMigrationsDirs()
-	g := generator.New(seedsDir, migrationsDir)
+	dialect, err := detectProjectDialect()
+	if err != nil {
+		return fmt.Errorf("generate: %w", err)
+	}
+	g := generator.NewForDialect(seedsDir, migrationsDir, dialect)
 
 	if err := g.WriteConfig(); err != nil {
 		return fmt.Errorf("write sqlc config: %w", err)
@@ -70,7 +74,11 @@ func runWatchTo(ctx context.Context, w io.Writer, args []string) error {
 	}
 
 	seedsDir, migrationsDir := resolveSeedsAndMigrationsDirs()
-	g := generator.New(seedsDir, migrationsDir)
+	dialect, err := detectProjectDialect()
+	if err != nil {
+		return fmt.Errorf("watch: %w", err)
+	}
+	g := generator.NewForDialect(seedsDir, migrationsDir, dialect)
 
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {

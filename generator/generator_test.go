@@ -149,3 +149,96 @@ func TestWriteConfig_PathsAreRelativeToConfig(t *testing.T) {
 		t.Errorf("schema path not relative as expected:\n%s", body)
 	}
 }
+
+func TestWriteConfig_SQLite(t *testing.T) {
+	dot := t.TempDir()
+	seedsDir := filepath.Join(dot, "seeds")
+	mkSeedDir(t, seedsDir, "20260603160000_demo_org", true)
+	mkSeedDir(t, seedsDir, "20260603160500_users", true)
+
+	g := NewForDialect(seedsDir, filepath.Join(dot, "migrations"), "sqlite")
+	if g.Dialect != "sqlite" {
+		t.Fatalf("Dialect = %q, want sqlite", g.Dialect)
+	}
+	if want := filepath.Join(dot, "sqlc.yaml"); g.SqlcConfigPath != want {
+		t.Errorf("SqlcConfigPath = %q, want %q", g.SqlcConfigPath, want)
+	}
+	if err := g.WriteConfig(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(g.SqlcConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(got)
+
+	// One engine line per seed, all sqlite.
+	if n := strings.Count(body, "    engine: sqlite\n"); n != 2 {
+		t.Errorf("want 2 `engine: sqlite` lines, got %d:\n%s", n, body)
+	}
+	for _, want := range []string{
+		`version: "2"`,
+		`schema: "migrations/*.up.sql"`,
+		`queries: "seeds/20260603160000_demo_org/query.sql"`,
+		`out: "seeds/20260603160000_demo_org"`,
+		"package: demo_org",
+		`out: "seeds/20260603160500_users"`,
+		"package: users",
+		"emit_empty_slices: true",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("config missing %q:\n%s", want, body)
+		}
+	}
+	// database/sql is sqlc's default; pgx must not leak in, and no
+	// postgres engine either.
+	for _, bad := range []string{"sql_package", "pgx", "postgresql"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("sqlite config must not contain %q:\n%s", bad, body)
+		}
+	}
+}
+
+func TestWriteConfig_ExplicitPostgresMatchesNew(t *testing.T) {
+	dot := t.TempDir()
+	seedsDir := filepath.Join(dot, "seeds")
+	mkSeedDir(t, seedsDir, "20260603160000_demo_org", true)
+	migDir := filepath.Join(dot, "migrations")
+
+	write := func(g *Generator) string {
+		t.Helper()
+		if err := g.WriteConfig(); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(g.SqlcConfigPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	viaNew := write(New(seedsDir, migDir))
+	viaDialect := write(NewForDialect(seedsDir, migDir, "postgres"))
+	// A zero-value Dialect (struct literal built by an older caller)
+	// also means postgres.
+	viaLiteral := write(&Generator{SeedsDir: seedsDir, MigrationsDir: migDir, SqlcConfigPath: filepath.Join(dot, "sqlc.yaml")})
+	if viaNew != viaDialect || viaNew != viaLiteral {
+		t.Errorf("postgres configs differ:\nNew:\n%s\nNewForDialect:\n%s\nliteral:\n%s", viaNew, viaDialect, viaLiteral)
+	}
+	if !strings.Contains(viaNew, "engine: postgresql") || !strings.Contains(viaNew, "sql_package: pgx/v5") {
+		t.Errorf("postgres config lost engine/sql_package:\n%s", viaNew)
+	}
+}
+
+func TestWriteConfig_RejectsUnknownDialect(t *testing.T) {
+	dot := t.TempDir()
+	seedsDir := filepath.Join(dot, "seeds")
+	mkSeedDir(t, seedsDir, "20260603160000_demo_org", true)
+	g := NewForDialect(seedsDir, filepath.Join(dot, "migrations"), "mysql")
+	err := g.WriteConfig()
+	if err == nil || !strings.Contains(err.Error(), "mysql") {
+		t.Fatalf("want unsupported-dialect error, got %v", err)
+	}
+	if _, statErr := os.Stat(g.SqlcConfigPath); statErr == nil {
+		t.Error("sqlc.yaml must not be written for an unknown dialect")
+	}
+}
