@@ -505,10 +505,14 @@ mod tests {
         let probe = build_lockprobe(dir.path());
         let db = dir.path().join("data").join("app.db");
         let sidecar = lock_path(&db);
-        // The sidecar's directory exists after a first acquire.
-        drop(acquire_forever(&db).expect("first acquire"));
+        // Two Go processes per iteration: `try` while Rust holds, then
+        // `hold-ms`, whose "held" shows Go took the lock Rust released.
+        let mut held = acquire_forever(&db).expect("first acquire");
         for i in 0..ITERATIONS {
-            // Go holds, Rust tries.
+            // Rust holds, Go tries.
+            assert_eq!(go_try(&probe, &sidecar), "busy", "iteration {i}");
+            drop(held);
+            // Go takes the released lock and holds it; Rust tries.
             let mut go = Command::new(&probe)
                 .arg(&sidecar)
                 .args(["hold-ms", "600000"])
@@ -516,10 +520,16 @@ mod tests {
                 .stderr(Stdio::inherit())
                 .spawn()
                 .expect("spawn lockprobe hold");
-            let mut line = String::new();
-            BufReader::new(go.stdout.take().expect("stdout"))
-                .read_line(&mut line)
-                .expect("read lockprobe");
+            let stdout = go.stdout.take().expect("stdout");
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                let _ = BufReader::new(stdout).read_line(&mut line);
+                let _ = tx.send(line);
+            });
+            let line = rx
+                .recv_timeout(PROCESS_TIMEOUT)
+                .unwrap_or_else(|e| panic!("iteration {i}: Go never took the released lock: {e}"));
             assert_eq!(line.trim(), "held", "iteration {i}");
             assert!(busy(&sidecar), "iteration {i}: Rust took a lock Go holds");
             if i % 50 == 0 {
@@ -531,13 +541,11 @@ mod tests {
             go.wait().expect("wait lockprobe");
             // The OS released Go's lock with its process (asynchronously
             // on Windows, hence a wait rather than one try).
-            let held = acquire(&db, Some(FREE_WITHIN), None)
+            held = acquire(&db, Some(FREE_WITHIN), None)
                 .unwrap_or_else(|e| panic!("iteration {i}: after Go exited: {e}"));
-            // Rust holds, Go tries.
-            assert_eq!(go_try(&probe, &sidecar), "busy", "iteration {i}");
-            drop(held);
-            assert_eq!(go_try(&probe, &sidecar), "locked", "iteration {i}");
         }
+        drop(held);
+        assert_eq!(go_try(&probe, &sidecar), "locked");
     }
 
     // ---- path resolution -----------------------------------------------
