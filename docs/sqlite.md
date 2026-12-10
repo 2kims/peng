@@ -60,6 +60,10 @@ pending. Commands that write (`up`, `down`, `seed apply`,
 `squash mark-applied`, `schema apply`) create it, including parent
 directories.
 
+Read-only commands never *create* the database, but reading an
+existing database in WAL mode may recreate its `-wal` and `-shm` files.
+That is how SQLite works.
+
 ## Migrations
 
 Each migration file runs in one transaction together with its
