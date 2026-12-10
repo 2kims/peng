@@ -268,6 +268,9 @@ mod tests {
     const ITERATIONS: usize = 200;
     /// Generous: a freshly built binary may stall at launch on macOS.
     const PROCESS_TIMEOUT: Duration = Duration::from_secs(240);
+    /// Bound on taking a lock nobody holds (it is taken at once): short,
+    /// so that a lock never taken fails fast instead of timing out.
+    const FREE_WITHIN: Duration = Duration::from_secs(5);
 
     /// Serializes the lock tests when they share a process (`cargo test`;
     /// nextest runs each in its own). A process spawned by one test while
@@ -286,8 +289,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let db = db.to_path_buf();
         std::thread::spawn(move || tx.send(acquire(&db, None, None)));
-        rx.recv_timeout(Duration::from_secs(30))
-            .expect("acquire with no timeout did not return within 30s")
+        rx.recv_timeout(FREE_WITHIN)
+            .expect("acquire with no timeout did not return in time")
     }
 
     fn tempdir() -> tempfile::TempDir {
@@ -318,7 +321,7 @@ mod tests {
             None => {
                 let dir = tempdir();
                 let db = dir.path().join("app.db");
-                let g = acquire(&db, Some(Duration::from_secs(5)), None).expect("acquire");
+                let g = acquire(&db, Some(FREE_WITHIN), None).expect("acquire");
                 assert!(busy(&lock_path(&db)), "a second handle took a held lock");
                 drop(g);
                 assert!(!busy(&lock_path(&db)), "lock not released on drop");
@@ -333,7 +336,7 @@ mod tests {
         for line in io::stdin().lock().lines() {
             let reply = match line.expect("stdin").as_str() {
                 "hold" => {
-                    held = Some(acquire(db, Some(Duration::from_secs(60)), None).expect("hold"));
+                    held = Some(acquire(db, Some(FREE_WITHIN), None).expect("hold"));
                     "held"
                 }
                 "release" => {
@@ -431,7 +434,7 @@ mod tests {
         assert_eq!(child.ask("hold"), "held");
         let waiter = std::thread::spawn({
             let db = db.clone();
-            move || acquire(&db, Some(Duration::from_secs(30)), None).map(|_| ())
+            move || acquire(&db, Some(FREE_WITHIN), None).map(|_| ())
         });
         std::thread::sleep(Duration::from_millis(200));
         assert!(
@@ -528,7 +531,7 @@ mod tests {
             go.wait().expect("wait lockprobe");
             // The OS released Go's lock with its process (asynchronously
             // on Windows, hence a wait rather than one try).
-            let held = acquire(&db, Some(Duration::from_secs(30)), None)
+            let held = acquire(&db, Some(FREE_WITHIN), None)
                 .unwrap_or_else(|e| panic!("iteration {i}: after Go exited: {e}"));
             // Rust holds, Go tries.
             assert_eq!(go_try(&probe, &sidecar), "busy", "iteration {i}");
@@ -737,7 +740,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(200));
             drop(held);
         });
-        let got = acquire(&db, Some(Duration::from_secs(10)), None).expect("acquire after release");
+        let got = acquire(&db, Some(FREE_WITHIN), None).expect("acquire after release");
         let waited = start.elapsed();
         releaser.join().expect("releaser");
         assert!(
