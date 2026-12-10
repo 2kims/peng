@@ -30,6 +30,7 @@ required_tests:
   - 'TestCorpusDigest_Deterministic$'
   - 'TestCorpusGo_DetectsWrongExpectation$'
   - 'TestCorpusCoversErrorCategories$'
+  - 'TestCorpusCaseCounts$'
 must_pass:
   - "go run ./internal/tools/corpusmanifest -check"
 corpus_min:

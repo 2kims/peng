@@ -1,0 +1,14 @@
+# Divergence ledger (plan C1): every accepted difference between the Go
+# engine (pengoracle) and the Rust engine. Coordinator-owned. The
+# differential harness (internal/difftest) fails on any difference not
+# listed here and on any entry that no longer fires.
+#
+# Entry format:
+#   - id: short-kebab-id
+#     decision: D-Rn            # the plan decision that accepts it
+#     cases: "<glob over case ids>"
+#     path: "<JSON path such as error.message, or a surface name>"
+#     go: "<value or pattern seen from Go>"
+#     rust: "<value or pattern seen from Rust>"
+#     reason: "<one line>"
+entries: []

@@ -26,4 +26,4 @@ required_tests:
   - 'TestDiff_GeneratedSequences_SelfCheck$'
   - 'TestInterop_SelfCheck$'
   - 'TestLockholder_Holds$'
-  - 'TestDiff_RefusesStaleBinary$'
+  - 'TestDiff_BuildsEngineFromWorktree$'
