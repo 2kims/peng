@@ -311,6 +311,13 @@ func TestReview_ReadsNeverCreateTheDatabase(t *testing.T) {
 		t.Fatalf("readDB: %v, %v", rdb, err)
 	}
 	rdb.SetMaxIdleConns(0)
+	// Close the write pool's idle connections too: Windows refuses to
+	// delete a file that any connection still has open.
+	wdb, err := p.openDB(ctx, true)
+	if err != nil || wdb == nil {
+		t.Fatalf("write pool: %v, %v", wdb, err)
+	}
+	wdb.SetMaxIdleConns(0)
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 		if err := os.Remove(e.path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
