@@ -273,7 +273,19 @@ fn symlink(target: &str, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
-#[cfg(not(unix))]
+/// Windows: a directory or file symlink by what the target is now (the
+/// corpus keeps symlink steps to unix cases; this serves the unit tests).
+#[cfg(windows)]
+fn symlink(target: &str, link: &Path) -> std::io::Result<()> {
+    let resolved = link.parent().unwrap_or(Path::new("")).join(target);
+    if resolved.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn symlink(_target: &str, _link: &Path) -> std::io::Result<()> {
     Err(std::io::Error::other(
         "symlink steps are for unix cases only",
@@ -1271,21 +1283,20 @@ mod tests {
         assert!(parse_step(&json!({"op": "sleep"})).is_err());
     }
 
-    #[cfg(unix)]
     #[test]
     fn lock_path_follows_symlinks() {
         let tmp = tempfile::tempdir().unwrap();
         let real = fs::canonicalize(tmp.path()).unwrap();
         fs::create_dir(real.join("data")).unwrap();
-        std::os::unix::fs::symlink(real.join("data"), real.join("link")).unwrap();
+        symlink(real.join("data").to_str().unwrap(), &real.join("link")).unwrap();
         // The file does not exist: the directory is resolved.
         assert_eq!(
             lock_path(&tmp.path().join("link/app.db")),
             real.join("data/app.db.peng-lock")
         );
         // A dangling symlink chain is followed by hand.
-        std::os::unix::fs::symlink("data/real.db", real.join("a.db")).unwrap();
-        std::os::unix::fs::symlink("a.db", real.join("b.db")).unwrap();
+        symlink("data/real.db", &real.join("a.db")).unwrap();
+        symlink("a.db", &real.join("b.db")).unwrap();
         assert_eq!(
             lock_path(&tmp.path().join("b.db")),
             real.join("data/real.db.peng-lock")
