@@ -161,7 +161,10 @@ func parseFlags(cmd string, args []string) (map[string]string, *Error) {
 		flags[name] = value
 	}
 	for _, f := range spec.required {
-		if flags[f] == "" {
+		// An empty --dsn reaches the engine ("peng/sqlite: empty DSN") and
+		// an empty --label is a label; an empty --dir or --file is a usage
+		// error (contract 1).
+		if v, ok := flags[f]; !ok || (v == "" && f != "dsn" && f != "label") {
 			return nil, ptr(usageError("%s: missing required flag --%s", cmd, f))
 		}
 	}

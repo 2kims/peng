@@ -26,6 +26,9 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 - `--base-dir` is the directory a relative database path is resolved
   against. Absent, the process working directory is used.
 - `--dir` is used exactly as given (not resolved against `--base-dir`).
+- A required flag that is absent is a usage error, and so is an empty
+  `--dir` or `--file`. An empty `--dsn` reaches the engine (`dsn_invalid`,
+  `peng/sqlite: empty DSN`); an empty `--label` is a valid label.
 - `--lock-timeout-ms` bounds the wait for the cross-process lock. Absent,
   the engine waits indefinitely.
 - Exactly one JSON object is written to stdout, followed by `\n`, for every
@@ -234,14 +237,14 @@ A statement whose first token is not a bare word passes. Otherwise, case-insensi
 | `VACUUM` | reject: `VACUUM cannot run inside a transaction` |
 | `ATTACH`, `DETACH` | reject: `databases cannot be attached or detached inside a transaction` |
 | `PRAGMA` + a name below | reject with that name's reason |
-| `PRAGMA defer_foreign_keys` | allowed only when the value is `on`, `1`, `true` or `yes` (given as `= v` or `(v)`); otherwise `<WHAT>` is `PRAGMA defer_foreign_keys <value as written>` and the reason is ``only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)`` |
+| `PRAGMA defer_foreign_keys` | allowed only when the value is `on`, `1`, `true` or `yes` (given as `= v` or `(v)`); otherwise `<WHAT>` is `PRAGMA defer_foreign_keys ` followed by the statement's remaining tokens concatenated without separators (`= OFF` gives `PRAGMA defer_foreign_keys =OFF`, `(false)` gives `PRAGMA defer_foreign_keys (false)`, no value gives `PRAGMA defer_foreign_keys ` with the trailing space) and the reason is ``only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)`` |
 | any other | pass |
 
 PRAGMA reasons: `foreign_keys`: ``it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead``; `journal_mode`: `the journal mode cannot be changed inside a transaction`; `synchronous`: `the safety level cannot be changed inside a transaction`; `locking_mode`: `the locking mode cannot be changed safely inside a transaction`; `temp_store`: `temp_store cannot be changed inside a transaction`; `legacy_alter_table`: `it would change ALTER TABLE semantics for the rest of the connection`; `auto_vacuum` and `page_size`: `it only takes effect after VACUUM, which cannot run inside a transaction`; `writable_schema`: `editing sqlite_schema directly is not supported in migrations`. The PRAGMA name is lower-cased, unquoted (`'x'`, `"x"`, `[x]`, `` `x` ``, doubled quotes unescaped), and a `schema.` qualifier is skipped when the second token is `.` and there are at least four tokens. For a rejected PRAGMA, `<WHAT>` is `PRAGMA <normalized name>` and `<line>` is the line of the name token. `validator` vectors pin the corners; the Go engine is the reference.
 
 ### 5.7 Foreign-key directive and FK-off runs
 
-Directive: strip one leading BOM, split on `\n`, trim each line, skip blank lines. A line (trimmed with Go `strings.TrimSpace`, Unicode white space) matches Go's regexp `(?i)^--\s*peng:foreign_keys\b\s*(\S*)\s*$` with RE2 semantics: `\s` is `[\t\n\f\r ]` (not `\v`, not U+00A0), `\b` is an ASCII word boundary, and `(?i)` uses Unicode simple folding (U+212A KELVIN SIGN matches `k`, U+017F LONG S matches `s`). Only the first non-blank line may hold it: a later match is `<file>:<line>: the "-- peng:foreign_keys off" directive must be the first line of the file` (`directive`). Value `off` enables FK-off; `on` is a no-op and scanning continues; anything else is `<file>:<line>: unknown value "<v>" in peng:foreign_keys directive (want off)`. `-- peng:foreign_keys off please` does not match, so it is an ordinary comment. Up and down bodies are checked independently.
+Directive: strip one leading BOM, split on `\n`, trim each line, skip blank lines. A line (trimmed with Go `strings.TrimSpace`, Unicode white space) matches Go's regexp `(?i)^--\s*peng:foreign_keys\b\s*(\S*)\s*$` with RE2 semantics: `\s` is `[\t\n\f\r ]` (not `\v`, not U+00A0), `\b` is an ASCII word boundary, and `(?i)` uses Unicode simple folding (U+212A KELVIN SIGN matches `k`, U+017F LONG S matches `s`). Only the first non-blank line may hold it: a later match is `<file>:<line>: the "-- peng:foreign_keys off" directive must be the first line of the file` (`directive`). Value `off` enables FK-off and ends the scan (later lines, even another directive, are not examined); `on` is a no-op and scanning continues; anything else, including an empty value (`-- peng:foreign_keys` alone), is `<file>:<line>: unknown value "<v>" in peng:foreign_keys directive (want off)`. `-- peng:foreign_keys off please` does not match, so it is an ordinary comment. Up and down bodies are checked independently.
 
 FK-off run:
 1. `PRAGMA foreign_keys = OFF` outside any transaction; read it back; if still on, fail (`fk_toggle`). Restoring is guaranteed from here on.
