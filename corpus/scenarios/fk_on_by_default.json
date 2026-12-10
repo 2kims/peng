@@ -1,0 +1,81 @@
+{
+  "id": "fk_on_by_default",
+  "description": "foreign keys are on: deletes cascade and orphans fail",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGF1dGhvcnMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIG5hbWUgVEVYVCBOT1QgTlVMTCk7CkNSRUFURSBUQUJMRSBib29rcyAoCiAgICBpZCBJTlRFR0VSIFBSSU1BUlkgS0VZLAogICAgYXV0aG9yX2lkIElOVEVHRVIgTk9UIE5VTEwgUkVGRVJFTkNFUyBhdXRob3JzIChpZCkgT04gREVMRVRFIENBU0NBREUsCiAgICB0aXRsZSBURVhUIE5PVCBOVUxMCik7CklOU0VSVCBJTlRPIGF1dGhvcnMgKGlkLCBuYW1lKSBWQUxVRVMgKDEsICdhbm4nKSwgKDIsICdib2InKTsKSU5TRVJUIElOVE8gYm9va3MgKGlkLCBhdXRob3JfaWQsIHRpdGxlKSBWQUxVRVMgKDEwLCAxLCAnYTEnKSwgKDExLCAxLCAnYTInKSwgKDIwLCAyLCAnYjEnKTsK",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBib29rczsKRFJPUCBUQUJMRSBhdXRob3JzOwo=",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "body_b64": "REVMRVRFIEZST00gYXV0aG9ycyBXSEVSRSBpZCA9IDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_drop_ann.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_drop_ann.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          },
+          {
+            "name": "drop_ann",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gYm9va3M="
+      }
+    },
+    {
+      "body_b64": "SU5TRVJUIElOVE8gYm9va3MgKGlkLCBhdXRob3JfaWQsIHRpdGxlKSBWQUxVRVMgKDk5LCA0MiwgJ29ycGhhbicpOwo=",
+      "op": "write",
+      "path": "m/20260101000003_orphan.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000003_orphan.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "orphan",
+          "sqlite_code": "SQLITE_CONSTRAINT_FOREIGNKEY",
+          "sqlite_message": "FOREIGN KEY constraint failed",
+          "version": "20260101000003"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gYm9va3MgV0hFUkUgaWQgPSA5OQ=="
+      }
+    }
+  ]
+}

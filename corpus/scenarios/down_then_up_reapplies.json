@@ -1,0 +1,67 @@
+{
+  "id": "down_then_up_reapplies",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGFscGhhIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhbHBoYTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "create_alpha",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "create_alpha",
+          "version": "20260101000001"
+        }
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_absent": "alpha"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "create_alpha",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_exists": "alpha"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "create_alpha",
+          "39edefcb66d3104c2359188929f08003990a6079fbd9849ea4f218aec0ec0028"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

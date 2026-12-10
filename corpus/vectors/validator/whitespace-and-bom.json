@@ -1,0 +1,275 @@
+{
+  "kind": "validator",
+  "cases": [
+    {
+      "id": "separator-before-commit-1",
+      "description": "a BOM, form feed or vertical tab is whitespace: \"CREATE TABLE a(id);\\n\\ufeffCOMMIT;\\nCREATE TABLE b(id);\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIGEoaWQpOwrvu79DT01NSVQ7CkNSRUFURSBUQUJMRSBiKGlkKTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "separator-before-commit-2",
+      "description": "a BOM, form feed or vertical tab is whitespace: \"CREATE TABLE a(id);\\n\\fCOMMIT;\\nCREATE TABLE b(id);\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIGEoaWQpOwoMQ09NTUlUOwpDUkVBVEUgVEFCTEUgYihpZCk7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "separator-before-commit-3",
+      "description": "a BOM, form feed or vertical tab is whitespace: \"CREATE TABLE a(id);\\n\\vCOMMIT;\\nCREATE TABLE b(id);\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIGEoaWQpOwoLQ09NTUlUOwpDUkVBVEUgVEFCTEUgYihpZCk7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "separator-before-commit-4",
+      "description": "a BOM, form feed or vertical tab is whitespace: \"CREATE TABLE a(id);\\n\\ufeff\\ufeffCOMMIT;\\nCREATE TABLE b(id);\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIGEoaWQpOwrvu7/vu79DT01NSVQ7CkNSRUFURSBUQUJMRSBiKGlkKTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "separator-before-commit-5",
+      "description": "a BOM, form feed or vertical tab is whitespace: \"CREATE TABLE a(id);\\n \\ufeff\\f\\vCOMMIT;\\nCREATE TABLE b(id);\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIGEoaWQpOwog77u/DAtDT01NSVQ7CkNSRUFURSBUQUJMRSBiKGlkKTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "bom-at-start-before-begin",
+      "description": "a BOM at the start of the file: \"\\ufeffBEGIN;\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "77u/QkVHSU47ClNFTEVDVCAxOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: BEGIN is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "BEGIN"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "bom-between-statements",
+      "description": "a BOM between statements: \"SELECT 1;\\ufeffROLLBACK;\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE777u/Uk9MTEJBQ0s7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: ROLLBACK is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "ROLLBACK"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "crlf-line-numbers",
+      "description": "CRLF: \\r is whitespace, \\n ends the line: \"SELECT 1;\\r\\nSELECT 2;\\r\\nCOMMIT;\\r\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7DQpTRUxFQ1QgMjsNCkNPTU1JVDsNCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 3,
+          "message": "m/1_a.up.sql:3: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "cr-only-is-one-line",
+      "description": "a lone \\r does not end a line: \"SELECT 1;\\rSELECT 2;\\rCOMMIT;\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7DVNFTEVDVCAyOw1DT01NSVQ7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "multiline-string-counts-lines",
+      "description": "newlines inside strings count: \"SELECT 'a\\nb\\nc';\\nCOMMIT;\"",
+      "request": {
+        "input_b64": "U0VMRUNUICdhCmIKYyc7CkNPTU1JVDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 4,
+          "message": "m/1_a.up.sql:4: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "multiline-identifier-counts-lines",
+      "description": "newlines inside quoted identifiers count: \"SELECT \\\"a\\nb\\\";\\nSELECT [c\\nd];\\nCOMMIT;\"",
+      "request": {
+        "input_b64": "U0VMRUNUICJhCmIiOwpTRUxFQ1QgW2MKZF07CkNPTU1JVDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 5,
+          "message": "m/1_a.up.sql:5: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "multiline-block-comment-counts-lines",
+      "description": "newlines inside block comments count: \"/*\\n\\n\\n*/COMMIT;\"",
+      "request": {
+        "input_b64": "LyoKCgoqL0NPTU1JVDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 4,
+          "message": "m/1_a.up.sql:4: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "multiline-blob-does-not-count-lines",
+      "description": "Go does not count newlines inside a blob literal: \"SELECT x'0\\n0';\\nCOMMIT;\"",
+      "request": {
+        "input_b64": "U0VMRUNUIHgnMAowJzsKQ09NTUlUOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "dotless-i-commit",
+      "description": "Go upper-cases the first word with Unicode rules: U+0131 becomes I: \"commıt;\"",
+      "request": {
+        "input_b64": "Y29tbcSxdDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "long-s-savepoint",
+      "description": "Go upper-cases with Unicode rules: U+017F becomes S: \"ſavepoint a;\"",
+      "request": {
+        "input_b64": "xb9hdmVwb2ludCBhOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: SAVEPOINT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "SAVEPOINT"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

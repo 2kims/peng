@@ -1,0 +1,99 @@
+{
+  "id": "drift_checksum_mismatch",
+  "description": "editing an applied file is drift; Up does not re-apply it",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGFscGhhIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhbHBoYTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGJldGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_create_beta.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiZXRhOwo=",
+      "op": "write",
+      "path": "m/20260101000002_create_beta.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "create_alpha",
+            "version": "20260101000001"
+          },
+          {
+            "name": "create_beta",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "LS0gZWRpdGVkIGFmdGVyIGl0IHdhcyBhcHBsaWVkCkNSRUFURSBUQUJMRSBhbHBoYSAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSwgZXh0cmEgVEVYVCk7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhbHBoYTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.down.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "issues": [
+          {
+            "detail": "applied checksum 39edefcb, current file affb9e80",
+            "kind": "checksum_changed",
+            "name": "create_alpha",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "39edefcb66d3104c2359188929f08003990a6079fbd9849ea4f218aec0ec0028",
+            "checksum_changed": true,
+            "current_checksum": "affb9e80c11c19ebbcbde638d1757f4c31b659d11c6d79e5df847c5c2940d3d6",
+            "name": "create_alpha",
+            "version": "20260101000001"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "054fc99b48c0a1e228a71c982b671eae9389e768e2c7e1fccd25c17b3713eef2",
+            "current_checksum": "054fc99b48c0a1e228a71c982b671eae9389e768e2c7e1fccd25c17b3713eef2",
+            "name": "create_beta",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "op": "up"
+    }
+  ]
+}

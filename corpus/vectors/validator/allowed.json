@@ -1,0 +1,423 @@
+{
+  "kind": "validator",
+  "cases": [
+    {
+      "id": "plain-ddl-and-dml",
+      "description": "\"CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);\\nINSERT INTO t (v) VALUES ('x');\\n\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIHQgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIHYgVEVYVCk7CklOU0VSVCBJTlRPIHQgKHYpIFZBTFVFUyAoJ3gnKTsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "keywords-in-single-quoted-strings",
+      "description": "\"INSERT INTO t (v) VALUES ('BEGIN'), ('COMMIT;'), ('it''s; ROLLBACK');\\n\"",
+      "request": {
+        "input_b64": "SU5TRVJUIElOVE8gdCAodikgVkFMVUVTICgnQkVHSU4nKSwgKCdDT01NSVQ7JyksICgnaXQnJ3M7IFJPTExCQUNLJyk7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "keywords-in-double-quoted-identifiers",
+      "description": "\"CREATE TABLE \\\"COMMIT\\\" (\\\"BEGIN\\\" TEXT, \\\"x\\\"\\\"y\\\" TEXT);\\nSELECT \\\"BEGIN\\\" FROM \\\"COMMIT\\\";\\n\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFICJDT01NSVQiICgiQkVHSU4iIFRFWFQsICJ4IiJ5IiBURVhUKTsKU0VMRUNUICJCRUdJTiIgRlJPTSAiQ09NTUlUIjsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "keywords-in-bracket-and-backtick-identifiers",
+      "description": "\"CREATE TABLE [END] ([ROLLBACK] TEXT, `SAVEPOINT` TEXT);\\n\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIFtFTkRdIChbUk9MTEJBQ0tdIFRFWFQsIGBTQVZFUE9JTlRgIFRFWFQpOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "keywords-in-line-comments",
+      "description": "\"-- BEGIN;\\n-- COMMIT;\\nSELECT 1; -- ROLLBACK\\n\"",
+      "request": {
+        "input_b64": "LS0gQkVHSU47Ci0tIENPTU1JVDsKU0VMRUNUIDE7IC0tIFJPTExCQUNLCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "keywords-in-block-comments",
+      "description": "\"/* BEGIN; COMMIT; */ SELECT 1;\\n/*\\nEND;\\nVACUUM;\\n*/\\n\"",
+      "request": {
+        "input_b64": "LyogQkVHSU47IENPTU1JVDsgKi8gU0VMRUNUIDE7Ci8qCkVORDsKVkFDVVVNOwoqLwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "other-pragmas",
+      "description": "\"PRAGMA user_version = 3;\\nPRAGMA main.foreign_key_check;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIHVzZXJfdmVyc2lvbiA9IDM7ClBSQUdNQSBtYWluLmZvcmVpZ25fa2V5X2NoZWNrOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-foreign-key-list",
+      "description": "\"PRAGMA foreign_key_list(t);\\nPRAGMA table_info('t');\\nPRAGMA integrity_check;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIGZvcmVpZ25fa2V5X2xpc3QodCk7ClBSQUdNQSB0YWJsZV9pbmZvKCd0Jyk7ClBSQUdNQSBpbnRlZ3JpdHlfY2hlY2s7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-recursive-triggers",
+      "description": "\"PRAGMA recursive_triggers = ON;\\nPRAGMA cache_size = -2000;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIHJlY3Vyc2l2ZV90cmlnZ2VycyA9IE9OOwpQUkFHTUEgY2FjaGVfc2l6ZSA9IC0yMDAwOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "directive-comment",
+      "description": "\"-- peng:foreign_keys off\\nCREATE TABLE x (id INTEGER);\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSB4IChpZCBJTlRFR0VSKTsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "empty-statements",
+      "description": "\";;\\nSELECT 1;;\\n\"",
+      "request": {
+        "input_b64": "OzsKU0VMRUNUIDE7Owo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "blob-literal",
+      "description": "\"INSERT INTO t (b) VALUES (x'00ff');\\n\"",
+      "request": {
+        "input_b64": "SU5TRVJUIElOVE8gdCAoYikgVkFMVUVTICh4JzAwZmYnKTsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "blob-literal-upper",
+      "description": "\"INSERT INTO t (b) VALUES (X'00FF');\\n\"",
+      "request": {
+        "input_b64": "SU5TRVJUIElOVE8gdCAoYikgVkFMVUVTIChYJzAwRkYnKTsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "empty-input",
+      "description": "\"\"",
+      "request": {
+        "input_b64": "",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "whitespace-only",
+      "description": "\" \\t\\r\\n\\f\\v\\n\"",
+      "request": {
+        "input_b64": "IAkNCgwLCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "comment-only",
+      "description": "\"-- nothing\\n/* nothing */\"",
+      "request": {
+        "input_b64": "LS0gbm90aGluZwovKiBub3RoaW5nICov",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "unterminated-block-comment",
+      "description": "an unterminated block comment runs to the end, no error: \"SELECT 1;\\n/* COMMIT;\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7Ci8qIENPTU1JVDsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "quoted-first-token",
+      "description": "a statement whose first token is not a bare word passes: \"\\\"COMMIT\\\";\\n[BEGIN];\\n`END`;\\n'ROLLBACK';\\n\"",
+      "request": {
+        "input_b64": "IkNPTU1JVCI7CltCRUdJTl07CmBFTkRgOwonUk9MTEJBQ0snOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "paren-first-token",
+      "description": "punctuation first: \"(COMMIT);\\n\"",
+      "request": {
+        "input_b64": "KENPTU1JVCk7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "dollar-continues-word",
+      "description": "$ continues a word: \"COMMIT$x;\"",
+      "request": {
+        "input_b64": "Q09NTUlUJHg7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "digit-continues-word",
+      "description": "digits continue a word: \"COMMIT1;\\nBEGIN_x;\\n\"",
+      "request": {
+        "input_b64": "Q09NTUlUMTsKQkVHSU5feDsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "number-token-swallows-word",
+      "description": "a token starting with a digit consumes word characters: \"1COMMIT;\\n2.BEGIN;\\n\"",
+      "request": {
+        "input_b64": "MUNPTU1JVDsKMi5CRUdJTjsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "parameter-tokens",
+      "description": "? : @ $ start parameter tokens: \"?COMMIT;\\n:BEGIN;\\n@END;\\n$ROLLBACK;\\n\"",
+      "request": {
+        "input_b64": "P0NPTU1JVDsKOkJFR0lOOwpARU5EOwokUk9MTEJBQ0s7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "high-byte-word",
+      "description": "bytes >= 0x80 are word characters: \"\\u00a0COMMIT;\\nCOMMITé;\\n\"",
+      "request": {
+        "input_b64": "wqBDT01NSVQ7CkNPTU1JVMOpOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "bom-inside-word",
+      "description": "a BOM inside a word is part of the word: \"COM\\ufeffMIT;\\n\"",
+      "request": {
+        "input_b64": "Q09N77u/TUlUOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "bom-separates-words",
+      "description": "a BOM separates words: \"\\ufeffCREATE\\ufeffTABLE x(id);\"",
+      "request": {
+        "input_b64": "77u/Q1JFQVRF77u/VEFCTEUgeChpZCk7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "bracket-has-no-escape",
+      "description": "[...] has no escape: ]] ends the identifier and leaves a punctuation ]: \"SELECT [a]] ;\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIFthXV0gOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "invalid-utf8",
+      "description": "bytes are lexed, not decoded: \"SELECT '\\xff\\xfe';\\n\\xc3COMMIT;\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUICf//ic7CsNDT01NSVQ7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "nul-bytes",
+      "description": "NUL is punctuation: \"SELECT 1;\\x00COMMIT2;\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7AENPTU1JVDI7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-without-name",
+      "description": "PRAGMA alone: \"PRAGMA;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-number-name",
+      "description": "a number is not a name: \"PRAGMA 123;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIDEyMzsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-dotted-after-name",
+      "description": "PRAGMA foreign_keys.x: the qualifier rule makes x the name: \"PRAGMA foreign_keys.x = 1;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIGZvcmVpZ25fa2V5cy54ID0gMTsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-schema-only",
+      "description": "PRAGMA main. has three tokens, so main is the name: \"PRAGMA main.;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIG1haW4uOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "reindex-analyze",
+      "description": "other statements: \"REINDEX;\\nANALYZE;\\nPRAGMA optimize;\\n\"",
+      "request": {
+        "input_b64": "UkVJTkRFWDsKQU5BTFlaRTsKUFJBR01BIG9wdGltaXplOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "with-cte",
+      "description": "WITH ... is fine: \"WITH c AS (SELECT 1) SELECT * FROM c;\\n\"",
+      "request": {
+        "input_b64": "V0lUSCBjIEFTIChTRUxFQ1QgMSkgU0VMRUNUICogRlJPTSBjOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "begin-as-column-in-select",
+      "description": "a non-first word is never checked: \"SELECT begin, commit FROM t;\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIGJlZ2luLCBjb21taXQgRlJPTSB0Owo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "blob-literal-content-not-checked",
+      "description": "blob content is not validated: \"SELECT x'zz';\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIHgnenonOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "x-then-string",
+      "description": "xx'..' is a word and a string: \"SELECT xx'00';\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIHh4JzAwJzsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

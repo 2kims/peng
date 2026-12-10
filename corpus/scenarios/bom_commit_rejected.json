@@ -1,0 +1,43 @@
+{
+  "id": "bom_commit_rejected",
+  "description": "a BOM before COMMIT is whitespace, so the COMMIT is rejected",
+  "platform": "unix",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEoaWQpOwrvu79DT01NSVQ7CkNSRUFURSBUQUJMRSBiKGlkKTs=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "apply 1_a: m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "a"
+    },
+    {
+      "op": "assert",
+      "table_absent": "b"
+    },
+    {
+      "bookkeeping_rows": [],
+      "op": "assert"
+    }
+  ]
+}

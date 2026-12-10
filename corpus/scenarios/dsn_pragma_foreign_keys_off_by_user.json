@@ -1,0 +1,36 @@
+{
+  "id": "dsn_pragma_foreign_keys_off_by_user",
+  "description": "a user foreign_keys(0) pragma wins: orphans are accepted",
+  "dsn": "sqlite:db/app.db?_pragma=foreign_keys(0)",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHAgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpDUkVBVEUgVEFCTEUgYyAocF9pZCBJTlRFR0VSIFJFRkVSRU5DRVMgcCAoaWQpKTsKSU5TRVJUIElOVE8gYyBWQUxVRVMgKDUpOwo=",
+      "op": "write",
+      "path": "m/1_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gYw=="
+      }
+    }
+  ]
+}

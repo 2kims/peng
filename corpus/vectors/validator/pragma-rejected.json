@@ -1,0 +1,502 @@
+{
+  "kind": "validator",
+  "cases": [
+    {
+      "id": "pragma-foreign-keys",
+      "description": "\"PRAGMA foreign_keys = OFF;\\nSELECT 1;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKU0VMRUNUIDE7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA foreign_keys is not allowed in a migration: it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead",
+          "what": "PRAGMA foreign_keys"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-main-foreign-keys",
+      "description": "\"SELECT 1;\\nPRAGMA main.foreign_keys=off;\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7ClBSQUdNQSBtYWluLmZvcmVpZ25fa2V5cz1vZmY7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: PRAGMA foreign_keys is not allowed in a migration: it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead",
+          "what": "PRAGMA foreign_keys"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-foreign-keys-call",
+      "description": "\"pragma foreign_keys(0);\\n\"",
+      "request": {
+        "input_b64": "cHJhZ21hIGZvcmVpZ25fa2V5cygwKTsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA foreign_keys is not allowed in a migration: it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead",
+          "what": "PRAGMA foreign_keys"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-foreign-keys-query",
+      "description": "\"PRAGMA foreign_keys;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGZvcmVpZ25fa2V5czs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA foreign_keys is not allowed in a migration: it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead",
+          "what": "PRAGMA foreign_keys"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-foreign-keys-upper",
+      "description": "\"PRAGMA FOREIGN_KEYS = 0;\"",
+      "request": {
+        "input_b64": "UFJBR01BIEZPUkVJR05fS0VZUyA9IDA7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA foreign_keys is not allowed in a migration: it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead",
+          "what": "PRAGMA foreign_keys"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-quoted-name",
+      "description": "\"PRAGMA \\\"foreign_keys\\\" = 0;\"",
+      "request": {
+        "input_b64": "UFJBR01BICJmb3JlaWduX2tleXMiID0gMDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA foreign_keys is not allowed in a migration: it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead",
+          "what": "PRAGMA foreign_keys"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-journal-mode",
+      "description": "\"PRAGMA journal_mode = WAL;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIGpvdXJuYWxfbW9kZSA9IFdBTDsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA journal_mode is not allowed in a migration: the journal mode cannot be changed inside a transaction",
+          "what": "PRAGMA journal_mode"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-synchronous",
+      "description": "\"PRAGMA synchronous=NORMAL;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIHN5bmNocm9ub3VzPU5PUk1BTDsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA synchronous is not allowed in a migration: the safety level cannot be changed inside a transaction",
+          "what": "PRAGMA synchronous"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-locking-mode",
+      "description": "\"PRAGMA locking_mode = EXCLUSIVE;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIGxvY2tpbmdfbW9kZSA9IEVYQ0xVU0lWRTsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA locking_mode is not allowed in a migration: the locking mode cannot be changed safely inside a transaction",
+          "what": "PRAGMA locking_mode"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-temp-store",
+      "description": "\"PRAGMA temp_store = MEMORY;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIHRlbXBfc3RvcmUgPSBNRU1PUlk7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA temp_store is not allowed in a migration: temp_store cannot be changed inside a transaction",
+          "what": "PRAGMA temp_store"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-legacy-alter-table",
+      "description": "\"PRAGMA legacy_alter_table = ON;\\n\"",
+      "request": {
+        "input_b64": "UFJBR01BIGxlZ2FjeV9hbHRlcl90YWJsZSA9IE9OOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA legacy_alter_table is not allowed in a migration: it would change ALTER TABLE semantics for the rest of the connection",
+          "what": "PRAGMA legacy_alter_table"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-auto-vacuum",
+      "description": "\"PRAGMA auto_vacuum = FULL;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGF1dG9fdmFjdXVtID0gRlVMTDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA auto_vacuum is not allowed in a migration: it only takes effect after VACUUM, which cannot run inside a transaction",
+          "what": "PRAGMA auto_vacuum"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-page-size",
+      "description": "\"PRAGMA page_size = 8192;\"",
+      "request": {
+        "input_b64": "UFJBR01BIHBhZ2Vfc2l6ZSA9IDgxOTI7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA page_size is not allowed in a migration: it only takes effect after VACUUM, which cannot run inside a transaction",
+          "what": "PRAGMA page_size"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-writable-schema",
+      "description": "\"PRAGMA writable_schema = 1;\"",
+      "request": {
+        "input_b64": "UFJBR01BIHdyaXRhYmxlX3NjaGVtYSA9IDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA writable_schema is not allowed in a migration: editing sqlite_schema directly is not supported in migrations",
+          "what": "PRAGMA writable_schema"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-single-quoted-name",
+      "description": "\"PRAGMA 'foreign_keys' = OFF;\"",
+      "request": {
+        "input_b64": "UFJBR01BICdmb3JlaWduX2tleXMnID0gT0ZGOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA foreign_keys is not allowed in a migration: it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead",
+          "what": "PRAGMA foreign_keys"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-double-quoted-journal",
+      "description": "\"PRAGMA \\\"journal_mode\\\" = WAL;\"",
+      "request": {
+        "input_b64": "UFJBR01BICJqb3VybmFsX21vZGUiID0gV0FMOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA journal_mode is not allowed in a migration: the journal mode cannot be changed inside a transaction",
+          "what": "PRAGMA journal_mode"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-bracket-name",
+      "description": "\"PRAGMA [synchronous] = 0;\"",
+      "request": {
+        "input_b64": "UFJBR01BIFtzeW5jaHJvbm91c10gPSAwOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA synchronous is not allowed in a migration: the safety level cannot be changed inside a transaction",
+          "what": "PRAGMA synchronous"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-backtick-name",
+      "description": "\"PRAGMA `temp_store` = 1;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGB0ZW1wX3N0b3JlYCA9IDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA temp_store is not allowed in a migration: temp_store cannot be changed inside a transaction",
+          "what": "PRAGMA temp_store"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-schema-and-quoted-name",
+      "description": "\"PRAGMA main.'legacy_alter_table' = 1;\"",
+      "request": {
+        "input_b64": "UFJBR01BIG1haW4uJ2xlZ2FjeV9hbHRlcl90YWJsZScgPSAxOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA legacy_alter_table is not allowed in a migration: it would change ALTER TABLE semantics for the rest of the connection",
+          "what": "PRAGMA legacy_alter_table"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-quoted-schema-and-name",
+      "description": "\"PRAGMA \\\"main\\\".\\\"writable_schema\\\" = 1;\"",
+      "request": {
+        "input_b64": "UFJBR01BICJtYWluIi4id3JpdGFibGVfc2NoZW1hIiA9IDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA writable_schema is not allowed in a migration: editing sqlite_schema directly is not supported in migrations",
+          "what": "PRAGMA writable_schema"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-bracket-schema-mixed-case",
+      "description": "\"PRAGMA [main].[Locking_Mode] = EXCLUSIVE;\"",
+      "request": {
+        "input_b64": "UFJBR01BIFttYWluXS5bTG9ja2luZ19Nb2RlXSA9IEVYQ0xVU0lWRTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA locking_mode is not allowed in a migration: the locking mode cannot be changed safely inside a transaction",
+          "what": "PRAGMA locking_mode"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-quoted-mixed-case",
+      "description": "\"PRAGMA 'Auto_Vacuum' = FULL;\"",
+      "request": {
+        "input_b64": "UFJBR01BICdBdXRvX1ZhY3V1bScgPSBGVUxMOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA auto_vacuum is not allowed in a migration: it only takes effect after VACUUM, which cannot run inside a transaction",
+          "what": "PRAGMA auto_vacuum"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-name-on-next-line",
+      "description": "the line is the name token's: \"SELECT 1;\\nPRAGMA\\n\\nforeign_keys = OFF;\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7ClBSQUdNQQoKZm9yZWlnbl9rZXlzID0gT0ZGOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 4,
+          "message": "m/1_a.up.sql:4: PRAGMA foreign_keys is not allowed in a migration: it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead",
+          "what": "PRAGMA foreign_keys"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-comment-before-name",
+      "description": "comments between PRAGMA and its name: \"PRAGMA /* x */ journal_mode = DELETE;\"",
+      "request": {
+        "input_b64": "UFJBR01BIC8qIHggKi8gam91cm5hbF9tb2RlID0gREVMRVRFOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA journal_mode is not allowed in a migration: the journal mode cannot be changed inside a transaction",
+          "what": "PRAGMA journal_mode"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-doubled-quote-name",
+      "description": "doubled quotes are unescaped before the name is compared, so this is page\"_size, not a rejected name: \"PRAGMA \\\"page\\\"\\\"_size\\\" = 1;\"",
+      "request": {
+        "input_b64": "UFJBR01BICJwYWdlIiJfc2l6ZSIgPSAxOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-backtick-doubled-quote",
+      "description": "a backtick name with no doubled quote: \"PRAGMA main.`foreign_keys`(1);\"",
+      "request": {
+        "input_b64": "UFJBR01BIG1haW4uYGZvcmVpZ25fa2V5c2AoMSk7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA foreign_keys is not allowed in a migration: it is a no-op inside a transaction; put `-- peng:foreign_keys off` on the first line instead",
+          "what": "PRAGMA foreign_keys"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-schema-query",
+      "description": "schema qualifier and no value: \"PRAGMA temp.temp_store;\"",
+      "request": {
+        "input_b64": "UFJBR01BIHRlbXAudGVtcF9zdG9yZTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA temp_store is not allowed in a migration: temp_store cannot be changed inside a transaction",
+          "what": "PRAGMA temp_store"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "pragma-kelvin-sign",
+      "description": "Go lower-cases the name with Unicode rules: U+212A KELVIN SIGN becomes k: \"PRAGMA locKing_mode = NORMAL;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGxvY+KEqmluZ19tb2RlID0gTk9STUFMOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA locking_mode is not allowed in a migration: the locking mode cannot be changed safely inside a transaction",
+          "what": "PRAGMA locking_mode"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

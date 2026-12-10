@@ -1,0 +1,68 @@
+{
+  "id": "concurrent_up_applies_each_migration_once",
+  "description": "8 processes run Up at once: each migration is applied once",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGhpdHMgKG4gSU5URUdFUiBOT1QgTlVMTCk7CklOU0VSVCBJTlRPIGhpdHMgKG4pIFZBTFVFUyAoMSk7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_create_hits.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBoaXRzOwo=",
+      "op": "write",
+      "path": "m/20260101000001_create_hits.down.sql"
+    },
+    {
+      "body_b64": "SU5TRVJUIElOVE8gaGl0cyAobikgVkFMVUVTICgyKTsK",
+      "op": "write",
+      "path": "m/20260101000002_second_hit.up.sql"
+    },
+    {
+      "body_b64": "REVMRVRFIEZST00gaGl0cyBXSEVSRSBuID0gMjsK",
+      "op": "write",
+      "path": "m/20260101000002_second_hit.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGV4dHJhIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsKSU5TRVJUIElOVE8gaGl0cyAobikgVkFMVUVTICgzKTsK",
+      "op": "write",
+      "path": "m/20260101000003_third_hit.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBleHRyYTsKREVMRVRFIEZST00gaGl0cyBXSEVSRSBuID0gMzsK",
+      "op": "write",
+      "path": "m/20260101000003_third_hit.down.sql"
+    },
+    {
+      "expect_total_applied": 3,
+      "n": 8,
+      "op": "concurrent_up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 3,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gaGl0cw=="
+      }
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "create_hits",
+          "25e42f6053faca361c50213183cf908b3c40cfed2e0709494ea18756e013b249"
+        ],
+        [
+          "20260101000002",
+          "second_hit",
+          "e13027992d08cee27afbf2f56fb71222e1242341ab11a77380da8cd73b93f1cb"
+        ],
+        [
+          "20260101000003",
+          "third_hit",
+          "8a81fdf612dc7bae04eb6eee1e1d3d363d54c65c33d7b94dffc676f0edc3b5fd"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

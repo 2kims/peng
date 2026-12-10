@@ -1,0 +1,108 @@
+{
+  "id": "later_failure_keeps_earlier_applied",
+  "description": "earlier migrations of the same Up stay applied; the fixed file applies next",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGZpcnN0X29rIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsKSU5TRVJUIElOVE8gZmlyc3Rfb2sgKGlkKSBWQUxVRVMgKDEpLCAoMik7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_first_ok.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBmaXJzdF9vazsK",
+      "op": "write",
+      "path": "m/20260101000001_first_ok.down.sql"
+    },
+    {
+      "body_b64": "SU5TRVJUIElOVE8gZmlyc3Rfb2sgKGlkKSBWQUxVRVMgKDMpOwpDUkVBVEUgVEFCTEUgc2Vjb25kX2JhZCAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSk7CklOU0VSVCBJTlRPIHNlY29uZF9iYWQgKGlkKSBWQUxVRVMgKDEpOwpJTlNFUlQgSU5UTyBzZWNvbmRfYmFkIChpZCkgVkFMVUVTICgxKTsK",
+      "op": "write",
+      "path": "m/20260101000002_second_bad.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBzZWNvbmRfYmFkOwo=",
+      "op": "write",
+      "path": "m/20260101000002_second_bad.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "first_ok",
+            "version": "20260101000001"
+          }
+        ],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "second_bad",
+          "sqlite_code": "SQLITE_CONSTRAINT_PRIMARYKEY",
+          "sqlite_message": "UNIQUE constraint failed: second_bad.id",
+          "version": "20260101000002"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 2,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gZmlyc3Rfb2s="
+      }
+    },
+    {
+      "op": "assert",
+      "table_absent": "second_bad"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "first_ok",
+          "d624639287e89a602bc981b9a1dc176ac9e2e40b4d818d1123d8e7cd5f497db0"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHNlY29uZF9iYWQgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_second_bad.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBzZWNvbmRfYmFkOwo=",
+      "op": "write",
+      "path": "m/20260101000002_second_bad.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "second_bad",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_exists": "second_bad"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "first_ok",
+          "d624639287e89a602bc981b9a1dc176ac9e2e40b4d818d1123d8e7cd5f497db0"
+        ],
+        [
+          "20260101000002",
+          "second_bad",
+          "4b19ee7b7848be484f8bcd630088825954d5e324f0c99a565742043a862e5dca"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

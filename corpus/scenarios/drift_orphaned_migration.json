@@ -1,0 +1,81 @@
+{
+  "id": "drift_orphaned_migration",
+  "description": "an applied row without files is orphaned",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGFscGhhIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhbHBoYTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGJldGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_create_beta.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiZXRhOwo=",
+      "op": "write",
+      "path": "m/20260101000002_create_beta.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "create_alpha",
+            "version": "20260101000001"
+          },
+          {
+            "name": "create_beta",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "delete",
+      "path": "m/20260101000002_create_beta.up.sql"
+    },
+    {
+      "op": "delete",
+      "path": "m/20260101000002_create_beta.down.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "issues": [
+          {
+            "detail": "applied row has no matching .up.sql file on disk",
+            "kind": "orphaned",
+            "name": "create_beta",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "39edefcb66d3104c2359188929f08003990a6079fbd9849ea4f218aec0ec0028",
+            "current_checksum": "39edefcb66d3104c2359188929f08003990a6079fbd9849ea4f218aec0ec0028",
+            "name": "create_alpha",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

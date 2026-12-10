@@ -1,0 +1,106 @@
+{
+  "id": "fk_off_date_typed_column",
+  "description": "a DATE-typed FK column: dates stay text keys, numeric dates become numbers",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGRheXMgKGQgREFURSBQUklNQVJZIEtFWSk7CkNSRUFURSBUQUJMRSBldmVudHMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIGQgREFURSBSRUZFUkVOQ0VTIGRheXMgKGQpKTsKSU5TRVJUIElOVE8gZGF5cyBWQUxVRVMgKCcyMDI2LTAxLTAxJyk7CklOU0VSVCBJTlRPIGV2ZW50cyAoZCkgVkFMVUVTICgnMjAyNi0wMS0wMScpOwo=",
+      "op": "write",
+      "path": "m/1_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gZXZlbnRzIChkKSBWQUxVRVMgKCcyMDI2LTAyLTAyJyk7ClBSQUdNQSBmb3JlaWduX2tleXMgPSBPTjsK"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSBldmVudHNfbmV3IChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZLCBkIERBVEUgUkVGRVJFTkNFUyBkYXlzIChkKSwgbm90ZSBURVhUKTsKSU5TRVJUIElOVE8gZXZlbnRzX25ldyAoaWQsIGQpIFNFTEVDVCBpZCwgZCBGUk9NIGV2ZW50czsKRFJPUCBUQUJMRSBldmVudHM7CkFMVEVSIFRBQkxFIGV2ZW50c19uZXcgUkVOQU1FIFRPIGV2ZW50czsK",
+      "op": "write",
+      "path": "m/2_rebuild_events.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_rebuild_events.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "rebuild_events",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCklOU0VSVCBJTlRPIGV2ZW50cyAoZCkgVkFMVUVTICgnMjAyNi0wMy0wMycpOwpJTlNFUlQgSU5UTyBldmVudHMgKGQpIFZBTFVFUyAoMjAyNjA0MDQpOwpJTlNFUlQgSU5UTyBldmVudHMgKGQpIFZBTFVFUyAoJzIwMjYtMDMtMDNUMTA6MDA6MDArMDk6MDAnKTsK",
+      "op": "write",
+      "path": "m/3_more_events.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/3_more_events.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/3_more_events.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "d",
+              "new_rows": 1,
+              "parent": "days",
+              "table": "events",
+              "values": "(\"2026-03-03\")"
+            },
+            {
+              "columns": "d",
+              "new_rows": 1,
+              "parent": "days",
+              "table": "events",
+              "values": "(\"2026-03-03T10:00:00+09:00\")"
+            },
+            {
+              "columns": "d",
+              "new_rows": 1,
+              "parent": "days",
+              "table": "events",
+              "values": "(20260404)"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 2,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gZXZlbnRz"
+      }
+    }
+  ]
+}

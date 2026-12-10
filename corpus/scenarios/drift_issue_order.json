@@ -1,0 +1,111 @@
+{
+  "id": "drift_issue_order",
+  "description": "issues: per status entry checksum_changed then out_of_order, then orphaned rows",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIG9uZSAoaWQgSU5URUdFUik7Cg==",
+      "op": "write",
+      "path": "m/1_one.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBvbmU7Cg==",
+      "op": "write",
+      "path": "m/1_one.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHRocmVlIChpZCBJTlRFR0VSKTsK",
+      "op": "write",
+      "path": "m/3_three.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0aHJlZTsK",
+      "op": "write",
+      "path": "m/3_three.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGZvdXIgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/4_four.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBmb3VyOwo=",
+      "op": "write",
+      "path": "m/4_four.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "one",
+            "version": "1"
+          },
+          {
+            "name": "three",
+            "version": "3"
+          },
+          {
+            "name": "four",
+            "version": "4"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "delete",
+      "path": "m/4_four.up.sql"
+    },
+    {
+      "op": "delete",
+      "path": "m/4_four.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIG9uZSAoaWQgSU5URUdFUik7Ci0tIGVkaXRlZAo=",
+      "op": "write",
+      "path": "m/1_one.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBvbmU7Cg==",
+      "op": "write",
+      "path": "m/1_one.down.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDI7Cg==",
+      "op": "write",
+      "path": "m/2_two.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDI7Cg==",
+      "op": "write",
+      "path": "m/2_two.down.sql"
+    },
+    {
+      "expect": {
+        "count": 3,
+        "issues": [
+          {
+            "detail": "applied checksum 0610bae3, current file 3ca4e239",
+            "kind": "checksum_changed",
+            "name": "one",
+            "version": "1"
+          },
+          {
+            "detail": "version older than current head",
+            "kind": "out_of_order",
+            "name": "two",
+            "version": "2"
+          },
+          {
+            "detail": "applied row has no matching .up.sql file on disk",
+            "kind": "orphaned",
+            "name": "four",
+            "version": "4"
+          }
+        ],
+        "ok": true
+      },
+      "op": "drift"
+    }
+  ]
+}

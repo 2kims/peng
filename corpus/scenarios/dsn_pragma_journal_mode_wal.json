@@ -1,0 +1,62 @@
+{
+  "id": "dsn_pragma_journal_mode_wal",
+  "description": "DSN _pragma steps run on every connection",
+  "dsn": "sqlite:db/app.db?_pragma=journal_mode(WAL)",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gcHJhZ21hX2pvdXJuYWxfbW9kZSBXSEVSRSBqb3VybmFsX21vZGUgPSAnd2FsJw=="
+      }
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "current_checksum": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "a",
+          "version": "1"
+        }
+      },
+      "op": "down"
+    }
+  ]
+}

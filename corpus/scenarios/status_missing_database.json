@@ -1,0 +1,47 @@
+{
+  "id": "status_missing_database",
+  "description": "status and drift on a missing database report everything pending and create nothing",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    },
+    {
+      "op": "assert",
+      "table_absent": "peng_migrations"
+    }
+  ]
+}

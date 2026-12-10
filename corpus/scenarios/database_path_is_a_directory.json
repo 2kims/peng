@@ -1,0 +1,33 @@
+{
+  "id": "database_path_is_a_directory",
+  "description": "a directory where the database file should be: opening fails (bookkeeping)",
+  "steps": [
+    {
+      "op": "mkdir",
+      "path": "db/app.db"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "file_exists": "db/app.db",
+      "op": "assert"
+    }
+  ]
+}

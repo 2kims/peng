@@ -1,0 +1,83 @@
+{
+  "id": "failing_down_keeps_applied",
+  "description": "a down failing at runtime keeps the migration applied and its data",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHN0aWNreSAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSk7CklOU0VSVCBJTlRPIHN0aWNreSAoaWQpIFZBTFVFUyAoNyk7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_sticky.up.sql"
+    },
+    {
+      "body_b64": "REVMRVRFIEZST00gc3RpY2t5OwpEUk9QIFRBQkxFIHN0aWNreTsKQ1JFQVRFIFRBQkxFIGRvd25fc2NyYXRjaCAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSk7CklOU0VSVCBJTlRPIGRvd25fc2NyYXRjaCAoaWQpIFZBTFVFUyAoMSk7CklOU0VSVCBJTlRPIGRvd25fc2NyYXRjaCAoaWQpIFZBTFVFUyAoMSk7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_sticky.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "sticky",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "sql",
+          "direction": "down",
+          "name": "sticky",
+          "sqlite_code": "SQLITE_CONSTRAINT_PRIMARYKEY",
+          "sqlite_message": "UNIQUE constraint failed: down_scratch.id",
+          "version": "20260101000001"
+        },
+        "ok": false
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_exists": "sticky"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gc3RpY2t5IFdIRVJFIGlkID0gNw=="
+      }
+    },
+    {
+      "op": "assert",
+      "table_absent": "down_scratch"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "sticky",
+          "681cc84293c43510c68bd7f26eee7f7b2998670854c4bd176406a37993a147e5"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "681cc84293c43510c68bd7f26eee7f7b2998670854c4bd176406a37993a147e5",
+            "current_checksum": "681cc84293c43510c68bd7f26eee7f7b2998670854c4bd176406a37993a147e5",
+            "name": "sticky",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

@@ -1,0 +1,705 @@
+{
+  "kind": "directive",
+  "cases": [
+    {
+      "id": "off",
+      "description": "\"-- peng:foreign_keys off\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmClNFTEVDVCAxOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "upper-with-blank-lines-and-spaces",
+      "description": "\"\\n\\n  -- PENG:FOREIGN_KEYS OFF  \\nSELECT 1;\"",
+      "request": {
+        "input_b64": "CgogIC0tIFBFTkc6Rk9SRUlHTl9LRVlTIE9GRiAgClNFTEVDVCAxOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "no-space-after-dashes",
+      "description": "\"--peng:foreign_keys off\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS1wZW5nOmZvcmVpZ25fa2V5cyBvZmYKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "tabs",
+      "description": "\"--\\tpeng:foreign_keys\\toff\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0JcGVuZzpmb3JlaWduX2tleXMJb2ZmClNFTEVDVCAxOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "many-spaces",
+      "description": "\"--    peng:foreign_keys     off   \\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gICAgcGVuZzpmb3JlaWduX2tleXMgICAgIG9mZiAgIApTRUxFQ1QgMTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "mixed-case-value",
+      "description": "\"-- peng:foreign_keys Off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgT2ZmCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "directive-only",
+      "description": "\"-- peng:foreign_keys off\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2Zm",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "on-is-a-no-op",
+      "description": "\"-- peng:foreign_keys on\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb24KU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "on-upper",
+      "description": "\"-- peng:foreign_keys ON\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgT04KU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "no-directive",
+      "description": "\"SELECT 1;\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "plain-comment",
+      "description": "\"-- just a comment\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0ganVzdCBhIGNvbW1lbnQKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "empty-body",
+      "description": "\"\"",
+      "request": {
+        "input_b64": "",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "blank-lines-only",
+      "description": "\"\\n \\n\\t\\n\"",
+      "request": {
+        "input_b64": "CiAKCQo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "bom-is-stripped",
+      "description": "one leading BOM is stripped: \"\\ufeff-- peng:foreign_keys off\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "77u/LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmClNFTEVDVCAxOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "second-bom-is-not-stripped",
+      "description": "only one BOM is stripped, the line then does not match: \"\\ufeff\\ufeff-- peng:foreign_keys off\\n\"",
+      "request": {
+        "input_b64": "77u/77u/LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "bom-after-space",
+      "description": "a BOM after a space is not stripped: \" \\ufeff-- peng:foreign_keys off\\n\"",
+      "request": {
+        "input_b64": "IO+7vy0tIHBlbmc6Zm9yZWlnbl9rZXlzIG9mZgo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "crlf",
+      "description": "\\r is trimmed: \"--peng:foreign_keys off\\r\\nSELECT 1;\\r\\n\"",
+      "request": {
+        "input_b64": "LS1wZW5nOmZvcmVpZ25fa2V5cyBvZmYNClNFTEVDVCAxOw0K",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "trailing-nbsp-trimmed",
+      "description": "lines are trimmed with Unicode white space rules: \"-- peng:foreign_keys off\\u00a0\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmwqAKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "leading-nbsp-trimmed",
+      "description": "lines are trimmed with Unicode white space rules: \"\\u00a0-- peng:foreign_keys off\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "wqAtLSBwZW5nOmZvcmVpZ25fa2V5cyBvZmYKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "trailing-vertical-tab-trimmed",
+      "description": "\"-- peng:foreign_keys off\\v\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCwpTRUxFQ1QgMTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "trailing-words-make-a-comment",
+      "description": "-- peng:foreign_keys off please does not match, so it is an ordinary comment: \"-- peng:foreign_keys off please\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmIHBsZWFzZQpTRUxFQ1QgMTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "trailing-comment-makes-a-comment",
+      "description": "\"-- peng:foreign_keys off -- rebuild\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmIC0tIHJlYnVpbGQKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "no-word-boundary",
+      "description": "peng:foreign_keysoff is not the directive: \"-- peng:foreign_keysoff\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXNvZmYKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "underscore-no-boundary",
+      "description": "\"-- peng:foreign_keys_off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXNfb2ZmCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "colon-then-value",
+      "description": "\": off\" cannot be a single value: \"-- peng:foreign_keys: off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXM6IG9mZgo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "block-comment-is-not-directive",
+      "description": "\"/* peng:foreign_keys off */\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LyogcGVuZzpmb3JlaWduX2tleXMgb2ZmICovClNFTEVDVCAxOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "hash-comment-is-not-directive",
+      "description": "\"# peng:foreign_keys off\\n\"",
+      "request": {
+        "input_b64": "IyBwZW5nOmZvcmVpZ25fa2V5cyBvZmYK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "first-directive-wins",
+      "description": "off returns at once: \"-- peng:foreign_keys off\\n-- peng:foreign_keys off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCi0tIHBlbmc6Zm9yZWlnbl9rZXlzIG9mZgo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "kelvin-sign-folds",
+      "description": "matching is case-insensitive with Unicode folding: U+212A folds to k: \"-- peng:foreign_Keys off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX+KEqmV5cyBvZmYK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "directive-after-on-line-is-fine-when-absent",
+      "description": "\"-- peng:foreign_keys on\\n\\nCREATE TABLE t (id INTEGER);\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb24KCkNSRUFURSBUQUJMRSB0IChpZCBJTlRFR0VSKTsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "later-line",
+      "description": "\"SELECT 1;\\n-- peng:foreign_keys off\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7Ci0tIHBlbmc6Zm9yZWlnbl9rZXlzIG9mZgo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "later-line-after-blank-lines",
+      "description": "blank lines count in the line number: \"SELECT 1;\\n\\n\\n-- peng:foreign_keys off\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CgoKLS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 4,
+          "message": "m/1_a.up.sql:4: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "after-on",
+      "description": "on keeps scanning: \"-- peng:foreign_keys on\\n-- peng:foreign_keys off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb24KLS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "after-comment",
+      "description": "\"-- a comment first\\n-- peng:foreign_keys off\\n\"",
+      "request": {
+        "input_b64": "LS0gYSBjb21tZW50IGZpcnN0Ci0tIHBlbmc6Zm9yZWlnbl9rZXlzIG9mZgo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "later-unknown-value",
+      "description": "the position is checked before the value: \"SELECT 1;\\n\\n-- peng:foreign_keys of\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CgotLSBwZW5nOmZvcmVpZ25fa2V5cyBvZgo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 3,
+          "message": "m/1_a.up.sql:3: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "later-crlf",
+      "description": "\"SELECT 1;\\r\\n-- peng:foreign_keys off\\r\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7DQotLSBwZW5nOmZvcmVpZ25fa2V5cyBvZmYNCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "later-after-bom-line-numbers",
+      "description": "the stripped BOM does not shift lines: \"\\ufeffSELECT 1;\\n-- peng:foreign_keys off\"",
+      "request": {
+        "input_b64": "77u/U0VMRUNUIDE7Ci0tIHBlbmc6Zm9yZWlnbl9rZXlzIG9mZg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-of",
+      "description": "\"-- peng:foreign_keys of\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2YKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"of\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-empty",
+      "description": "the directive with no value: \"-- peng:foreign_keys\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-quoted",
+      "description": "\"-- peng:foreign_keys 'off'\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgJ29mZicK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"'off'\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-double-quoted",
+      "description": "\"-- peng:foreign_keys \\\"off\\\"\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgIm9mZiIK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-semicolon",
+      "description": "\"-- peng:foreign_keys off;\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"off;\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-equals",
+      "description": "\"-- peng:foreign_keys=off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXM9b2ZmCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"=off\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-dash",
+      "description": "\"-- peng:foreign_keys-off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMtb2ZmCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"-off\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-false",
+      "description": "\"\\n-- peng:foreign_keys false\\n\"",
+      "request": {
+        "input_b64": "Ci0tIHBlbmc6Zm9yZWlnbl9rZXlzIGZhbHNlCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: unknown value \"false\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-vertical-tab-separator",
+      "description": "\\v is not regexp white space, so it is part of the value: \"-- peng:foreign_keys\\voff\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMLb2ZmCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"\\voff\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-nbsp-separator",
+      "description": "U+00A0 is not regexp white space, so it is part of the value: \"-- peng:foreign_keys\\u00a0off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXPCoG9mZgo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"\\u00a0off\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-0",
+      "description": "\"-- peng:foreign_keys 0\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgMAo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"0\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "label-1",
+      "description": "the label is used as given",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7Ci0tIHBlbmc6Zm9yZWlnbl9rZXlzIG9mZg==",
+        "label": "m/20260101000001_x.down.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/20260101000001_x.down.sql",
+          "line": 2,
+          "message": "m/20260101000001_x.down.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "label-2",
+      "description": "the label is used as given",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7Ci0tIHBlbmc6Zm9yZWlnbl9rZXlzIG9mZg==",
+        "label": "a b/1_x.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "a b/1_x.up.sql",
+          "line": 2,
+          "message": "a b/1_x.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

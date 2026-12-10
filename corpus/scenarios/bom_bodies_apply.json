@@ -1,0 +1,101 @@
+{
+  "id": "bom_bodies_apply",
+  "description": "a BOM at the start of a file and between statements is whitespace for SQLite too",
+  "steps": [
+    {
+      "body_b64": "77u/Q1JFQVRFIFRBQkxFIHggKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_bom_start.up.sql"
+    },
+    {
+      "body_b64": "77u/RFJPUCBUQUJMRSB4Owo=",
+      "op": "write",
+      "path": "m/1_bom_start.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHkgKGlkIElOVEVHRVIpO++7v0NSRUFURSBUQUJMRSB6IChpZCBJTlRFR0VSKTsK",
+      "op": "write",
+      "path": "m/2_bom_between.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB6O++7v0RST1AgVEFCTEUgeTsK",
+      "op": "write",
+      "path": "m/2_bom_between.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "bom_start",
+            "version": "1"
+          },
+          {
+            "name": "bom_between",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_exists": "x"
+    },
+    {
+      "op": "assert",
+      "table_exists": "y"
+    },
+    {
+      "op": "assert",
+      "table_exists": "z"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "bom_start",
+          "f567bfb947469ce606284525d9aa6a36b48fef4771a9b600ea9d8ecf2f4246dc"
+        ],
+        [
+          "2",
+          "bom_between",
+          "9dcf55086f3aa2fe3ded8499e1f4bef6fa8cacd80fcaecc03cb77b08abc63af6"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "bom_between",
+          "version": "2"
+        }
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_absent": "y"
+    },
+    {
+      "op": "assert",
+      "table_absent": "z"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "bom_start",
+          "version": "1"
+        }
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_absent": "x"
+    }
+  ]
+}

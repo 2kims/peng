@@ -1,0 +1,66 @@
+{
+  "id": "lock_error_unwritable_directory",
+  "description": "the lock sidecar cannot be created: lock error, nothing runs",
+  "platform": "unix",
+  "steps": [
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "mode": "0555",
+      "op": "chmod",
+      "path": "db"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "lock"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "lock"
+        },
+        "ok": false
+      },
+      "op": "down"
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    },
+    {
+      "mode": "0755",
+      "op": "chmod",
+      "path": "db"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    }
+  ]
+}

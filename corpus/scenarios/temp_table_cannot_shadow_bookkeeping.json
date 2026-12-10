@@ -1,0 +1,88 @@
+{
+  "id": "temp_table_cannot_shadow_bookkeeping",
+  "description": "a TEMP table named peng_migrations does not shadow main's",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRFTVAgVEFCTEUgcGVuZ19taWdyYXRpb25zICh2ZXJzaW9uIFRFWFQgUFJJTUFSWSBLRVkgTk9UIE5VTEwsIG5hbWUgVEVYVCBOT1QgTlVMTCwgYXBwbGllZF9hdCBURVhUIE5PVCBOVUxMIERFRkFVTFQgJycsIGR1cmF0aW9uX21zIElOVEVHRVIgTk9UIE5VTEwsIGNoZWNrc3VtIFRFWFQgTk9UIE5VTEwgREVGQVVMVCAnJyk7CkNSRUFURSBURU1QIFRBQkxFIHBlbmdfc2VlZHMgKHZlcnNpb24gVEVYVCBQUklNQVJZIEtFWSBOT1QgTlVMTCwgbmFtZSBURVhUIE5PVCBOVUxMLCBhcHBsaWVkX2F0IFRFWFQgTk9UIE5VTEwgREVGQVVMVCAnJywgZHVyYXRpb25fbXMgSU5URUdFUiBOT1QgTlVMTCk7CkNSRUFURSBUQUJMRSBhIChpZCBJTlRFR0VSKTsK",
+      "op": "write",
+      "path": "m/1_shadow.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_shadow.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/2_after.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_after.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "shadow",
+            "version": "1"
+          },
+          {
+            "name": "after",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "shadow",
+          "d3fd668a044c84335be1ab42c7bd92fa52f7f5b33edd7deece526bdfc995610b"
+        ],
+        [
+          "2",
+          "after",
+          "cf3e2fe80676b44ae163c29ace27f0b181a9012e4af24c40487e5786637341ba"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "d3fd668a044c84335be1ab42c7bd92fa52f7f5b33edd7deece526bdfc995610b",
+            "current_checksum": "d3fd668a044c84335be1ab42c7bd92fa52f7f5b33edd7deece526bdfc995610b",
+            "name": "shadow",
+            "version": "1"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "cf3e2fe80676b44ae163c29ace27f0b181a9012e4af24c40487e5786637341ba",
+            "current_checksum": "cf3e2fe80676b44ae163c29ace27f0b181a9012e4af24c40487e5786637341ba",
+            "name": "after",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

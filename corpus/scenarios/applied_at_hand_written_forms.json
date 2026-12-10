@@ -1,0 +1,123 @@
+{
+  "id": "applied_at_hand_written_forms",
+  "description": "hand-written applied_at forms, including non-UTC offsets, are read; empty checksums are not drift",
+  "steps": [
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "CkNSRUFURSBUQUJMRSBJRiBOT1QgRVhJU1RTIG1haW4ucGVuZ19taWdyYXRpb25zICgKICAgIHZlcnNpb24gICAgIFRFWFQgUFJJTUFSWSBLRVkgTk9UIE5VTEwsCiAgICBuYW1lICAgICAgICBURVhUIE5PVCBOVUxMLAogICAgYXBwbGllZF9hdCAgVEVYVCBOT1QgTlVMTCBERUZBVUxUIChzdHJmdGltZSgnJVktJW0tJWRUJUg6JU06JWZaJywgJ25vdycpKSwKICAgIGR1cmF0aW9uX21zIElOVEVHRVIgTk9UIE5VTEwsCiAgICBjaGVja3N1bSAgICBURVhUIE5PVCBOVUxMIERFRkFVTFQgJycKKTsKCkNSRUFURSBUQUJMRSBJRiBOT1QgRVhJU1RTIG1haW4ucGVuZ19zZWVkcyAoCiAgICB2ZXJzaW9uICAgICBURVhUIFBSSU1BUlkgS0VZIE5PVCBOVUxMLAogICAgbmFtZSAgICAgICAgVEVYVCBOT1QgTlVMTCwKICAgIGFwcGxpZWRfYXQgIFRFWFQgTk9UIE5VTEwgREVGQVVMVCAoc3RyZnRpbWUoJyVZLSVtLSVkVCVIOiVNOiVmWicsICdub3cnKSksCiAgICBkdXJhdGlvbl9tcyBJTlRFR0VSIE5PVCBOVUxMCik7Cg=="
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "SU5TRVJUIElOVE8gbWFpbi5wZW5nX21pZ3JhdGlvbnMgKHZlcnNpb24sIG5hbWUsIGFwcGxpZWRfYXQsIGR1cmF0aW9uX21zLCBjaGVja3N1bSkgVkFMVUVTICgnMScsICdhJywgJzIwMjYtMDEtMDEgMDA6MDA6MDAnLCAwLCAnJyksICgnMicsICdiJywgJzIwMjYtMDEtMDFUMDk6MDA6MDArMDk6MDAnLCAzLCAnYTQxMTA5ZDI0MDY5YjQ4MjJkZGM1ZjM2N2IyNWQ0ODRkYzdlODM5YmZmMzM4Y2U3YTNlNWRhNjQxY2FhY2RhMCcpLCAoJzMnLCAnYycsICcyMDI2LTAxLTAxJywgMCwgJycpLCAoJzQnLCAnZCcsICcgMjAyNS0xMi0zMVQyMzo1OTo1OS41LTA1OjMwICcsIDcsICcnKTs="
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDI7Cg==",
+      "op": "write",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDM7Cg==",
+      "op": "write",
+      "path": "m/3_c.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/3_c.down.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDQ7Cg==",
+      "op": "write",
+      "path": "m/4_d.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/4_d.down.sql"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "",
+            "current_checksum": "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd",
+            "name": "a",
+            "version": "1"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "a41109d24069b4822ddc5f367b25d484dc7e839bff338ce7a3e5da641caacda0",
+            "current_checksum": "a41109d24069b4822ddc5f367b25d484dc7e839bff338ce7a3e5da641caacda0",
+            "name": "b",
+            "version": "2"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "",
+            "current_checksum": "fa4a71571fc2071c8ba7b9fa042ad3267b4f134515497aecc339df06ffd3725d",
+            "name": "c",
+            "version": "3"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "",
+            "current_checksum": "c980053b69dbee7f27e02733be08eb3ced25a843d34988993ea07ecb1c65408e",
+            "name": "d",
+            "version": "4"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "d",
+          "version": "4"
+        }
+      },
+      "op": "down"
+    }
+  ]
+}

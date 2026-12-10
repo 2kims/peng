@@ -1,0 +1,41 @@
+{
+  "id": "dsn_in_memory_rejected",
+  "description": "in-memory databases are refused",
+  "dsn": "sqlite::memory:",
+  "steps": [
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported (each connection would get its own empty database); use a file path"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported (each connection would get its own empty database); use a file path"
+        },
+        "ok": false
+      },
+      "op": "status"
+    },
+    {
+      "file_exists": "m/1_a.up.sql",
+      "op": "assert"
+    }
+  ]
+}

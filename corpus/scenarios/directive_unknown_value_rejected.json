@@ -1,0 +1,33 @@
+{
+  "id": "directive_unknown_value_rejected",
+  "platform": "unix",
+  "steps": [
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2YKQ1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "apply 1_a: m/1_a.up.sql:1: unknown value \"of\" in peng:foreign_keys directive (want off)"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "a"
+    }
+  ]
+}

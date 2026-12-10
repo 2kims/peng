@@ -1,0 +1,425 @@
+{
+  "kind": "validator",
+  "cases": [
+    {
+      "id": "allowed-01",
+      "description": "\"PRAGMA defer_foreign_keys = ON;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IE9OOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-02",
+      "description": "\"PRAGMA defer_foreign_keys=on;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cz1vbjs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-03",
+      "description": "\"PRAGMA defer_foreign_keys = 1;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-04",
+      "description": "\"PRAGMA defer_foreign_keys = TRUE;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IFRSVUU7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-05",
+      "description": "\"PRAGMA defer_foreign_keys = yes;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IHllczs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-06",
+      "description": "\"PRAGMA defer_foreign_keys = 'on';\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9ICdvbic7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-07",
+      "description": "\"PRAGMA defer_foreign_keys = \\\"Yes\\\";\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9ICJZZXMiOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-08",
+      "description": "\"PRAGMA defer_foreign_keys = [true];\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IFt0cnVlXTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-09",
+      "description": "\"PRAGMA defer_foreign_keys(ON);\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyhPTik7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-10",
+      "description": "\"PRAGMA main.defer_foreign_keys = 'ON';\"",
+      "request": {
+        "input_b64": "UFJBR01BIG1haW4uZGVmZXJfZm9yZWlnbl9rZXlzID0gJ09OJzs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-11",
+      "description": "\"PRAGMA \\\"defer_foreign_keys\\\" = on;\"",
+      "request": {
+        "input_b64": "UFJBR01BICJkZWZlcl9mb3JlaWduX2tleXMiID0gb247",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "allowed-12",
+      "description": "\"PRAGMA defer_foreign_keys = `1`;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IGAxYDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "rejected-01",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = OFF;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IE9GRjs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =OFF is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =OFF"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-02",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = 0;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IDA7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =0 is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =0"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-03",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = false;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IGZhbHNlOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =false is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =false"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-04",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = no;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IG5vOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =no is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =no"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-05",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = 'off';\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9ICdvZmYnOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys ='off' is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys ='off'"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-06",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys(0);\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cygwKTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys (0) is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys (0)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-07",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = 2;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IDI7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =2 is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =2"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-08",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = -1;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IC0xOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =-1 is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =-1"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-09",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5czs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys  is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys "
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-10",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA main.defer_foreign_keys = off;\"",
+      "request": {
+        "input_b64": "UFJBR01BIG1haW4uZGVmZXJfZm9yZWlnbl9rZXlzID0gb2ZmOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =off is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =off"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-11",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA 'defer_foreign_keys' = no;\"",
+      "request": {
+        "input_b64": "UFJBR01BICdkZWZlcl9mb3JlaWduX2tleXMnID0gbm87",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =no is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =no"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-12",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA [defer_foreign_keys] = OFF;\"",
+      "request": {
+        "input_b64": "UFJBR01BIFtkZWZlcl9mb3JlaWduX2tleXNdID0gT0ZGOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =OFF is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =OFF"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-13",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = ON ON;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IE9OIE9OOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =ONON is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =ONON"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-14",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = (ON);\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IChPTik7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =(ON) is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =(ON)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-15",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys ( 'yes' ) x;\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyAoICd5ZXMnICkgeDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys ('yes')x is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys ('yes')x"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rejected-16",
+      "description": "WHAT is the value's tokens joined without spaces: \"PRAGMA defer_foreign_keys = x'01';\"",
+      "request": {
+        "input_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IHgnMDEnOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: PRAGMA defer_foreign_keys =x'01' is not allowed in a migration: only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)",
+          "what": "PRAGMA defer_foreign_keys =x'01'"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

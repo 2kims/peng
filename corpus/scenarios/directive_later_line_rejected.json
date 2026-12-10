@@ -1,0 +1,34 @@
+{
+  "id": "directive_later_line_rejected",
+  "description": "the directive on a later line is an error, not ignored",
+  "platform": "unix",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwotLSBwZW5nOmZvcmVpZ25fa2V5cyBvZmYK",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "apply 1_a: m/1_a.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "a"
+    }
+  ]
+}

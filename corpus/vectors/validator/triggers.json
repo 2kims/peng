@@ -1,0 +1,259 @@
+{
+  "kind": "validator",
+  "cases": [
+    {
+      "id": "trigger-with-case-end",
+      "description": "\"CREATE TABLE log (msg TEXT);\\nCREATE TRIGGER t_ai AFTER INSERT ON t\\nBEGIN\\n  INSERT INTO log (msg) VALUES (CASE WHEN new.v IS NULL THEN 'null' ELSE 'set' END);\\n  UPDATE t SET v = CASE new.v WHEN 'a' THEN 'A' ELSE new.v END WHERE id = new.id;\\nEND;\\nINSERT INTO t (v) VALUES ('a');\\n\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIGxvZyAobXNnIFRFWFQpOwpDUkVBVEUgVFJJR0dFUiB0X2FpIEFGVEVSIElOU0VSVCBPTiB0CkJFR0lOCiAgSU5TRVJUIElOVE8gbG9nIChtc2cpIFZBTFVFUyAoQ0FTRSBXSEVOIG5ldy52IElTIE5VTEwgVEhFTiAnbnVsbCcgRUxTRSAnc2V0JyBFTkQpOwogIFVQREFURSB0IFNFVCB2ID0gQ0FTRSBuZXcudiBXSEVOICdhJyBUSEVOICdBJyBFTFNFIG5ldy52IEVORCBXSEVSRSBpZCA9IG5ldy5pZDsKRU5EOwpJTlNFUlQgSU5UTyB0ICh2KSBWQUxVRVMgKCdhJyk7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "temp-trigger-with-when-case",
+      "description": "\"CREATE TEMP TRIGGER IF NOT EXISTS tr BEFORE DELETE ON t\\nWHEN CASE WHEN old.id > 0 THEN 1 ELSE 0 END\\nBEGIN\\n  SELECT RAISE(ROLLBACK, 'no deletes');\\nEND;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRFTVAgVFJJR0dFUiBJRiBOT1QgRVhJU1RTIHRyIEJFRk9SRSBERUxFVEUgT04gdApXSEVOIENBU0UgV0hFTiBvbGQuaWQgPiAwIFRIRU4gMSBFTFNFIDAgRU5ECkJFR0lOCiAgU0VMRUNUIFJBSVNFKFJPTExCQUNLLCAnbm8gZGVsZXRlcycpOwpFTkQ7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "trigger-ending-without-semicolon",
+      "description": "\"CREATE TRIGGER tr AFTER UPDATE ON t BEGIN SELECT 1; SELECT 2; END\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgVVBEQVRFIE9OIHQgQkVHSU4gU0VMRUNUIDE7IFNFTEVDVCAyOyBFTkQ=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "lowercase-trigger",
+      "description": "\"create trigger tr after insert on t begin\\n select case when 1 then 2 end;\\nend;\\n\"",
+      "request": {
+        "input_b64": "Y3JlYXRlIHRyaWdnZXIgdHIgYWZ0ZXIgaW5zZXJ0IG9uIHQgYmVnaW4KIHNlbGVjdCBjYXNlIHdoZW4gMSB0aGVuIDIgZW5kOwplbmQ7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "temporary-trigger",
+      "description": "\"CREATE TEMPORARY TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM t; END;\\n\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRFTVBPUkFSWSBUUklHR0VSIHRyIEFGVEVSIElOU0VSVCBPTiB0IEJFR0lOIERFTEVURSBGUk9NIHQ7IEVORDsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "columns-named-begin-and-end",
+      "description": "\"CREATE TABLE spans (id INTEGER, \\\"begin\\\" INTEGER, \\\"end\\\" INTEGER);\\nCREATE TRIGGER spans_fix AFTER INSERT ON spans\\nBEGIN\\n  UPDATE spans SET \\\"end\\\" = new.begin WHERE spans.end IS NULL AND id = new.id;\\nEND;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIHNwYW5zIChpZCBJTlRFR0VSLCAiYmVnaW4iIElOVEVHRVIsICJlbmQiIElOVEVHRVIpOwpDUkVBVEUgVFJJR0dFUiBzcGFuc19maXggQUZURVIgSU5TRVJUIE9OIHNwYW5zCkJFR0lOCiAgVVBEQVRFIHNwYW5zIFNFVCAiZW5kIiA9IG5ldy5iZWdpbiBXSEVSRSBzcGFucy5lbmQgSVMgTlVMTCBBTkQgaWQgPSBuZXcuaWQ7CkVORDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "end-column-not-at-statement-start",
+      "description": "END not at a statement start is a column: \"CREATE TABLE t(\\\"end\\\" INTEGER); CREATE TABLE dst(v INTEGER); CREATE TRIGGER tr AFTER INSERT ON t BEGIN INSERT INTO dst SELECT end; SELECT 1; END;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIHQoImVuZCIgSU5URUdFUik7IENSRUFURSBUQUJMRSBkc3QodiBJTlRFR0VSKTsgQ1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHQgQkVHSU4gSU5TRVJUIElOVE8gZHN0IFNFTEVDVCBlbmQ7IFNFTEVDVCAxOyBFTkQ7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "unclosed-trigger-body-swallows-commit",
+      "description": "an unclosed trigger body runs to the end, so the COMMIT inside it is not a statement: \"CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; COMMIT;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHQgQkVHSU4gU0VMRUNUIDE7IENPTU1JVDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "unbalanced-case-keeps-body-open",
+      "description": "END at a statement start with an open CASE closes the CASE, not the body: \"CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT CASE WHEN 1 THEN 2; END; COMMIT;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHQgQkVHSU4gU0VMRUNUIENBU0UgV0hFTiAxIFRIRU4gMjsgRU5EOyBDT01NSVQ7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "nested-case",
+      "description": "nested CASE ... END in a trigger body: \"CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT CASE WHEN 1 THEN CASE WHEN 2 THEN 3 END END; END;\\nSELECT 1;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHQgQkVHSU4gU0VMRUNUIENBU0UgV0hFTiAxIFRIRU4gQ0FTRSBXSEVOIDIgVEhFTiAzIEVORCBFTkQ7IEVORDsKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "commit-after-trigger",
+      "description": "\"CREATE TRIGGER tr AFTER INSERT ON t BEGIN\\n  SELECT 1;\\nEND;\\nCOMMIT;\\n\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHQgQkVHSU4KICBTRUxFQ1QgMTsKRU5EOwpDT01NSVQ7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 4,
+          "message": "m/1_a.up.sql:4: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "commit-after-trigger-with-case",
+      "description": "\"CREATE TRIGGER tr2 AFTER INSERT ON t BEGIN INSERT INTO dst SELECT CASE WHEN 1 THEN 2 END; END;\\nCOMMIT;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIyIEFGVEVSIElOU0VSVCBPTiB0IEJFR0lOIElOU0VSVCBJTlRPIGRzdCBTRUxFQ1QgQ0FTRSBXSEVOIDEgVEhFTiAyIEVORDsgRU5EOwpDT01NSVQ7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "rollback-after-nested-case-trigger",
+      "description": "\"CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT CASE WHEN 1 THEN CASE WHEN 2 THEN 3 END END; END;\\nROLLBACK;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHQgQkVHSU4gU0VMRUNUIENBU0UgV0hFTiAxIFRIRU4gQ0FTRSBXSEVOIDIgVEhFTiAzIEVORCBFTkQ7IEVORDsKUk9MTEJBQ0s7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: ROLLBACK is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "ROLLBACK"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "qualified-end-is-not-keyword",
+      "description": "t.end in the body does not close it: \"CREATE TRIGGER tr AFTER INSERT ON t BEGIN UPDATE t SET x = t.end; END; COMMIT;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHQgQkVHSU4gVVBEQVRFIHQgU0VUIHggPSB0LmVuZDsgRU5EOyBDT01NSVQ7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "end-dot-is-not-keyword",
+      "description": "end.x in the body does not close it: \"CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT end.x FROM t AS end; END;\\nVACUUM;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHQgQkVHSU4gU0VMRUNUIGVuZC54IEZST00gdCBBUyBlbmQ7IEVORDsKVkFDVVVNOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: VACUUM is not allowed in a migration: VACUUM cannot run inside a transaction",
+          "what": "VACUUM"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "create-temp-table-is-not-trigger",
+      "description": "only CREATE [TEMP] TRIGGER has a body: \"CREATE TEMP TABLE x (id INTEGER);\\nBEGIN;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRFTVAgVEFCTEUgeCAoaWQgSU5URUdFUik7CkJFR0lOOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: BEGIN is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "BEGIN"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "create-view-is-not-trigger",
+      "description": "a view is not a trigger: \"CREATE VIEW v AS SELECT 1;\\nEND;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFZJRVcgdiBBUyBTRUxFQ1QgMTsKRU5EOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: END is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "END"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "savepoint-after-two-triggers",
+      "description": "\"CREATE TRIGGER a AFTER INSERT ON t BEGIN SELECT 1; END;\\nCREATE TRIGGER b AFTER INSERT ON t BEGIN SELECT 2; END;\\nSAVEPOINT s;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgYSBBRlRFUiBJTlNFUlQgT04gdCBCRUdJTiBTRUxFQ1QgMTsgRU5EOwpDUkVBVEUgVFJJR0dFUiBiIEFGVEVSIElOU0VSVCBPTiB0IEJFR0lOIFNFTEVDVCAyOyBFTkQ7ClNBVkVQT0lOVCBzOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 3,
+          "message": "m/1_a.up.sql:3: SAVEPOINT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "SAVEPOINT"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

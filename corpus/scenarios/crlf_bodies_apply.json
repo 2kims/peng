@@ -1,0 +1,72 @@
+{
+  "id": "crlf_bodies_apply",
+  "description": "CRLF bodies, including a CRLF directive line, apply; checksums cover the CRs",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIHYgVEVYVCk7DQpJTlNFUlQgSU5UTyBjICh2KSBWQUxVRVMgKCdhJyk7DQo=",
+      "op": "write",
+      "path": "m/1_crlf.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOw0K",
+      "op": "write",
+      "path": "m/1_crlf.down.sql"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmDQpDUkVBVEUgVEFCTEUgZCAoaWQgSU5URUdFUik7DQo=",
+      "op": "write",
+      "path": "m/2_crlf_directive.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBkOw0K",
+      "op": "write",
+      "path": "m/2_crlf_directive.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "crlf",
+            "version": "1"
+          },
+          {
+            "name": "crlf_directive",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gYw=="
+      }
+    },
+    {
+      "op": "assert",
+      "table_exists": "d"
+    },
+    {
+      "foreign_keys_on_next_connection": true,
+      "op": "assert"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "crlf",
+          "94babeba3abcac42fcfd0b42bb6870ba2afb8dec80e5c24a1a2cbe3c06fbdf2f"
+        ],
+        [
+          "2",
+          "crlf_directive",
+          "279901c27ab6ceec56274bd94a8d0520b6a5fa244654d33916214c5e6c8b8cd9"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

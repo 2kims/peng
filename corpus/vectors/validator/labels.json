@@ -1,0 +1,77 @@
+{
+  "kind": "validator",
+  "cases": [
+    {
+      "id": "label-1",
+      "description": "the label is used as given",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CkNPTU1JVDs=",
+        "label": "db/migrations/20260101000001_init.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "db/migrations/20260101000001_init.up.sql",
+          "line": 2,
+          "message": "db/migrations/20260101000001_init.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "label-2",
+      "description": "the label is used as given",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CkNPTU1JVDs=",
+        "label": "20260101000001_x.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "20260101000001_x.up.sql",
+          "line": 2,
+          "message": "20260101000001_x.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "label-3",
+      "description": "the label is used as given",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CkNPTU1JVDs=",
+        "label": "dir with space/1_a.down.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "dir with space/1_a.down.sql",
+          "line": 2,
+          "message": "dir with space/1_a.down.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "label-4",
+      "description": "the label is used as given",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CkNPTU1JVDs=",
+        "label": "C:\\proj\\m\\1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "C:\\proj\\m\\1_a.up.sql",
+          "line": 2,
+          "message": "C:\\proj\\m\\1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

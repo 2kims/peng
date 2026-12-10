@@ -1,0 +1,131 @@
+{
+  "kind": "validator",
+  "cases": [
+    {
+      "id": "vacuum",
+      "description": "\"DELETE FROM t;\\nVACUUM;\\n\"",
+      "request": {
+        "input_b64": "REVMRVRFIEZST00gdDsKVkFDVVVNOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: VACUUM is not allowed in a migration: VACUUM cannot run inside a transaction",
+          "what": "VACUUM"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "vacuum-into",
+      "description": "\"vacuum into 'x.db';\\n\"",
+      "request": {
+        "input_b64": "dmFjdXVtIGludG8gJ3guZGInOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: VACUUM is not allowed in a migration: VACUUM cannot run inside a transaction",
+          "what": "VACUUM"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "vacuum-schema",
+      "description": "\"VACUUM main;\"",
+      "request": {
+        "input_b64": "VkFDVVVNIG1haW47",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: VACUUM is not allowed in a migration: VACUUM cannot run inside a transaction",
+          "what": "VACUUM"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "attach",
+      "description": "\"ATTACH DATABASE 'other.db' AS other;\\n\"",
+      "request": {
+        "input_b64": "QVRUQUNIIERBVEFCQVNFICdvdGhlci5kYicgQVMgb3RoZXI7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: ATTACH is not allowed in a migration: databases cannot be attached or detached inside a transaction",
+          "what": "ATTACH"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "attach-short",
+      "description": "\"attach 'other.db' as o;\"",
+      "request": {
+        "input_b64": "YXR0YWNoICdvdGhlci5kYicgYXMgbzs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: ATTACH is not allowed in a migration: databases cannot be attached or detached inside a transaction",
+          "what": "ATTACH"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "detach",
+      "description": "\"SELECT 1;\\nDETACH other;\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CkRFVEFDSCBvdGhlcjsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: DETACH is not allowed in a migration: databases cannot be attached or detached inside a transaction",
+          "what": "DETACH"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "detach-database",
+      "description": "\"DETACH DATABASE other;\"",
+      "request": {
+        "input_b64": "REVUQUNIIERBVEFCQVNFIG90aGVyOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: DETACH is not allowed in a migration: databases cannot be attached or detached inside a transaction",
+          "what": "DETACH"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

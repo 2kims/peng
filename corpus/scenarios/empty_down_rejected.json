@@ -1,0 +1,53 @@
+{
+  "id": "empty_down_rejected",
+  "description": "an empty down file fails Down",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "ICAKLS0gbm90aGluZw0K",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "empty_migration",
+          "file": "m/1_a.down.sql",
+          "message": "revert 1_a: m/1_a.down.sql is empty — add SQL or `SELECT 1;` for a deliberate no-op"
+        },
+        "ok": false
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_exists": "a"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "a",
+          "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

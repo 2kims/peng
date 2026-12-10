@@ -1,0 +1,82 @@
+{
+  "id": "down_with_missing_files",
+  "description": "Down when the last applied migration's files are gone",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          },
+          {
+            "name": "b",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "delete",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "op": "delete",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "missing_files",
+          "message": "migration 2 (b) is recorded as applied but its files are missing from m",
+          "name": "b",
+          "version": "2"
+        },
+        "exit": 1,
+        "ok": false
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_exists": "b"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "a",
+          "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821"
+        ],
+        [
+          "2",
+          "b",
+          "cf3e2fe80676b44ae163c29ace27f0b181a9012e4af24c40487e5786637341ba"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

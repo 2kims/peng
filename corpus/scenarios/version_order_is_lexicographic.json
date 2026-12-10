@@ -1,0 +1,146 @@
+{
+  "id": "version_order_is_lexicographic",
+  "description": "versions compare byte-wise: 10 runs before 9, and 10 is not the head",
+  "steps": [
+    {
+      "body_b64": "SU5TRVJUIElOVE8gdGVuIChpZCkgVkFMVUVTICg5KTsK",
+      "op": "write",
+      "path": "m/9_nine.up.sql"
+    },
+    {
+      "body_b64": "REVMRVRFIEZST00gdGVuIFdIRVJFIGlkID0gOTsK",
+      "op": "write",
+      "path": "m/9_nine.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHRlbiAoaWQgSU5URUdFUik7Cg==",
+      "op": "write",
+      "path": "m/10_ten.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0ZW47Cg==",
+      "op": "write",
+      "path": "m/10_ten.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "ten",
+            "version": "10"
+          },
+          {
+            "name": "nine",
+            "version": "9"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gdGVuIFdIRVJFIGlkID0gOQ=="
+      }
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "4bdabe55c82d2aa7e7b0e808c83a289918966f501c9dfa22cb3115c3a815265d",
+            "current_checksum": "4bdabe55c82d2aa7e7b0e808c83a289918966f501c9dfa22cb3115c3a815265d",
+            "name": "ten",
+            "version": "10"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "88f29d60664a2b507a1049cf93641711a35372ee5f5587591e47890a1cea7b67",
+            "current_checksum": "88f29d60664a2b507a1049cf93641711a35372ee5f5587591e47890a1cea7b67",
+            "name": "nine",
+            "version": "9"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "nine",
+          "version": "9"
+        }
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gdGVu"
+      }
+    },
+    {
+      "body_b64": "U0VMRUNUIDg7Cg==",
+      "op": "write",
+      "path": "m/8_eight.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDg7Cg==",
+      "op": "write",
+      "path": "m/8_eight.down.sql"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "4bdabe55c82d2aa7e7b0e808c83a289918966f501c9dfa22cb3115c3a815265d",
+            "current_checksum": "4bdabe55c82d2aa7e7b0e808c83a289918966f501c9dfa22cb3115c3a815265d",
+            "name": "ten",
+            "version": "10"
+          },
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "c9be144953f1a58b7011243e1ba2989620eff0fe3966e38a2e9b6b5d68864677",
+            "name": "eight",
+            "version": "8"
+          },
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "88f29d60664a2b507a1049cf93641711a35372ee5f5587591e47890a1cea7b67",
+            "name": "nine",
+            "version": "9"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "eight",
+            "version": "8"
+          },
+          {
+            "name": "nine",
+            "version": "9"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "id": "checksum_covers_exact_bytes",
+  "description": "the checksum covers the exact bytes; editing only white space is drift",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQgKGlkIElOVEVHRVIpOyAgIA0KDQo=",
+      "op": "write",
+      "path": "m/1_t.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0Owo=",
+      "op": "write",
+      "path": "m/1_t.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "t",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "t",
+          "ca3edae28f3f7de5c645235615211864f26712a61060e8f043c74739d4f31235"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQgKGlkIElOVEVHRVIpOw==",
+      "op": "write",
+      "path": "m/1_t.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0Owo=",
+      "op": "write",
+      "path": "m/1_t.down.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "issues": [
+          {
+            "detail": "applied checksum ca3edae2, current file 3a87be15",
+            "kind": "checksum_changed",
+            "name": "t",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "drift"
+    }
+  ]
+}

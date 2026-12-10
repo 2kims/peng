@@ -1,0 +1,46 @@
+{
+  "id": "database_directory_blocked_fails_at_lock",
+  "description": "the database's parent is a regular file: the lock, taken before the database is opened (5.8), cannot be created",
+  "dsn": "sqlite:f/db/app.db",
+  "steps": [
+    {
+      "body_b64": "bm90IGEgZGlyZWN0b3J5",
+      "op": "write",
+      "path": "f"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "error": {
+          "cancelled": false,
+          "category": "lock"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "error": {
+          "cancelled": false,
+          "category": "lock"
+        },
+        "ok": false
+      },
+      "op": "down"
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    }
+  ]
+}

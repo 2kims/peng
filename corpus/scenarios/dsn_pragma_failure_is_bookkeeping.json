@@ -1,0 +1,26 @@
+{
+  "id": "dsn_pragma_failure_is_bookkeeping",
+  "description": "a _pragma that fails while the connection is set up is category bookkeeping",
+  "dsn": "sqlite:db/app.db?_pragma=x%281%29%29",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      },
+      "op": "up"
+    }
+  ]
+}

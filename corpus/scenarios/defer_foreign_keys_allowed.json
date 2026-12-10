@@ -1,0 +1,35 @@
+{
+  "id": "defer_foreign_keys_allowed",
+  "description": "PRAGMA defer_foreign_keys = 'yes' runs and defers the check to COMMIT",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHBhcmVudCAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSk7CkNSRUFURSBUQUJMRSBjaGlsZCAocGFyZW50X2lkIElOVEVHRVIgUkVGRVJFTkNFUyBwYXJlbnQgKGlkKSk7ClBSQUdNQSBkZWZlcl9mb3JlaWduX2tleXMgPSAneWVzJzsKSU5TRVJUIElOVE8gY2hpbGQgVkFMVUVTICgxKTsKSU5TRVJUIElOVE8gcGFyZW50IFZBTFVFUyAoMSk7Cg==",
+      "op": "write",
+      "path": "m/1_deferred.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_deferred.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "deferred",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gY2hpbGQ="
+      }
+    }
+  ]
+}

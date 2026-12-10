@@ -1,0 +1,1055 @@
+{
+  "kind": "collect",
+  "cases": [
+    {
+      "id": "pair",
+      "description": "one pair",
+      "setup": [
+        {
+          "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+          "op": "write",
+          "path": "pair/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+          "op": "write",
+          "path": "pair/m/1_a.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "pair/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "pair/m/1_a.down.sql",
+            "down_sha256": "96675bc4f7630fe731c031f7a15922443ab8ce8a7967dcc0794fd5416be9854f",
+            "name": "a",
+            "up_label": "pair/m/1_a.up.sql",
+            "up_sha256": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "sorted",
+      "description": "written out of order, returned in version order",
+      "setup": [
+        {
+          "body_b64": "U0VMRUNUIDM7Cg==",
+          "op": "write",
+          "path": "sorted/m/20260603154700_c.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIC0zOwo=",
+          "op": "write",
+          "path": "sorted/m/20260603154700_c.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "sorted/m/20260603154200_a.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIC0xOwo=",
+          "op": "write",
+          "path": "sorted/m/20260603154200_a.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDI7Cg==",
+          "op": "write",
+          "path": "sorted/m/20260603154500_b.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIC0yOwo=",
+          "op": "write",
+          "path": "sorted/m/20260603154500_b.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "sorted/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "sorted/m/20260603154200_a.down.sql",
+            "down_sha256": "688f0f11f79aa19a5e83fb0db91da83026fca10486aa7fdbfadae0effffeff03",
+            "name": "a",
+            "up_label": "sorted/m/20260603154200_a.up.sql",
+            "up_sha256": "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd",
+            "version": "20260603154200"
+          },
+          {
+            "down_label": "sorted/m/20260603154500_b.down.sql",
+            "down_sha256": "79cf19a0e6cda233bfc7cc51e947ca41378c9234a89e872a6bb45c2c6b3370c1",
+            "name": "b",
+            "up_label": "sorted/m/20260603154500_b.up.sql",
+            "up_sha256": "a41109d24069b4822ddc5f367b25d484dc7e839bff338ce7a3e5da641caacda0",
+            "version": "20260603154500"
+          },
+          {
+            "down_label": "sorted/m/20260603154700_c.down.sql",
+            "down_sha256": "12a1cec15317be61d8de8396e9475478f9d851cc7b083348d0273647ebbf9d8a",
+            "name": "c",
+            "up_label": "sorted/m/20260603154700_c.up.sql",
+            "up_sha256": "fa4a71571fc2071c8ba7b9fa042ad3267b4f134515497aecc339df06ffd3725d",
+            "version": "20260603154700"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "ten-before-nine",
+      "description": "versions compare byte-wise: \"10\" < \"9\"",
+      "setup": [
+        {
+          "body_b64": "U0VMRUNUIDk7Cg==",
+          "op": "write",
+          "path": "ten-before-nine/m/9_nine.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIC05Owo=",
+          "op": "write",
+          "path": "ten-before-nine/m/9_nine.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDEwOwo=",
+          "op": "write",
+          "path": "ten-before-nine/m/10_ten.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIC0xMDsK",
+          "op": "write",
+          "path": "ten-before-nine/m/10_ten.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "ten-before-nine/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "ten-before-nine/m/10_ten.down.sql",
+            "down_sha256": "75abfc761257d2d96d26d290023670f30faba5ea6f379f8ff0fbf4d4968d36c5",
+            "name": "ten",
+            "up_label": "ten-before-nine/m/10_ten.up.sql",
+            "up_sha256": "58265d0440e75a2734f7ba1d36def58dca54772d82d238cac8b220f1de05d784",
+            "version": "10"
+          },
+          {
+            "down_label": "ten-before-nine/m/9_nine.down.sql",
+            "down_sha256": "b2ece0d480dc49df527fcdb425b98067f8b8ffeb7c07ceec0a3d5aa427f7ec01",
+            "name": "nine",
+            "up_label": "ten-before-nine/m/9_nine.up.sql",
+            "up_sha256": "bedace1935ba86bd8c909e7450f195d9e9678c5700c46bdb44d69d7b53090ae5",
+            "version": "9"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "leading-zeros",
+      "description": "01 and 1 are different versions",
+      "setup": [
+        {
+          "body_b64": "U0VMRUNUIDI7Cg==",
+          "op": "write",
+          "path": "leading-zeros/m/1_b.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDI7Cg==",
+          "op": "write",
+          "path": "leading-zeros/m/1_b.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "leading-zeros/m/01_a.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "leading-zeros/m/01_a.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "leading-zeros/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "leading-zeros/m/01_a.down.sql",
+            "down_sha256": "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd",
+            "name": "a",
+            "up_label": "leading-zeros/m/01_a.up.sql",
+            "up_sha256": "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd",
+            "version": "01"
+          },
+          {
+            "down_label": "leading-zeros/m/1_b.down.sql",
+            "down_sha256": "a41109d24069b4822ddc5f367b25d484dc7e839bff338ce7a3e5da641caacda0",
+            "name": "b",
+            "up_label": "leading-zeros/m/1_b.up.sql",
+            "up_sha256": "a41109d24069b4822ddc5f367b25d484dc7e839bff338ce7a3e5da641caacda0",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "missing-down",
+      "setup": [
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "missing-down/m/1_a.up.sql"
+        }
+      ],
+      "request": {
+        "dir": "missing-down/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migration 1_a is missing its .down.sql file (every migration must have both files)",
+          "missing": "down",
+          "name": "a",
+          "version": "1"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "missing-up",
+      "setup": [
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "missing-up/m/1_a.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "missing-up/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migration 1_a is missing its .up.sql file",
+          "missing": "up",
+          "name": "a",
+          "version": "1"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "duplicate-version",
+      "description": "two migrations share a version",
+      "setup": [
+        {
+          "body_b64": "c2VsZWN0IDE7",
+          "op": "write",
+          "path": "duplicate-version/m/20260603154200_users.up.sql"
+        },
+        {
+          "body_b64": "c2VsZWN0IDE7",
+          "op": "write",
+          "path": "duplicate-version/m/20260603154200_users.down.sql"
+        },
+        {
+          "body_b64": "c2VsZWN0IDE7",
+          "op": "write",
+          "path": "duplicate-version/m/20260603154200_accounts.up.sql"
+        },
+        {
+          "body_b64": "c2VsZWN0IDE7",
+          "op": "write",
+          "path": "duplicate-version/m/20260603154200_accounts.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "duplicate-version/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migrations 20260603154200_accounts and 20260603154200_users share version 20260603154200 (every migration needs its own version)",
+          "name": "accounts",
+          "other_name": "users",
+          "version": "20260603154200"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "duplicate-by-greedy-version",
+      "description": "1_2_a is version 1, so it clashes with 1_a",
+      "setup": [
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "duplicate-by-greedy-version/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "duplicate-by-greedy-version/m/1_a.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDI7Cg==",
+          "op": "write",
+          "path": "duplicate-by-greedy-version/m/1_2_a.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDI7Cg==",
+          "op": "write",
+          "path": "duplicate-by-greedy-version/m/1_2_a.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "duplicate-by-greedy-version/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migrations 1_2_a and 1_a share version 1 (every migration needs its own version)",
+          "name": "2_a",
+          "other_name": "a",
+          "version": "1"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "first-error-is-lowest-key",
+      "description": "three broken pairs: the lowest (version, name) is reported",
+      "setup": [
+        {
+          "body_b64": "c2VsZWN0IDE7",
+          "op": "write",
+          "path": "first-error-is-lowest-key/m/20260603154700_c.up.sql"
+        },
+        {
+          "body_b64": "c2VsZWN0IDE7",
+          "op": "write",
+          "path": "first-error-is-lowest-key/m/20260603154200_a.down.sql"
+        },
+        {
+          "body_b64": "c2VsZWN0IDE7",
+          "op": "write",
+          "path": "first-error-is-lowest-key/m/20260603154500_b.up.sql"
+        }
+      ],
+      "request": {
+        "dir": "first-error-is-lowest-key/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migration 20260603154200_a is missing its .up.sql file",
+          "missing": "up",
+          "name": "a",
+          "version": "20260603154200"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "later-pair-broken",
+      "setup": [
+        {
+          "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+          "op": "write",
+          "path": "later-pair-broken/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+          "op": "write",
+          "path": "later-pair-broken/m/1_a.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDI7Cg==",
+          "op": "write",
+          "path": "later-pair-broken/m/2_b.up.sql"
+        }
+      ],
+      "request": {
+        "dir": "later-pair-broken/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migration 2_b is missing its .down.sql file (every migration must have both files)",
+          "missing": "down",
+          "name": "b",
+          "version": "2"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "duplicate-before-missing",
+      "description": "a duplicate version is found when its second pair is reached",
+      "setup": [
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "duplicate-before-missing/m/1_b.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "duplicate-before-missing/m/1_b.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "duplicate-before-missing/m/1_c.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "duplicate-before-missing/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migrations 1_b and 1_c share version 1 (every migration needs its own version)",
+          "name": "b",
+          "other_name": "c",
+          "version": "1"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "ignores-other-files",
+      "description": "other names are ignored",
+      "setup": [
+        {
+          "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+          "op": "write",
+          "path": "ignores-other-files/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+          "op": "write",
+          "path": "ignores-other-files/m/1_a.down.sql"
+        },
+        {
+          "body_b64": "aWdub3Jl",
+          "op": "write",
+          "path": "ignores-other-files/m/README.md"
+        },
+        {
+          "body_b64": "aWdub3Jl",
+          "op": "write",
+          "path": "ignores-other-files/m/not_a_migration.sql"
+        },
+        {
+          "body_b64": "aWdub3Jl",
+          "op": "write",
+          "path": "ignores-other-files/m/1_a.bak"
+        },
+        {
+          "body_b64": "aWdub3Jl",
+          "op": "write",
+          "path": "ignores-other-files/m/schema.sql"
+        },
+        {
+          "body_b64": "aWdub3Jl",
+          "op": "write",
+          "path": "ignores-other-files/m/2_b.UP.sql"
+        },
+        {
+          "body_b64": "aWdub3Jl",
+          "op": "write",
+          "path": "ignores-other-files/m/3_c.up.sql.orig"
+        }
+      ],
+      "request": {
+        "dir": "ignores-other-files/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "ignores-other-files/m/1_a.down.sql",
+            "down_sha256": "96675bc4f7630fe731c031f7a15922443ab8ce8a7967dcc0794fd5416be9854f",
+            "name": "a",
+            "up_label": "ignores-other-files/m/1_a.up.sql",
+            "up_sha256": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "ignores-subdirectories",
+      "description": "subdirectories are ignored, even when named like a migration",
+      "setup": [
+        {
+          "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+          "op": "write",
+          "path": "ignores-subdirectories/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+          "op": "write",
+          "path": "ignores-subdirectories/m/1_a.down.sql"
+        },
+        {
+          "op": "mkdir",
+          "path": "ignores-subdirectories/m/2_b.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDM7",
+          "op": "write",
+          "path": "ignores-subdirectories/m/sub/3_c.up.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDM7",
+          "op": "write",
+          "path": "ignores-subdirectories/m/sub/3_c.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "ignores-subdirectories/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "ignores-subdirectories/m/1_a.down.sql",
+            "down_sha256": "96675bc4f7630fe731c031f7a15922443ab8ce8a7967dcc0794fd5416be9854f",
+            "name": "a",
+            "up_label": "ignores-subdirectories/m/1_a.up.sql",
+            "up_sha256": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "missing-dir",
+      "description": "a missing directory is an empty set",
+      "request": {
+        "dir": "missing-dir/m"
+      },
+      "expect": {
+        "migrations": [],
+        "ok": true
+      }
+    },
+    {
+      "id": "empty-dir",
+      "setup": [
+        {
+          "op": "mkdir",
+          "path": "empty-dir/m"
+        }
+      ],
+      "request": {
+        "dir": "empty-dir/m"
+      },
+      "expect": {
+        "migrations": [],
+        "ok": true
+      }
+    },
+    {
+      "id": "exact-bytes",
+      "description": "bodies are the exact bytes: BOM, CRLF and trailing white space are hashed",
+      "setup": [
+        {
+          "body_b64": "77u/Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOw0KICAK",
+          "op": "write",
+          "path": "exact-bytes/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOw==",
+          "op": "write",
+          "path": "exact-bytes/m/1_a.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "exact-bytes/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "exact-bytes/m/1_a.down.sql",
+            "down_sha256": "937ae32e019abfd72940f6b09c76aa98b0a04ffd22f82d38a58c5cc7ba016f48",
+            "name": "a",
+            "up_label": "exact-bytes/m/1_a.up.sql",
+            "up_sha256": "53cbc62f695620633ebc9089aeff5aa4c485a3f88c96c99b96d0d3f9fdac70d7",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "empty-bodies",
+      "description": "empty files are collected (the empty check runs later)",
+      "setup": [
+        {
+          "body_b64": "",
+          "op": "write",
+          "path": "empty-bodies/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "",
+          "op": "write",
+          "path": "empty-bodies/m/1_a.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "empty-bodies/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "empty-bodies/m/1_a.down.sql",
+            "down_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "name": "a",
+            "up_label": "empty-bodies/m/1_a.up.sql",
+            "up_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "labels-are-cleaned",
+      "description": "labels are filepath.Join(dir, file), which cleans the path",
+      "setup": [
+        {
+          "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+          "op": "write",
+          "path": "labels-are-cleaned/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+          "op": "write",
+          "path": "labels-are-cleaned/m/1_a.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "./labels-are-cleaned/m//"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "labels-are-cleaned/m/1_a.down.sql",
+            "down_sha256": "96675bc4f7630fe731c031f7a15922443ab8ce8a7967dcc0794fd5416be9854f",
+            "name": "a",
+            "up_label": "labels-are-cleaned/m/1_a.up.sql",
+            "up_sha256": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "dir-is-a-file",
+      "description": "the directory cannot be read",
+      "platform": "unix",
+      "setup": [
+        {
+          "body_b64": "bm90IGEgZGlyZWN0b3J5",
+          "op": "write",
+          "path": "dir-is-a-file/m"
+        }
+      ],
+      "request": {
+        "dir": "dir-is-a-file/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migrations_dir",
+          "path": "dir-is-a-file/m"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "dir-unreadable",
+      "platform": "unix",
+      "setup": [
+        {
+          "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+          "op": "write",
+          "path": "dir-unreadable/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+          "op": "write",
+          "path": "dir-unreadable/m/1_a.down.sql"
+        },
+        {
+          "mode": "0000",
+          "op": "chmod",
+          "path": "dir-unreadable/m"
+        }
+      ],
+      "request": {
+        "dir": "dir-unreadable/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migrations_dir",
+          "path": "dir-unreadable/m"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "file-unreadable",
+      "description": "a migration file cannot be read",
+      "platform": "unix",
+      "setup": [
+        {
+          "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+          "op": "write",
+          "path": "file-unreadable/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+          "op": "write",
+          "path": "file-unreadable/m/1_a.down.sql"
+        },
+        {
+          "mode": "0000",
+          "op": "chmod",
+          "path": "file-unreadable/m/1_a.up.sql"
+        }
+      ],
+      "request": {
+        "dir": "file-unreadable/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migrations_dir",
+          "path": "file-unreadable/m/1_a.up.sql"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "symlinked-file",
+      "description": "a symlinked migration file is read through the link",
+      "platform": "unix",
+      "setup": [
+        {
+          "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+          "op": "write",
+          "path": "symlinked-file/src/a.sql"
+        },
+        {
+          "op": "symlink",
+          "path": "symlinked-file/m/1_a.up.sql",
+          "target": "../src/a.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+          "op": "write",
+          "path": "symlinked-file/m/1_a.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "symlinked-file/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "symlinked-file/m/1_a.down.sql",
+            "down_sha256": "96675bc4f7630fe731c031f7a15922443ab8ce8a7967dcc0794fd5416be9854f",
+            "name": "a",
+            "up_label": "symlinked-file/m/1_a.up.sql",
+            "up_sha256": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "id": "symlink-to-directory",
+      "description": "a symlink to a directory is not a directory entry, so reading it fails",
+      "platform": "unix",
+      "setup": [
+        {
+          "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+          "op": "write",
+          "path": "symlink-to-directory/m/1_a.up.sql"
+        },
+        {
+          "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+          "op": "write",
+          "path": "symlink-to-directory/m/1_a.down.sql"
+        },
+        {
+          "op": "mkdir",
+          "path": "symlink-to-directory/elsewhere"
+        },
+        {
+          "op": "symlink",
+          "path": "symlink-to-directory/m/2_b.up.sql",
+          "target": "../elsewhere"
+        },
+        {
+          "body_b64": "U0VMRUNUIDE7",
+          "op": "write",
+          "path": "symlink-to-directory/m/2_b.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "symlink-to-directory/m"
+      },
+      "expect": {
+        "error": {
+          "category": "migrations_dir",
+          "path": "symlink-to-directory/m/2_b.up.sql"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "many-byte-order",
+      "description": "1, 10, 11, 12, 2, ... 9",
+      "setup": [
+        {
+          "body_b64": "U0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "many/m/1_m1.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgpTRUxFQ1QgMTsK",
+          "op": "write",
+          "path": "many/m/1_m1.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDI7Cg==",
+          "op": "write",
+          "path": "many/m/2_m2.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duClNFTEVDVCAxOwo=",
+          "op": "write",
+          "path": "many/m/2_m2.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDM7Cg==",
+          "op": "write",
+          "path": "many/m/3_m3.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KU0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "many/m/3_m3.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDQ7Cg==",
+          "op": "write",
+          "path": "many/m/4_m4.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgpTRUxFQ1QgMTsK",
+          "op": "write",
+          "path": "many/m/4_m4.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDU7Cg==",
+          "op": "write",
+          "path": "many/m/5_m5.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duClNFTEVDVCAxOwo=",
+          "op": "write",
+          "path": "many/m/5_m5.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDY7Cg==",
+          "op": "write",
+          "path": "many/m/6_m6.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KU0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "many/m/6_m6.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDc7Cg==",
+          "op": "write",
+          "path": "many/m/7_m7.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgpTRUxFQ1QgMTsK",
+          "op": "write",
+          "path": "many/m/7_m7.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDg7Cg==",
+          "op": "write",
+          "path": "many/m/8_m8.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duClNFTEVDVCAxOwo=",
+          "op": "write",
+          "path": "many/m/8_m8.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDk7Cg==",
+          "op": "write",
+          "path": "many/m/9_m9.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KU0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "many/m/9_m9.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDEwOwo=",
+          "op": "write",
+          "path": "many/m/10_m10.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgpTRUxFQ1QgMTsK",
+          "op": "write",
+          "path": "many/m/10_m10.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDExOwo=",
+          "op": "write",
+          "path": "many/m/11_m11.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duClNFTEVDVCAxOwo=",
+          "op": "write",
+          "path": "many/m/11_m11.down.sql"
+        },
+        {
+          "body_b64": "U0VMRUNUIDEyOwo=",
+          "op": "write",
+          "path": "many/m/12_m12.up.sql"
+        },
+        {
+          "body_b64": "LS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KLS0gZG93bgotLSBkb3duCi0tIGRvd24KU0VMRUNUIDE7Cg==",
+          "op": "write",
+          "path": "many/m/12_m12.down.sql"
+        }
+      ],
+      "request": {
+        "dir": "many/m"
+      },
+      "expect": {
+        "migrations": [
+          {
+            "down_label": "many/m/1_m1.down.sql",
+            "down_sha256": "ee24e633b372abc038cb0cd315dd4f5718f72815a3b0bfe065727a4b04ee0d0d",
+            "name": "m1",
+            "up_label": "many/m/1_m1.up.sql",
+            "up_sha256": "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd",
+            "version": "1"
+          },
+          {
+            "down_label": "many/m/10_m10.down.sql",
+            "down_sha256": "a27a1aae82f853456cdede14d0b0cc19f2307657b82b17a125aa77d77ddb86ca",
+            "name": "m10",
+            "up_label": "many/m/10_m10.up.sql",
+            "up_sha256": "58265d0440e75a2734f7ba1d36def58dca54772d82d238cac8b220f1de05d784",
+            "version": "10"
+          },
+          {
+            "down_label": "many/m/11_m11.down.sql",
+            "down_sha256": "06bd2e080de9212d3702d2a9bf5cb8e1337d469cf4bef963bd69c3fb704839c2",
+            "name": "m11",
+            "up_label": "many/m/11_m11.up.sql",
+            "up_sha256": "4c8aee2803a741199d1dff86024b703feb792b49a1e557db2b23e9e7b2694d8a",
+            "version": "11"
+          },
+          {
+            "down_label": "many/m/12_m12.down.sql",
+            "down_sha256": "c5530e3b966659239b2ae81d36c6a9598e690092ac2624fa7e5bb46f4a977d59",
+            "name": "m12",
+            "up_label": "many/m/12_m12.up.sql",
+            "up_sha256": "7bbefff5641a8ad34d1cc32e376debac1bc77181df0761c231c732c95dbf2dcb",
+            "version": "12"
+          },
+          {
+            "down_label": "many/m/2_m2.down.sql",
+            "down_sha256": "5c3681dfc680a6f1ed42c6f4f13518187d0d75d1585fcf73c406a0691b62136e",
+            "name": "m2",
+            "up_label": "many/m/2_m2.up.sql",
+            "up_sha256": "a41109d24069b4822ddc5f367b25d484dc7e839bff338ce7a3e5da641caacda0",
+            "version": "2"
+          },
+          {
+            "down_label": "many/m/3_m3.down.sql",
+            "down_sha256": "3a7afec5318da03dc10af7927654471e9ac33bcb1ffedf90adc31214d5184ac0",
+            "name": "m3",
+            "up_label": "many/m/3_m3.up.sql",
+            "up_sha256": "fa4a71571fc2071c8ba7b9fa042ad3267b4f134515497aecc339df06ffd3725d",
+            "version": "3"
+          },
+          {
+            "down_label": "many/m/4_m4.down.sql",
+            "down_sha256": "f325d9fbf31d2ef2b72a2a57600cc46014651be83da654728195c3af0b1204ed",
+            "name": "m4",
+            "up_label": "many/m/4_m4.up.sql",
+            "up_sha256": "c980053b69dbee7f27e02733be08eb3ced25a843d34988993ea07ecb1c65408e",
+            "version": "4"
+          },
+          {
+            "down_label": "many/m/5_m5.down.sql",
+            "down_sha256": "082f19d4bf7542aec53687ba19c48d81b7c8521948f42eb39ff64c272df01293",
+            "name": "m5",
+            "up_label": "many/m/5_m5.up.sql",
+            "up_sha256": "645eff3ae061ec8c09dea06875c8c2a62f78dd108894da45e8b5ed297ea9ae7e",
+            "version": "5"
+          },
+          {
+            "down_label": "many/m/6_m6.down.sql",
+            "down_sha256": "5357a4b2a641575b9c49e840b6aa373b4614bec7fbf981c828c50768470e195c",
+            "name": "m6",
+            "up_label": "many/m/6_m6.up.sql",
+            "up_sha256": "7093dc9b5ab72be674dce94343a82d29a4a05aafe6dd0ad8bbc0821659345be6",
+            "version": "6"
+          },
+          {
+            "down_label": "many/m/7_m7.down.sql",
+            "down_sha256": "3d35f562c9022ccf624727fc4d91ea9d6727a6ac238ae8934320b02c4ea35bd5",
+            "name": "m7",
+            "up_label": "many/m/7_m7.up.sql",
+            "up_sha256": "0490b856356abac0fbc5782ba24ad6100398efcb151f00d32b751ffdb2b819a8",
+            "version": "7"
+          },
+          {
+            "down_label": "many/m/8_m8.down.sql",
+            "down_sha256": "0b7fc6e93e067dbb1839bfe9e79aa106c50b9c80534cbc97b300f7bea9a79fdb",
+            "name": "m8",
+            "up_label": "many/m/8_m8.up.sql",
+            "up_sha256": "c9be144953f1a58b7011243e1ba2989620eff0fe3966e38a2e9b6b5d68864677",
+            "version": "8"
+          },
+          {
+            "down_label": "many/m/9_m9.down.sql",
+            "down_sha256": "8f54150f0b0ae88f28fcf11d84abcb6efe3376059bfe0a2b35dc15f71bb3e5f9",
+            "name": "m9",
+            "up_label": "many/m/9_m9.up.sql",
+            "up_sha256": "bedace1935ba86bd8c909e7450f195d9e9678c5700c46bdb44d69d7b53090ae5",
+            "version": "9"
+          }
+        ],
+        "ok": true
+      }
+    }
+  ]
+}

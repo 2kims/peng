@@ -1,0 +1,118 @@
+{
+  "id": "down_reverts_most_recent",
+  "description": "Down reverts only the most recent migration, then the one before",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGFscGhhIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhbHBoYTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGJldGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_create_beta.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiZXRhOwo=",
+      "op": "write",
+      "path": "m/20260101000002_create_beta.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "create_alpha",
+            "version": "20260101000001"
+          },
+          {
+            "name": "create_beta",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "create_beta",
+          "version": "20260101000002"
+        }
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_absent": "beta"
+    },
+    {
+      "op": "assert",
+      "table_exists": "alpha"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "create_alpha",
+          "39edefcb66d3104c2359188929f08003990a6079fbd9849ea4f218aec0ec0028"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "39edefcb66d3104c2359188929f08003990a6079fbd9849ea4f218aec0ec0028",
+            "current_checksum": "39edefcb66d3104c2359188929f08003990a6079fbd9849ea4f218aec0ec0028",
+            "name": "create_alpha",
+            "version": "20260101000001"
+          },
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "054fc99b48c0a1e228a71c982b671eae9389e768e2c7e1fccd25c17b3713eef2",
+            "name": "create_beta",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "create_alpha",
+          "version": "20260101000001"
+        }
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_absent": "alpha"
+    },
+    {
+      "bookkeeping_rows": [],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": null
+      },
+      "op": "down"
+    }
+  ]
+}
