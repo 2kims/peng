@@ -18,10 +18,13 @@ use crate::{CancelToken, InterruptGuard, Migrator, ffi};
 /// An open connection, registered with the operation's cancel token.
 #[derive(Debug)]
 pub(crate) struct Conn {
+    // `db` is declared first so it is dropped (closed) before `busy`,
+    // the busy handler's context.
     pub(crate) db: Connection,
     txlock: TxLock,
     interrupt: Option<InterruptGuard>,
     cancel: Option<CancelToken>,
+    busy: Option<Box<ffi::BusyWait>>,
 }
 
 impl Conn {
@@ -67,13 +70,19 @@ impl Conn {
 
     /// Runs `f` in a write transaction and commits it; on any error the
     /// transaction is rolled back (Go `inTx`). `begin tx: …` and
-    /// `commit: …` are category `sql` (contract 5.5).
+    /// `commit: …` are category `sql` (contract 5.5). A cancel that fired
+    /// before `COMMIT` rolls back instead, as Go's `Tx.Commit` does with a
+    /// done context.
     pub(crate) fn in_tx(&self, f: impl FnOnce(&Conn) -> Result<(), Error>) -> Result<(), Error> {
         self.begin()
             .map_err(|e| sqlite_error(Category::Sql, "begin tx", &e))?;
         if let Err(e) = f(self) {
             self.rollback();
             return Err(e);
+        }
+        if self.cancelled() {
+            self.rollback();
+            return Err(Error::new(Category::Cancelled, "commit: context canceled"));
         }
         self.commit()
             .map_err(|e| sqlite_error(Category::Sql, "commit", &e))
@@ -89,9 +98,13 @@ impl Conn {
     }
 }
 
-/// Opens the migrator's database. With `create` the directory (0755) and
-/// the file are created, read-write; without, the file is opened read-only
-/// and `Ok(None)` means it does not exist (nothing is created).
+/// Opens the migrator's database read-write, as Go's `Open` does. With
+/// `create` the directory (0755) and the file are created (`mode=rwc`);
+/// without, the file must exist (`mode=rw`, no `SQLITE_OPEN_CREATE`) and
+/// `Ok(None)` means it does not, with nothing created. Status and Drift
+/// open this way and never write themselves: the DSN's pragmas run as they
+/// do in Go, so a busy database or a pragma that writes (`journal_mode`)
+/// behaves the same in both engines.
 pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
     let path = &m.db.path;
     let mut flags = OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -111,7 +124,7 @@ pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
         {
             return Ok(None);
         }
-        flags |= OpenFlags::SQLITE_OPEN_READ_ONLY;
+        flags |= OpenFlags::SQLITE_OPEN_READ_WRITE;
     }
     let open_err = |e: &rusqlite::Error| {
         sqlite_error(
@@ -120,17 +133,19 @@ pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
             e,
         )
     };
-    let db = Connection::open_with_flags(sqlite_uri(&m.normalized_dsn), flags)
-        .map_err(|e| open_err(&e))?;
+    let uri = sqlite_uri(&m.normalized_dsn);
+    let db = Connection::open_with_flags(&uri, flags)
+        .map_err(|e| open_err(&without_uri_suffix(e, &uri)))?;
     let cancel = m.options.cancel.clone();
     let interrupt = cancel
         .as_ref()
         .map(|c| c.register(db.get_interrupt_handle()));
-    let conn = Conn {
+    let mut conn = Conn {
         db,
         txlock: m.db.txlock,
         interrupt,
         cancel,
+        busy: None,
     };
     // Contract 5.9: each `_pragma` value runs as `pragma <value>`, in the
     // order `ParsedDsn` gives (modernc's).
@@ -146,6 +161,32 @@ pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
             )
         })?;
     }
+    // The DSN's busy timeout, waited out by a handler a cancel ends early.
+    if let Some(cancel) = conn.cancel.clone() {
+        let timeout: i64 = conn
+            .db
+            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+            .map_err(|e| {
+                sqlite_error(
+                    Category::Bookkeeping,
+                    &format!("peng/sqlite: open {}", path.display()),
+                    &e,
+                )
+            })?;
+        if timeout > 0 {
+            conn.busy = Some(ffi::install_busy_handler(&conn.db, timeout, cancel));
+        }
+    }
+    // Go's `Open` verifies the connection with a ping, which modernc runs as
+    // `select 1`: preparing it reads the schema, so a database another
+    // connection holds exclusively fails here, at open, as in Go.
+    exec_script(&conn, b"select 1").map_err(|f| {
+        exec_error(
+            Category::Bookkeeping,
+            &format!("peng/sqlite: open {}", path.display()),
+            f,
+        )
+    })?;
     Ok(Some(conn))
 }
 
@@ -165,6 +206,21 @@ fn create_dir(dir: &Path) -> std::io::Result<()> {
 
 /// The normalized DSN as the URI SQLite opens: the `_` parameters, which
 /// are peng's own (D-R8), are removed; the rest reach SQLite.
+/// rusqlite appends `: <uri>` to an `SQLITE_CANTOPEN` message; Go's
+/// message is SQLite's alone (the path is already in the prefix).
+fn without_uri_suffix(e: rusqlite::Error, uri: &str) -> rusqlite::Error {
+    match e {
+        rusqlite::Error::SqliteFailure(f, Some(msg)) => {
+            let msg = match msg.strip_suffix(uri).and_then(|m| m.strip_suffix(": ")) {
+                Some(m) => m.to_owned(),
+                None => msg,
+            };
+            rusqlite::Error::SqliteFailure(f, Some(msg))
+        }
+        other => other,
+    }
+}
+
 pub(crate) fn sqlite_uri(normalized: &str) -> String {
     let Some((path, query)) = normalized.split_once('?') else {
         return normalized.to_owned();

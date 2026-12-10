@@ -631,7 +631,11 @@ WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) 
             Some("SQLITE_INTERRUPT"),
             "{e:?}"
         );
-        assert_eq!(super::settle(&m, e).category, Category::Cancelled);
+        let settled = super::settle(&m, e);
+        assert_eq!(settled.category, Category::Cancelled);
+        // Contract 4: no SQLite fields outside sql and bookkeeping.
+        assert_eq!(settled.fields.sqlite_code, None, "{settled:?}");
+        assert_eq!(settled.fields.sqlite_message, None, "{settled:?}");
         assert_eq!(fk_on(&c), 1, "fk_off={fk_off}");
         let h = helper(&m);
         assert_eq!(
@@ -653,6 +657,98 @@ WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) 
         let e = execute(&mut c, &next, Direction::Up, false).unwrap_err();
         assert_eq!(e.category, Category::Cancelled);
     }
+}
+
+/// A migrator with a cancel token and its database's bookkeeping tables,
+/// plus a second connection, like another process.
+fn cancellable(dir: &Path) -> (Migrator, CancelToken, Conn, Connection) {
+    let mut m = migrator(dir, Vec::new());
+    let token = CancelToken::new();
+    m.options.cancel = Some(token.clone());
+    let c = open_rw(&m);
+    let other = helper(&m);
+    (m, token, c, other)
+}
+
+/// Neither the table nor the bookkeeping row of migration `1_t` exists.
+fn assert_not_applied(m: &Migrator) {
+    let h = helper(m);
+    assert_eq!(
+        query_i64(&h, "SELECT count(*) FROM sqlite_schema WHERE name = 't'"),
+        0
+    );
+    assert_eq!(query_i64(&h, "SELECT count(*) FROM peng_migrations"), 0);
+}
+
+/// A cancel during COMMIT's busy wait (another connection still reading)
+/// wins: the wait ends, the migration is rolled back and the error is
+/// `cancelled`, instead of committing once the reader lets go.
+#[test]
+fn cancel_wins_over_a_commit_waiting_on_a_reader() {
+    let dir = tempfile::tempdir().unwrap();
+    let (m, token, mut c, reader) = cancellable(dir.path());
+    reader
+        .execute_batch("BEGIN; SELECT * FROM peng_migrations;")
+        .unwrap();
+    let t = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(350));
+        token.cancel();
+        std::thread::sleep(Duration::from_millis(550));
+        reader.execute_batch("COMMIT").unwrap();
+    });
+    let start = std::time::Instant::now();
+    let x = mig("1", "t", "CREATE TABLE t (x);", "DROP TABLE t;");
+    let e = execute(&mut c, &x, Direction::Up, false).unwrap_err();
+    let took = start.elapsed();
+    t.join().unwrap();
+    assert!(took < Duration::from_millis(850), "{took:?}");
+    let e = super::settle(&m, e);
+    assert_eq!(e.category, Category::Cancelled, "{e:?}");
+    assert_eq!(e.fields.sqlite_code, None, "{e:?}");
+    assert_eq!(e.fields.sqlite_message, None, "{e:?}");
+    assert_not_applied(&m);
+}
+
+/// A cancel while `BEGIN IMMEDIATE` waits for another writer ends the wait
+/// at once rather than after the whole busy timeout (5 s here).
+#[test]
+fn cancel_ends_a_wait_for_the_write_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let (m, token, mut c, writer) = cancellable(dir.path());
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let t = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        token.cancel();
+    });
+    let start = std::time::Instant::now();
+    let x = mig("1", "t", "CREATE TABLE t (x);", "DROP TABLE t;");
+    let e = execute(&mut c, &x, Direction::Up, false).unwrap_err();
+    let took = start.elapsed();
+    t.join().unwrap();
+    assert!(took < Duration::from_millis(1000), "{took:?}");
+    assert_eq!(super::settle(&m, e).category, Category::Cancelled);
+    writer.execute_batch("ROLLBACK").unwrap();
+    assert_not_applied(&m);
+}
+
+/// A cancel that fires after the body and bookkeeping ran but before
+/// `COMMIT` rolls back, as Go's `Tx.Commit` does with a done context.
+#[test]
+fn cancel_before_commit_rolls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (m, token, c, _) = cancellable(dir.path());
+    let e = c
+        .in_tx(|c| {
+            conn::exec_script(c, b"CREATE TABLE t (x);").unwrap();
+            store::insert(&c.db, "1", "t", 0, "").unwrap();
+            token.cancel();
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(e.category, Category::Cancelled);
+    assert_eq!(e.message, "commit: context canceled");
+    assert!(c.db.is_autocommit());
+    assert_not_applied(&m);
 }
 
 #[test]
@@ -731,14 +827,99 @@ fn result_code_names_like_go() {
 
 #[test]
 fn read_only_open_of_missing_file_is_none() {
+    // Status and Drift ("read-only operations") open without create: a
+    // missing file is `None` and neither it nor its directory is created.
     let dir = tempfile::tempdir().unwrap();
     let m = migrator(dir.path(), Vec::new());
     assert!(conn::open(&m, false).unwrap().is_none());
     assert!(!m.db.path.exists());
-    let c = open_rw(&m);
-    drop(c);
+    assert!(!m.db.path.parent().unwrap().exists());
+    // A file that disappears between the check and the open is not
+    // created either: the flags have no SQLITE_OPEN_CREATE.
+    drop(open_rw(&m));
+    std::fs::remove_file(&m.db.path).unwrap();
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
+    assert!(Connection::open_with_flags(&m.db.path, flags).is_err());
+    assert!(!m.db.path.exists());
+}
+
+#[test]
+fn status_open_is_read_write() {
+    // Like Go's mode=rw: the connection can write (a DSN pragma such as
+    // journal_mode may need to), though Status and Drift never do.
+    let dir = tempfile::tempdir().unwrap();
+    let m = migrator(dir.path(), Vec::new());
+    drop(open_rw(&m));
     let c = conn::open(&m, false).unwrap().unwrap();
-    assert!(c.db.execute_batch("CREATE TABLE z (x)").is_err());
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
-    assert!(Connection::open_with_flags(&m.db.path, flags).is_ok());
+    c.db.execute_batch("PRAGMA journal_mode = wal").unwrap();
+    assert_eq!(
+        c.db.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "wal"
+    );
+}
+
+/// Go's TestUp_ForeignKeysOffWithoutRowidParentNameCase: SQLite resolves
+/// REFERENCES names case-insensitively, so a valid row in a WITHOUT ROWID
+/// child of "REFERENCES P" with table p is not a violation.
+#[test]
+fn fk_off_without_rowid_parent_name_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = migrator(dir.path(), Vec::new());
+    let mut c = open_rw(&m);
+    let schema = mig(
+        "1",
+        "schema",
+        "CREATE TABLE p (a INTEGER PRIMARY KEY);
+CREATE TABLE w (k TEXT PRIMARY KEY, x REFERENCES P (a)) WITHOUT ROWID;
+INSERT INTO p VALUES (1);",
+        "SELECT 1;",
+    );
+    execute(&mut c, &schema, Direction::Up, false).unwrap();
+    // A pre-existing orphan makes foreign_key_check report w, which sends
+    // the check down the WITHOUT ROWID re-derivation.
+    insert_orphans(&helper(&m), &["INSERT INTO w VALUES ('orphan', 99)"]);
+    let valid = mig(
+        "2",
+        "valid_row",
+        "INSERT INTO w VALUES ('ok', 1);",
+        "SELECT 1;",
+    );
+    execute(&mut c, &valid, Direction::Up, true).unwrap();
+    assert_eq!(query_i64(&c.db, "SELECT count(*) FROM w"), 2);
+    assert_eq!(fk_on(&c), 1);
+}
+
+/// Go's TestUp_ForeignKeysOffWithoutRowidMissingParentImplicitKey: a WITHOUT
+/// ROWID child whose FK names a missing parent without columns has every
+/// non-NULL row as a violation (contract 5.7), not an error about the
+/// parent's primary key.
+#[test]
+fn fk_off_without_rowid_missing_parent_implicit_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = migrator(dir.path(), Vec::new());
+    let mut c = open_rw(&m);
+    let schema = mig(
+        "1",
+        "schema",
+        "CREATE TABLE w2 (k TEXT PRIMARY KEY, x REFERENCES gone) WITHOUT ROWID;",
+        "SELECT 1;",
+    );
+    execute(&mut c, &schema, Direction::Up, false).unwrap();
+    let orphan = mig(
+        "2",
+        "orphan",
+        "INSERT INTO w2 VALUES ('a', 5);",
+        "SELECT 1;",
+    );
+    let e = execute(&mut c, &orphan, Direction::Up, true).unwrap_err();
+    assert_eq!(e.category, Category::FkViolation, "{}", e.message);
+    assert!(
+        e.message
+            .contains("left new foreign key violation(s): w2(x) = (5) → gone"),
+        "{}",
+        e.message
+    );
+    assert_eq!(query_i64(&c.db, "SELECT count(*) FROM w2"), 0);
+    assert_eq!(fk_on(&c), 1);
 }

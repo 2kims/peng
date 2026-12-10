@@ -694,3 +694,186 @@ fn version_reports_sqlite_pin() {
         "{opts:?}"
     );
 }
+
+/// Contract 1: an empty `--dir` or `--file` is a usage error, like an
+/// absent flag, and nothing is created; an empty `--dsn` reaches the
+/// engine (`dsn_invalid`); an empty `--label` is a valid label.
+#[test]
+fn empty_flag_values() {
+    let root = fixture();
+    let r = root.path();
+    for cmd in ["up", "down", "status", "drift"] {
+        for args in [
+            vec![cmd, "--dsn", "x.db", "--dir", ""],
+            vec![cmd, "--dir=", "--dsn=x.db"],
+        ] {
+            let o = run_in(&args, r, &[]);
+            assert_usage(&o, cmd);
+            assert_eq!(
+                o.json["error"]["message"], "missing required flag --dir",
+                "{}",
+                o.stdout
+            );
+        }
+        let o = run_in(&[cmd, "--dsn", "", "--dir", "m"], r, &[]);
+        assert_eq!(o.exit, 1, "{}", o.stdout);
+        assert_eq!(o.json["error"]["category"], "dsn_invalid", "{}", o.stdout);
+        assert_eq!(
+            o.json["error"]["message"], "peng/sqlite: empty DSN",
+            "{}",
+            o.stdout
+        );
+    }
+    assert!(!r.join("x.db").exists(), "an empty --dir created x.db");
+
+    let o = run_in(&["validate", "--label", "l", "--file", ""], r, &[]);
+    assert_usage(&o, "validate");
+    assert_eq!(
+        o.json["error"]["message"], "missing required flag --file",
+        "{}",
+        o.stdout
+    );
+    let o = run_in(&["validate", "--label", "", "--file", "ok.sql"], r, &[]);
+    assert_eq!(o.exit, 0, "{}", o.stdout);
+    assert_eq!(o.json["ok"], true, "{}", o.stdout);
+    let o = run_in(&["normalize-dsn", "--dsn", ""], r, &[]);
+    assert_eq!(o.json["error"]["category"], "dsn_invalid", "{}", o.stdout);
+}
+
+/// SIGINT cancels a running `up` as Go's `signal.NotifyContext` does: one
+/// JSON object with category `cancelled`, exit 1, nothing applied, the
+/// migration rolled back and no journal left behind. Unix only (Windows
+/// has no SIGINT to send to another process).
+#[test]
+fn sigint_cancels_a_running_migration() {
+    if cfg!(windows) {
+        return;
+    }
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    let m = r.join("m");
+    std::fs::create_dir(&m).unwrap();
+    std::fs::write(
+        m.join("1_a.up.sql"),
+        "-- peng:foreign_keys off\nCREATE TABLE t (x);\nWITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 300000000) INSERT INTO t SELECT i FROM c;\n",
+    )
+    .unwrap();
+    std::fs::write(m.join("1_a.down.sql"), "DROP TABLE t;\n").unwrap();
+    let db = r.join("db/app.db");
+    let journal = r.join("db/app.db-journal");
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_peng-migrate"))
+        .args([
+            "up",
+            "--dsn",
+            "sqlite:db/app.db",
+            "--dir",
+            "m",
+            "--base-dir",
+        ])
+        .arg(r)
+        .current_dir(r)
+        .env_remove("PENG_FAULT")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn peng-migrate");
+    // The body is running once its transaction has a journal.
+    let start = Instant::now();
+    while !journal.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "the migration never started"
+        );
+        if let Some(status) = child.try_wait().unwrap() {
+            panic!("peng-migrate exited early: {status}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let sent = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .expect("run kill");
+    assert!(sent.success());
+
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(60) {
+            let _ = child.kill();
+            panic!("peng-migrate kept running after SIGINT");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+    let line = stdout.strip_suffix('\n').expect("one line");
+    assert!(!line.contains('\n'), "{stdout}");
+    let json: Value = serde_json::from_str(line).unwrap();
+    assert_schema_valid(&json);
+    assert_eq!(json["ok"], false, "{stdout}");
+    assert_eq!(json["error"]["category"], "cancelled", "{stdout}");
+    assert_eq!(json["applied"], json!([]), "{stdout}");
+
+    assert!(!journal.exists(), "the journal was left behind");
+    let c = survivors(&db);
+    assert_eq!(c, (0, 0), "table t or a bookkeeping row survived");
+}
+
+/// What survived a cancelled `up`: (1 if table t is still there, applied
+/// rows), read through the binary itself so this crate needs no SQLite
+/// dependency.
+fn survivors(db: &Path) -> (usize, usize) {
+    assert!(db.exists());
+    let root = db.parent().unwrap().parent().unwrap();
+    let o = run_in(
+        &[
+            "status",
+            "--dsn",
+            "sqlite:db/app.db",
+            "--dir",
+            "m",
+            "--base-dir",
+            path_str(root),
+        ],
+        root,
+        &[],
+    );
+    assert_eq!(o.json["ok"], true, "{}", o.stdout);
+    let applied = o.json["migrations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["applied"] == true)
+        .count();
+    // `up` of a migration whose body is `CREATE TABLE t` would fail if t
+    // survived, so a successful re-run proves it was rolled back; use a
+    // copy so the check does not leave the database changed.
+    let copy = tempfile::tempdir().unwrap();
+    std::fs::create_dir(copy.path().join("db")).unwrap();
+    std::fs::copy(db, copy.path().join("db/app.db")).unwrap();
+    let m = copy.path().join("m");
+    std::fs::create_dir(&m).unwrap();
+    std::fs::write(m.join("1_a.up.sql"), "CREATE TABLE t (x);\n").unwrap();
+    std::fs::write(m.join("1_a.down.sql"), "DROP TABLE t;\n").unwrap();
+    let up = run_in(
+        &[
+            "up",
+            "--dsn",
+            "sqlite:db/app.db",
+            "--dir",
+            "m",
+            "--base-dir",
+            path_str(copy.path()),
+        ],
+        copy.path(),
+        &[],
+    );
+    let t_left = usize::from(up.json["ok"] != true);
+    (t_left, applied)
+}

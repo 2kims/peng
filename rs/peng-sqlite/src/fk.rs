@@ -208,34 +208,38 @@ fn dangling_without_rowid(
     out: &mut Violations,
 ) -> Result<(), Error> {
     let sql = |e: &rusqlite::Error| sqlite_error(Category::Sql, "", e);
-    let mut to = def.to.clone();
-    if to.iter().any(String::is_empty) {
-        let pk = primary_key_columns(db, parent).map_err(|e| sql(&e))?;
-        if pk.len() != def.from.len() {
-            return Err(Error::new(
-                Category::Sql,
-                format!(
-                    "parent {parent} has {} primary key column(s), the foreign key has {}",
-                    pk.len(),
-                    def.from.len()
-                ),
-            ));
-        }
-        to = pk;
-    }
     let mut conds: Vec<String> = def
         .from
         .iter()
         .map(|c| format!("c.{} IS NOT NULL", quote_ident(c)))
         .collect();
+    // SQLite resolves the REFERENCES name case-insensitively (ASCII), so
+    // "REFERENCES P" names table p.
     let parent_exists: i64 = db
         .query_row(
-            "SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'table' AND name = ?",
+            "SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE",
             [parent],
             |r| r.get(0),
         )
         .map_err(|e| sql(&e))?;
+    // A missing parent has no primary key to resolve: every non-NULL row
+    // is a violation (contract 5.7).
     if parent_exists > 0 {
+        let mut to = def.to.clone();
+        if to.iter().any(String::is_empty) {
+            let pk = primary_key_columns(db, parent).map_err(|e| sql(&e))?;
+            if pk.len() != def.from.len() {
+                return Err(Error::new(
+                    Category::Sql,
+                    format!(
+                        "parent {parent} has {} primary key column(s), the foreign key has {}",
+                        pk.len(),
+                        def.from.len()
+                    ),
+                ));
+            }
+            to = pk;
+        }
         let matches: Vec<String> = def
             .from
             .iter()

@@ -1,15 +1,20 @@
 //! The one place in the engine where unsafe code is allowed (owned by R-b,
 //! reviewed by Codex): executing migration bodies as raw bytes through
 //! `libsqlite3-sys`, because rusqlite only prepares `&str` and the Go
-//! driver passes bodies to SQLite unchanged (contract 5.5). Keep it small:
+//! driver passes bodies to SQLite unchanged (contract 5.5); and a busy
+//! handler that a cancel ends early, because rusqlite's takes no context
+//! and SQLite's own ignores `sqlite3_interrupt`. Keep it small:
 //! safe wrappers out, every `unsafe` block with a `// SAFETY:` comment.
 #![allow(unsafe_code)]
 
-use std::ffi::{CStr, c_char};
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
+use std::time::Duration;
 
 use libsqlite3_sys as sys;
 use rusqlite::Connection;
+
+use crate::CancelToken;
 
 /// Why a body failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,4 +177,112 @@ unsafe fn opt_str(p: *const c_char) -> Option<String> {
     Some(peng_core::go_lossy_utf8(
         unsafe { CStr::from_ptr(p) }.to_bytes(),
     ))
+}
+
+/// The context of [`busy_handler`]: the connection's busy timeout (from
+/// the DSN's `busy_timeout` pragma) and the token that ends a wait early.
+/// It must stay at one address, and alive, for as long as the connection
+/// may call the handler: [`install_busy_handler`] boxes it and the caller
+/// keeps the box until the connection is closed.
+#[derive(Debug)]
+pub(crate) struct BusyWait {
+    timeout_ms: i64,
+    cancel: CancelToken,
+}
+
+/// Replaces SQLite's busy-timeout handler on `db` with one that waits the
+/// same way (SQLite's `sqliteDefaultBusyCallback` schedule, up to
+/// `timeout_ms`) but sleeps in short steps and gives up as soon as
+/// `cancel` fires, so a cancel is not held up by a lock wait (`BEGIN
+/// IMMEDIATE` or `COMMIT` behind another connection). The returned box is
+/// the handler's context: keep it until `db` is closed.
+pub(crate) fn install_busy_handler(
+    db: &Connection,
+    timeout_ms: i64,
+    cancel: CancelToken,
+) -> Box<BusyWait> {
+    let wait = Box::new(BusyWait { timeout_ms, cancel });
+    let ctx = ptr::from_ref::<BusyWait>(&wait).cast_mut().cast::<c_void>();
+    // SAFETY: `db.handle()` is the open connection, used on this thread
+    // only. `ctx` points into the box, whose heap address does not change
+    // when the box moves; the caller keeps the box alive until the
+    // connection is closed, so SQLite never calls `busy_handler` with a
+    // dangling `ctx`. `busy_handler` only reads through it.
+    unsafe {
+        sys::sqlite3_busy_handler(db.handle(), Some(busy_handler), ctx);
+    }
+    wait
+}
+
+/// SQLite's busy callback; `ctx` is the [`BusyWait`] it was installed
+/// with. Returns 1 to retry, 0 to give up (`SQLITE_BUSY`).
+extern "C" fn busy_handler(ctx: *mut c_void, count: c_int) -> c_int {
+    // SAFETY: `install_busy_handler` registered `ctx` as a pointer to a
+    // live `BusyWait` that outlives the connection's use of it; it is only
+    // read.
+    let wait = unsafe { &*ctx.cast_const().cast::<BusyWait>() };
+    c_int::from(busy_wait(wait, i64::from(count)))
+}
+
+/// One busy-handler step: SQLite's default schedule (sleep 1, 2, 5, 10, 15,
+/// 20, 25, 25, 25, 50, 50 then 100 ms, never past `timeout_ms` in total),
+/// sleeping at most 5 ms between checks of the token. `true` to retry.
+fn busy_wait(wait: &BusyWait, count: i64) -> bool {
+    const DELAYS: [i64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
+    const TOTALS: [i64; 12] = [0, 1, 3, 8, 18, 33, 53, 78, 103, 128, 178, 228];
+    if wait.cancel.is_cancelled() {
+        return false;
+    }
+    let (mut delay, prior) = match usize::try_from(count) {
+        Ok(i) if i < DELAYS.len() => (DELAYS[i], TOTALS[i]),
+        _ => (100, TOTALS[11] + 100 * (count - 11)),
+    };
+    if prior + delay > wait.timeout_ms {
+        delay = wait.timeout_ms - prior;
+        if delay <= 0 {
+            return false;
+        }
+    }
+    while delay > 0 {
+        let step = delay.min(5);
+        std::thread::sleep(Duration::from_millis(step.unsigned_abs()));
+        delay -= step;
+        if wait.cancel.is_cancelled() {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod busy_tests {
+    use super::*;
+
+    #[test]
+    fn busy_wait_follows_sqlites_schedule_and_stops_on_cancel() {
+        let wait = BusyWait {
+            timeout_ms: 30,
+            cancel: CancelToken::new(),
+        };
+        // 1 + 2 + 5 + 10 = 18 ms, then 12 of the next 15, then nothing.
+        assert!(busy_wait(&wait, 0));
+        assert!(busy_wait(&wait, 3));
+        let t = std::time::Instant::now();
+        assert!(busy_wait(&wait, 4));
+        assert!(t.elapsed() >= Duration::from_millis(12));
+        assert!(!busy_wait(&wait, 5));
+        assert!(!busy_wait(&wait, 400));
+        let zero = BusyWait {
+            timeout_ms: 0,
+            cancel: CancelToken::new(),
+        };
+        assert!(!busy_wait(&zero, 0));
+        let long = BusyWait {
+            timeout_ms: 10_000_000,
+            cancel: CancelToken::new(),
+        };
+        assert!(busy_wait(&long, 12));
+        long.cancel.cancel();
+        assert!(!busy_wait(&long, 0));
+    }
 }

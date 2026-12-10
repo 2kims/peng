@@ -142,7 +142,11 @@ fn settle(m: &Migrator, mut e: Error) -> Error {
         .as_ref()
         .is_some_and(crate::CancelToken::is_cancelled);
     if cancelled && e.category != Category::Lock {
+        // Contract 4: the SQLite fields belong to sql and bookkeeping
+        // errors only.
         e.category = Category::Cancelled;
+        e.fields.sqlite_code = None;
+        e.fields.sqlite_message = None;
     }
     e
 }
@@ -264,8 +268,9 @@ fn status_internal(m: &Migrator) -> Result<(Vec<MigrationStatus>, Vec<Record>), 
     Ok((out, applied))
 }
 
-/// The applied rows, read in a read transaction on a read-only
-/// connection; a missing file or table has none (contract 5.1).
+/// The applied rows, read in a read transaction on a connection opened
+/// without create; a missing file or table has none, and nothing is
+/// written (contract 5.1).
 fn applied_rows(m: &Migrator) -> Result<Vec<Record>, Error> {
     let create = faults::active(Fault::StatusCreatesDatabase);
     let Some(conn) = conn::open(m, create)? else {

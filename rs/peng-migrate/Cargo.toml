@@ -16,6 +16,7 @@ peng-core.workspace = true
 peng-sqlite.workspace = true
 peng-report.workspace = true
 serde_json.workspace = true
+ctrlc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -115,22 +115,25 @@ fn go_engine() -> &'static Path {
 
 /// Runs the Go engine and returns its lines; panics on a Go error.
 fn go(op: &str, db: &Path, dir: &Path) -> Vec<String> {
+    go_dsn(op, &format!("sqlite:{}", db.display()), dir).unwrap_or_else(|e| panic!("go {op}: {e}"))
+}
+
+/// Runs the Go engine with a full DSN: its lines, or its error text.
+fn go_dsn(op: &str, dsn: &str, dir: &Path) -> Result<Vec<String>, String> {
     let out = Command::new(go_engine())
         .arg(op)
-        .arg(format!("sqlite:{}", db.display()))
+        .arg(dsn)
         .arg(dir)
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "go {op}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout)
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    Ok(String::from_utf8(out.stdout)
         .unwrap()
         .lines()
         .map(str::to_owned)
-        .collect()
+        .collect())
 }
 
 fn rust(db: &Path, dir: &Path) -> Migrator {
@@ -156,9 +159,17 @@ fn rust_down(db: &Path, dir: &Path) -> Vec<String> {
 
 /// Rust status in the Go program's line format.
 fn rust_status(db: &Path, dir: &Path) -> Vec<String> {
-    rust(db, dir)
-        .status()
-        .unwrap()
+    rust_status_dsn(&format!("sqlite:{}", db.display()), dir).unwrap()
+}
+
+fn rust_dsn(dsn: &str, dir: &Path) -> Migrator {
+    Migrator::new(dsn, DirSource(dir.to_path_buf()), Options::default()).unwrap()
+}
+
+/// Rust status with a full DSN, in the Go program's line format.
+fn rust_status_dsn(dsn: &str, dir: &Path) -> Result<Vec<String>, peng_sqlite::Error> {
+    Ok(rust_dsn(dsn, dir)
+        .status()?
         .into_iter()
         .map(|s| {
             format!(
@@ -173,17 +184,20 @@ fn rust_status(db: &Path, dir: &Path) -> Vec<String> {
                 s.applied_at.as_deref().unwrap_or("-")
             )
         })
-        .collect()
+        .collect())
 }
 
 fn rust_drift(db: &Path, dir: &Path) -> Vec<String> {
-    rust(db, dir)
-        .drift()
-        .unwrap()
+    rust_drift_dsn(&format!("sqlite:{}", db.display()), dir).unwrap()
+}
+
+fn rust_drift_dsn(dsn: &str, dir: &Path) -> Result<Vec<String>, peng_sqlite::Error> {
+    Ok(rust_dsn(dsn, dir)
+        .drift()?
         .issues
         .into_iter()
         .map(|i| format!("{} {} {} {}", i.kind.as_str(), i.version, i.name, i.detail))
-        .collect()
+        .collect())
 }
 
 fn write_migration(dir: &Path, version: &str, name: &str, up: &str, down: &str) {
@@ -307,4 +321,295 @@ fn engine_interop_fresh_file_schema_identical() {
     go("up", &a, &dir);
     rust_up(&b, &dir);
     assert_eq!(schema(&a), schema(&b));
+}
+
+/// What another connection is doing while status and drift run.
+#[derive(Debug, Clone, Copy)]
+enum Other {
+    Idle,
+    /// A read transaction (a SHARED lock in rollback-journal mode).
+    Reading,
+    /// `BEGIN IMMEDIATE` with an uncommitted insert.
+    Writing,
+    /// `BEGIN EXCLUSIVE` with an uncommitted insert: in rollback-journal
+    /// mode nobody else can even read the schema.
+    Exclusive,
+}
+
+/// The database state a case starts from.
+#[derive(Debug, Clone, Copy)]
+enum Start {
+    Rollback,
+    Wal,
+    /// A WAL database copied with its -wal file but without -shm.
+    WalMissingShm,
+}
+
+/// One engine's view of a case: status and drift lines (or `Err` with
+/// the error text) and the journal mode left behind.
+type Seen = (
+    Result<Vec<String>, String>,
+    Result<Vec<String>, String>,
+    String,
+);
+
+/// Builds the starting database once (Go applies migrations 1 and 2), then
+/// runs each engine's status and drift on its own byte-identical copy
+/// while another connection does `other`, with `params` added to the DSN.
+fn status_both(start: Start, other: Other, params: &str) -> (Seen, Seen) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("m");
+    write_all(&dir, 2);
+    let base = root.join("base/app.db");
+    std::fs::create_dir_all(base.parent().unwrap()).unwrap();
+    let up_dsn = match start {
+        Start::Rollback => format!("sqlite:{}", base.display()),
+        Start::Wal | Start::WalMissingShm => {
+            format!("sqlite:{}?_pragma=journal_mode(wal)", base.display())
+        }
+    };
+    go_dsn("up", &up_dsn, &dir).unwrap();
+    // The WAL case without -shm keeps a committed transaction in -wal.
+    let keep = match start {
+        Start::WalMissingShm => {
+            let c = rusqlite::Connection::open(&base).unwrap();
+            c.execute_batch("PRAGMA wal_autocheckpoint = 0; INSERT INTO books VALUES (11, 1);")
+                .unwrap();
+            Some(c)
+        }
+        _ => None,
+    };
+    let copies: Vec<PathBuf> = ["go", "rust"]
+        .iter()
+        .map(|e| {
+            let db = root.join(e).join("app.db");
+            std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+            std::fs::copy(&base, &db).unwrap();
+            let wal = PathBuf::from(format!("{}-wal", base.display()));
+            if wal.exists() {
+                std::fs::copy(&wal, format!("{}-wal", db.display())).unwrap();
+            }
+            db
+        })
+        .collect();
+    drop(keep);
+
+    let mut seen = Vec::new();
+    for (engine, db) in ["go", "rust"].iter().zip(&copies) {
+        let holder = rusqlite::Connection::open(db).unwrap();
+        match other {
+            Other::Idle => {}
+            Other::Reading => {
+                holder.execute_batch("BEGIN").unwrap();
+                let _: i64 = holder
+                    .query_row("SELECT count(*) FROM books", [], |r| r.get(0))
+                    .unwrap();
+            }
+            Other::Writing => holder
+                .execute_batch("BEGIN IMMEDIATE; INSERT INTO books VALUES (12, 1);")
+                .unwrap(),
+            Other::Exclusive => holder
+                .execute_batch("BEGIN EXCLUSIVE; INSERT INTO books VALUES (12, 1);")
+                .unwrap(),
+        }
+        let dsn = format!("sqlite:{}{params}", db.display());
+        let (st, dr) = if *engine == "go" {
+            (go_dsn("status", &dsn, &dir), go_dsn("drift", &dsn, &dir))
+        } else {
+            (
+                rust_status_dsn(&dsn, &dir).map_err(|e| e.to_string()),
+                rust_drift_dsn(&dsn, &dir).map_err(|e| e.to_string()),
+            )
+        };
+        drop(holder);
+        let mode: String = rusqlite::Connection::open(db)
+            .unwrap()
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        seen.push((st, dr, mode));
+    }
+    let rust = seen.pop().unwrap();
+    let go = seen.pop().unwrap();
+    (go, rust)
+}
+
+/// Status and drift open the database as Go does (read-write, never
+/// create), so a busy database, a WAL database without its -shm, and DSN
+/// pragmas that write give the same results in both engines.
+#[test]
+fn engine_interop_status_on_busy_and_wal_databases() {
+    let quick = "?_pragma=busy_timeout(200)";
+    for (start, other, params, ok) in [
+        (Start::Rollback, Other::Idle, "", true),
+        (Start::Rollback, Other::Reading, "", true),
+        (Start::Rollback, Other::Writing, "", true),
+        (Start::Wal, Other::Idle, "", true),
+        (Start::Wal, Other::Reading, "", true),
+        (Start::Wal, Other::Writing, "", true),
+        (Start::WalMissingShm, Other::Idle, "", true),
+        // A pragma that writes: Go's status runs it, so Rust's must too.
+        (
+            Start::Rollback,
+            Other::Idle,
+            "?_pragma=journal_mode(wal)",
+            true,
+        ),
+        (
+            Start::Wal,
+            Other::Writing,
+            "?_pragma=user_version(7)",
+            false,
+        ),
+        (
+            Start::Rollback,
+            Other::Idle,
+            "?_pragma=user_version(7)",
+            true,
+        ),
+        (
+            Start::Wal,
+            Other::Idle,
+            "?_pragma=journal_mode(delete)",
+            true,
+        ),
+        // Go's open pings (`select 1`), which needs the schema: both fail
+        // at open, not later at `list applied`.
+        (Start::Rollback, Other::Exclusive, quick, false),
+        // Switching to WAL needs the database to itself.
+        (
+            Start::Rollback,
+            Other::Reading,
+            &format!("{quick}&_pragma=journal_mode(wal)"),
+            false,
+        ),
+    ] {
+        let case = format!("{start:?} {other:?} {params:?}");
+        let (go, rust) = status_both(start, other, params);
+        assert_eq!(go.0.is_ok(), ok, "{case}: go status {:?}", go.0);
+        assert_eq!(rust.0.is_ok(), ok, "{case}: rust status {:?}", rust.0);
+        assert_eq!(rust.1.is_ok(), ok, "{case}: rust drift {:?}", rust.1);
+        assert_eq!(go.1.is_ok(), ok, "{case}: go drift {:?}", go.1);
+        // Where an error happened: its outermost wrapping.
+        let stage = |r: &Result<Vec<String>, String>| {
+            r.as_ref()
+                .err()
+                .map(|e| e.split(": ").next().unwrap().to_owned())
+        };
+        assert_eq!(
+            stage(&rust.0),
+            stage(&go.0),
+            "{case}: {:?} {:?}",
+            rust.0,
+            go.0
+        );
+        assert_eq!(
+            stage(&rust.1),
+            stage(&go.1),
+            "{case}: {:?} {:?}",
+            rust.1,
+            go.1
+        );
+        if ok {
+            assert_eq!(rust.0, go.0, "{case}: status");
+            assert_eq!(rust.1, go.1, "{case}: drift");
+            assert_eq!(rust.0.as_ref().unwrap().len(), 2, "{case}");
+        }
+        assert_eq!(rust.2, go.2, "{case}: journal mode left behind");
+    }
+}
+
+/// A hot rollback journal (a writer crashed mid-transaction): Go's status
+/// (`mode=rw`) rolls it back and lists the applied migrations; so must
+/// Rust's, rather than failing with `SQLITE_READONLY_ROLLBACK` until some
+/// later write.
+#[test]
+fn engine_interop_status_recovers_a_hot_journal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("m");
+    write_all(&dir, 2);
+    let base = root.join("base/app.db");
+    std::fs::create_dir_all(base.parent().unwrap()).unwrap();
+    go("up", &base, &dir);
+    let want = go("status", &base, &dir);
+    assert_eq!(want.len(), 2);
+
+    // Copy the file and its journal while a large write is uncommitted:
+    // the copies are exactly what a crash leaves behind.
+    let writer = rusqlite::Connection::open(&base).unwrap();
+    writer
+        .execute_batch(
+            "PRAGMA cache_size = 1; BEGIN IMMEDIATE;
+             CREATE TABLE junk (b BLOB);
+             WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 2000)
+             INSERT INTO junk SELECT randomblob(1000) FROM c;
+             DELETE FROM peng_migrations;",
+        )
+        .unwrap();
+    let journal = PathBuf::from(format!("{}-journal", base.display()));
+    assert!(journal.exists());
+    let copies: Vec<PathBuf> = ["go", "rust"]
+        .iter()
+        .map(|e| {
+            let db = root.join(e).join("app.db");
+            std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+            std::fs::copy(&base, &db).unwrap();
+            std::fs::copy(&journal, format!("{}-journal", db.display())).unwrap();
+            db
+        })
+        .collect();
+    drop(writer);
+
+    let go_status = go("status", &copies[0], &dir);
+    let go_drift = go("drift", &copies[0], &dir);
+    assert_eq!(go_status, want);
+    let rust_journal = PathBuf::from(format!("{}-journal", copies[1].display()));
+    assert!(rust_journal.exists());
+    assert_eq!(rust_status(&copies[1], &dir), go_status);
+    assert_eq!(rust_drift(&copies[1], &dir), go_drift);
+    // Recovered, as Go leaves it: the uncommitted table is gone.
+    let names: Vec<String> = schema(&copies[1]).into_iter().map(|(n, _)| n).collect();
+    assert!(!names.iter().any(|n| n == "junk"), "{names:?}");
+    assert_eq!(schema(&copies[0]), schema(&copies[1]));
+}
+
+/// A database path that is a directory: both engines fail at open with
+/// `SQLITE_CANTOPEN` and SQLite's message alone (no `: file:<uri>` suffix),
+/// for status, drift and up.
+#[test]
+fn engine_interop_directory_as_database_cannot_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let dir = root.join("m");
+    write_all(&dir, 1);
+    let db = root.join("dir.db");
+    std::fs::create_dir(&db).unwrap();
+    let dsn = format!("sqlite:{}", db.display());
+    let prefix = format!("peng/sqlite: open {}: ", db.display());
+
+    let go_err = |op: &str| go_dsn(op, &dsn, &dir).unwrap_err().trim_end().to_owned();
+    let check = |op: &str, e: peng_sqlite::Error| {
+        assert_eq!(
+            e.category,
+            peng_sqlite::Category::Bookkeeping,
+            "{op}: {e:?}"
+        );
+        assert_eq!(
+            e.fields.sqlite_code.as_deref(),
+            Some("SQLITE_CANTOPEN"),
+            "{op}: {e:?}"
+        );
+        assert_eq!(
+            e.message,
+            format!("{prefix}unable to open database file"),
+            "{op}"
+        );
+        // Go's driver adds the numeric code after SQLite's message.
+        assert_eq!(go_err(op), format!("{} (14)", e.message), "{op}");
+    };
+    check("status", rust_status_dsn(&dsn, &dir).unwrap_err());
+    check("drift", rust_drift_dsn(&dsn, &dir).unwrap_err());
+    check("up", rust_dsn(&dsn, &dir).up().error.unwrap());
+    assert!(db.is_dir());
 }
