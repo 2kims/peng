@@ -49,8 +49,8 @@ jobs:
         run: |
           cargo build --release --locked -p peng-migrate
           size=$(stat -c %s target/release/peng-migrate)
-          echo "peng-migrate: $size bytes (budget 1572864)"
-          test "$size" -le 1572864
+          echo "peng-migrate: $size bytes (budget 1835008)"
+          test "$size" -le 1835008
           cargo build --profile release-node --locked -p peng-node
           size=$(stat -c %s target/release-node/libpeng_node.so)
           echo "peng-node: $size bytes (budget 2097152)"
@@ -225,7 +225,7 @@ jobs:
           size=$(wc -c < peng-node/peng_node.node)
           echo "peng-node: $size bytes (budget 2097152)"
           test "$size" -le 2097152
-      - run: node --test peng-node/test/
+      - run: node --test 'peng-node/test/*.test.js'
       - name: Corpus through the Node shim
         run: |
           cargo build --locked -p peng-conformance

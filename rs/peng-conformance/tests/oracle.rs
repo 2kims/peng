@@ -42,13 +42,14 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Builds `pengoracle` once per test process. Several test processes may
-/// build at once: each writes its own file and renames it into place.
+/// Builds `pengoracle` once per test process, to a file of its own: nextest
+/// runs tests in separate processes, and on Windows renaming over an
+/// executable another process is running fails (Access is denied). Go's
+/// build cache keeps the repeated builds cheap.
 fn oracle_path() -> &'static Path {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     PATH.get_or_init(|| {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-        let out = dir.join(format!("pengoracle{}", std::env::consts::EXE_SUFFIX));
         let tmp = dir.join(format!(
             "pengoracle-{}{}",
             std::process::id(),
@@ -64,8 +65,7 @@ fn oracle_path() -> &'static Path {
                 panic!("cannot run `go` to build pengoracle (Go is required): {e}")
             });
         assert!(status.success(), "go build pengoracle: {status}");
-        std::fs::rename(&tmp, &out).expect("move pengoracle into place");
-        out
+        tmp
     })
 }
 

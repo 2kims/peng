@@ -25,6 +25,11 @@ jobs:
       # the build list into the cache; a plain build doesn't.
       - name: Download modules
         run: go mod download all
+      # internal/tools/verifytask's tests run cargo-nextest and cargo-mutants
+      # (the Rust engine's task verifier); they fail, not skip, without them.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-mutants
       # sqlc v1.30.0: the generate tests (they skip without it) and the
       # bookkeeping-code check below need it on PATH.
       - name: Install sqlc
@@ -107,6 +112,11 @@ jobs:
       # the build list into the cache; a plain build doesn't.
       - name: Download modules
         run: go mod download all
+      # internal/tools/verifytask's tests run cargo-nextest and cargo-mutants
+      # (the Rust engine's task verifier); they fail, not skip, without them.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-mutants
       - name: Install sqlc
         run: |
           curl -fsSL https://github.com/sqlc-dev/sqlc/releases/download/v1.30.0/sqlc_1.30.0_linux_amd64.tar.gz \

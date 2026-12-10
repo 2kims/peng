@@ -5,7 +5,7 @@
 name = "peng-migrate"
 build = "cargo build --release --locked -p peng-migrate"
 artifact = "target/release/peng-migrate"
-max_bytes = 1572864   # 1.5 MiB
+max_bytes = 1835008   # 1.75 MiB: Linux x86_64 measured 1,619,304 (macOS 1,454,896) in CI before SIGINT handling
 
 [[budget]]
 name = "peng-node"

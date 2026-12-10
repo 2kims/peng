@@ -103,5 +103,5 @@ Build and test locally:
 ```
 cd rs
 cargo nextest run --workspace
-cargo build --release -p peng-migrate     # ~1.25 MB, budget 1.5 MB
+cargo build --release -p peng-migrate     # 1.45–1.62 MB by platform, budget 1.75 MiB
 ```
