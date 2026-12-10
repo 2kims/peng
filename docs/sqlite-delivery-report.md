@@ -69,13 +69,13 @@ Workers reported progress and questions through Orca. The coordinator merged eac
 
 Two findings were accepted rather than fixed. Reading a WAL-mode database may recreate its `-wal` and `-shm` files, which is SQLite's own behavior. And `duration_ms` in `/query` now includes draining the result rows.
 
-## Open decisions
+## Decisions confirmed after merge
 
-These were made without a human gate and are listed for confirmation:
+These were made without a human gate and confirmed by the maintainer on 2026-12-10:
 
-1. **Go version.** Go 1.25 is past end of life. Releases and the vuln scan now use Go 1.26.12, while `go.mod` keeps 1.25 as the minimum and tests run on 1.25.14. Raising the minimum to 1.26 would also unpin #2.
-2. **Pins.** `modernc.org/sqlite` v1.59.0 and `gofrs/flock` v0.13.0 are the last versions that support Go 1.25.
-3. **API move.** `peng.Seed`, `SeedKind` and `DiscoverSeeds` moved to the root package. The `pg` names remain as aliases.
+1. **Go version.** The minimum moves to Go 1.26, and CI and releases use Go 1.26.12. Go 1.25 is past end of life, and several stdlib vulnerabilities are fixed only in 1.26. This change is a follow-up PR.
+2. **Pins.** `modernc.org/sqlite` (v1.59.0) and `gofrs/flock` (v0.13.0) had been held at the last versions supporting Go 1.25. The Go 1.26 change moves them to v1.64.0 and v0.13.2.
+3. **API move.** `peng.Seed`, `SeedKind` and `DiscoverSeeds` stay in the root package, with the `pg` names kept as aliases.
 4. **Missing database.** Ad-hoc SQL against a database that doesn't exist yet returns an error rather than an empty result.
 5. **Command-line paths.** Relative `--live-dsn` and `--scratch-dsn` paths resolve from the working directory, not the project root.
 
