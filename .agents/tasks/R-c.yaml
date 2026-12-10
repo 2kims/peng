@@ -10,7 +10,7 @@ owns:
 go_test_always: true
 go_test:
   - name: corpus
-    args: ["-race", "./internal/corpus/...", "./internal/tools/corpusdigest/...", "./internal/tools/corpusmanifest/..."]
+    args: ["-race", "-tags=pengoracle", "./internal/corpus/...", "./internal/tools/corpusdigest/...", "./internal/tools/corpusmanifest/..."]
   - name: unit
     args: ["-race", "./..."]
     exclude_packages: ['/internal/tools/verifytask']
@@ -32,7 +32,7 @@ required_tests:
   - 'TestCorpusCoversErrorCategories$'
   - 'TestCorpusCaseCounts$'
 must_pass:
-  - "go run ./internal/tools/corpusmanifest -check"
+  - "go run -tags=pengoracle ./internal/tools/corpusmanifest -check"
 corpus_min:
   scenarios: 40
   vectors/validator: 3

@@ -22,4 +22,4 @@ required_tests:
   - 'peng-conformance::oracle::internal_category_fails$'
   - 'peng-conformance::oracle::crash_and_bad_stdout_are_engine_errors$'
 must_pass:
-  - "go build -o rs/target/pengoracle ./internal/tools/pengoracle && cd rs && cargo build -q --locked -p peng-conformance && target/debug/peng-conformance digest --engine cmd:target/pengoracle --corpus ../corpus > target/oracle-digest.txt && cd .. && go run ./internal/tools/corpusdigest > rs/target/go-digest.txt && cmp rs/target/go-digest.txt rs/target/oracle-digest.txt"
+  - "go build -tags=pengoracle -o rs/target/pengoracle ./internal/tools/pengoracle && cd rs && cargo build -q --locked -p peng-conformance && target/debug/peng-conformance digest --engine cmd:target/pengoracle --corpus ../corpus > target/oracle-digest.txt && cd .. && go run -tags=pengoracle ./internal/tools/corpusdigest > rs/target/go-digest.txt && cmp rs/target/go-digest.txt rs/target/oracle-digest.txt"

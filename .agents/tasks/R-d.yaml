@@ -5,7 +5,7 @@ owns:
 go_test_always: true
 go_test:
   - name: difftest
-    args: ["-race", "./internal/difftest/..."]
+    args: ["-race", "-tags=pengoracle", "./internal/difftest/..."]
   - name: unit
     args: ["-race", "./..."]
     exclude_packages: ['/internal/tools/verifytask']

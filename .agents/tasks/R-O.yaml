@@ -6,7 +6,7 @@ owns:
 go_test_always: true
 go_test:
   - name: oracle
-    args: ["-race", "./internal/oracle/...", "./internal/tools/pengoracle/..."]
+    args: ["-race", "-tags=pengoracle", "./internal/oracle/...", "./internal/tools/pengoracle/..."]
   - name: unit
     args: ["-race", "./..."]
     exclude_packages: ['/internal/tools/verifytask']

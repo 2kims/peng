@@ -64,8 +64,9 @@ must_pass:
   - "go build ./..."
   - "CGO_ENABLED=0 go build ./..."
   - "GOOS=windows go build ./..."
-  - "go vet ./... && go vet -tags=integration ./..."
-  - "golangci-lint run"
+  - "go build -tags=pengoracle ./..."
+  - "go vet ./... && go vet -tags=integration ./... && go vet -tags=pengoracle ./..."
+  - "golangci-lint run && golangci-lint run --build-tags pengoracle"
   - "! go list -deps ./... | grep -q 'mattn/go-sqlite3'"
 
 go_test:
@@ -104,7 +105,7 @@ deps_crates: [peng-core, peng-sqlite, peng-report, peng-migrate]
 # Digest parity: tasks set `kinds`; the commands are fixed here. The Go
 # runner (R-c) and the Rust runner (R-m) print corpus/README.md digests.
 corpus_digest:
-  go_cmd: "go run ./internal/tools/corpusdigest -kinds {kinds}"
+  go_cmd: "go run -tags=pengoracle ./internal/tools/corpusdigest -kinds {kinds}"
   rust_cmd: "cd rs && cargo build -q --locked -p peng-migrate -p peng-conformance && target/debug/peng-conformance digest --engine cmd:target/debug/peng-migrate --corpus ../corpus --kinds {kinds}"
 
 # Planted faults (peng_core::faults): tasks set `names`; exit 0 = all caught.
