@@ -106,7 +106,7 @@ Drift `kind` values: `checksum_changed`, `orphaned`, `out_of_order`.
 | `directive` | a bad `-- peng:foreign_keys` directive | `file`, `line` |
 | `lock` | the lock could not be taken (timeout, cancellation, I/O) | `path`, `cancelled` |
 | `sql` | executing a migration body failed | `version`, `name`, `direction`, `sqlite_code`, `sqlite_message` |
-| `fk_violation` | an FK-off migration left new violations | `file`, `violations` (array, below), `more` (integer) |
+| `fk_violation` | an FK-off migration left new violations | `file`, `violations` (array, below), `more` (integer, always present, 0 when every violation is listed) |
 | `fk_toggle` | foreign keys could not be turned off or back on | — |
 | `bookkeeping` | reading or writing `peng_migrations` failed, including an unparseable `applied_at` | `sqlite_code` when from SQLite |
 | `missing_files` | Down: the last applied migration's files are gone | `version`, `name` |
