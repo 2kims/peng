@@ -262,7 +262,13 @@ pub(crate) fn apply_file_op(root: &Path, op: &FileOp) -> Result<(), String> {
         }
         FileOp::Delete { path } => fs::remove_file(at(path)),
         FileOp::Mkdir { path } => fs::create_dir_all(at(path)),
-        FileOp::Symlink { path, target } => symlink(target, &at(path)),
+        FileOp::Symlink { path, target } => {
+            let p = at(path);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent).map_err(|e| format!("symlink {path}: {e}"))?;
+            }
+            symlink(target, &p)
+        }
         FileOp::Chmod { path, mode } => chmod(&at(path), *mode),
     };
     r.map_err(|e| format!("{op:?}: {e}"))
@@ -277,6 +283,9 @@ fn symlink(target: &str, link: &Path) -> std::io::Result<()> {
 /// corpus keeps symlink steps to unix cases; this serves the unit tests).
 #[cfg(windows)]
 fn symlink(target: &str, link: &Path) -> std::io::Result<()> {
+    // Windows does not resolve '/' in a relative link target (Go's
+    // runner uses filepath.FromSlash too).
+    let target = &target.replace('/', "\\");
     let resolved = link.parent().unwrap_or(Path::new("")).join(target);
     if resolved.is_dir() {
         std::os::windows::fs::symlink_dir(target, link)
@@ -748,7 +757,7 @@ impl Case<'_> {
     /// does not exist.
     fn open_existing(&self) -> Result<Option<Connection>, String> {
         let db = self.db.as_ref().map_err(Clone::clone)?;
-        if !db.path.exists() {
+        if !stat_exists(&db.path)? {
             return Ok(None);
         }
         let conn = Connection::open_with_flags(
@@ -825,7 +834,7 @@ impl Case<'_> {
             }
             "database_absent" => {
                 let db = self.db.as_ref().map_err(Clone::clone)?;
-                if db.path.exists() {
+                if stat_exists(&db.path)? {
                     Err(format!("{} exists", db.path.display()))
                 } else {
                     Ok(())
@@ -858,6 +867,24 @@ impl Case<'_> {
             other => Err(format!("unknown assertion {other}")),
         }
     }
+}
+
+/// Whether `path` exists, following symlinks like Go's `os.Stat`. A stat
+/// failing with not-exist or not-a-directory means absent; any other
+/// failure is an error, not an answer.
+fn stat_exists(path: &Path) -> Result<bool, String> {
+    match fs::metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if is_absent(&e) => Ok(false),
+        Err(e) => Err(format!("stat {}: {e}", path.display())),
+    }
+}
+
+fn is_absent(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
 }
 
 /// The single integer `sql` returns: one row, one column, an INTEGER.
@@ -1330,5 +1357,29 @@ mod tests {
         h.finish();
         assert!(start.elapsed() >= Duration::from_millis(300));
         f.try_lock().unwrap();
+    }
+
+    #[test]
+    fn write_and_symlink_create_parents() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let w = json!({"op": "write", "path": "a/src/x.sql", "body_b64": "eAo="});
+        let l = json!({"op": "symlink", "path": "a/m/1_x.up.sql", "target": "../src/x.sql"});
+        for st in [&w, &l] {
+            let op = parse_file_op(st["op"].as_str().unwrap(), st.as_object().unwrap()).unwrap();
+            apply_file_op(root, &op).unwrap();
+        }
+        assert_eq!(fs::read(root.join("a/m/1_x.up.sql")).unwrap(), b"x\n");
+    }
+
+    #[test]
+    fn absent_means_not_exist_or_not_a_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("f");
+        fs::write(&file, "x").unwrap();
+        assert_eq!(stat_exists(&file), Ok(true));
+        assert_eq!(stat_exists(tmp.path()), Ok(true));
+        assert_eq!(stat_exists(&tmp.path().join("missing")), Ok(false));
+        assert_eq!(stat_exists(&file.join("under-a-file")), Ok(false));
     }
 }
