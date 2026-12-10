@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -206,8 +207,9 @@ func primaryKeyColumns(ctx context.Context, tx *sql.Tx, table string) ([]string,
 
 // encodeFKValues renders a foreign key's values as "(v1, v2)", the
 // form error messages show. Numbers and text that print the same are
-// the same key (42 and '42'), so a rebuild that changes a column's
-// affinity does not turn an old orphan into a "new" one.
+// the same key (42 and '42', see numericText), so a rebuild that
+// changes a column's affinity does not turn an old orphan into a "new"
+// one.
 func encodeFKValues(vals []any) string {
 	parts := make([]string, len(vals))
 	for i, v := range vals {
@@ -219,7 +221,11 @@ func encodeFKValues(vals []any) string {
 		case float64:
 			parts[i] = strconv.FormatFloat(x, 'g', -1, 64)
 		case string:
-			parts[i] = strconv.Quote(x)
+			if n, ok := numericText(x); ok {
+				parts[i] = n
+			} else {
+				parts[i] = strconv.Quote(x)
+			}
 		case []byte:
 			parts[i] = "x'" + hex.EncodeToString(x) + "'"
 		default:
@@ -227,6 +233,23 @@ func encodeFKValues(vals []any) string {
 		}
 	}
 	return "(" + strings.Join(parts, ", ") + ")"
+}
+
+// numericText reports whether s is exactly how encodeFKValues prints
+// some integer or finite float, so text '42' and integer 42 encode the
+// same. Anything else ('042', ' 42', '42.0', '1e3') stays quoted text.
+func numericText(s string) (string, bool) {
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && strconv.FormatInt(n, 10) == s {
+		return s, true
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+		return "", false
+	}
+	if strconv.FormatFloat(f, 'g', -1, 64) == s {
+		return s, true
+	}
+	return "", false
 }
 
 // newViolations compares two multisets of violations and returns each

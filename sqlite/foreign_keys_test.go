@@ -428,6 +428,67 @@ func TestUp_ForeignKeysOffRebuildWithOrphansPasses(t *testing.T) {
 	}
 }
 
+// A rebuild that changes the FK column's affinity turns the stored
+// value 777 into the text '777'. That is the same orphan, not a new one.
+func TestUp_ForeignKeysOffAffinityChangeKeepsOrphanKey(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema", orphanSchema, "SELECT 1;\n")
+	p := e.singleConnProvider()
+	if _, err := p.Up(testCtx(t)); err != nil {
+		t.Fatalf("Up v1: %v", err)
+	}
+	e.insertOrphans("INSERT INTO notes (author_id, body) VALUES (777, 'orphan')")
+	helper := e.helperDB()
+	if n := e.queryInt(helper, "SELECT COUNT(*) FROM notes WHERE typeof(author_id) = 'integer' AND author_id = 777"); n != 1 {
+		t.Fatal("setup: the orphan is not stored as an integer")
+	}
+
+	e.writeMigration(v2, "text_author_id",
+		ForeignKeysOffDirective+"\n"+
+			"CREATE TABLE notes_new (author_id TEXT REFERENCES authors (id), body TEXT NOT NULL);\n"+
+			"INSERT INTO notes_new (author_id, body) SELECT author_id, body FROM notes;\n"+
+			"DROP TABLE notes;\n"+
+			"ALTER TABLE notes_new RENAME TO notes;\n",
+		"SELECT 1;\n")
+	if _, err := p.Up(testCtx(t)); err != nil {
+		t.Fatalf("Up of a rebuild that only changes the orphan's affinity: %v", err)
+	}
+	if n := e.queryInt(helper, "SELECT COUNT(*) FROM notes WHERE typeof(author_id) = 'text' AND author_id = '777'"); n != 1 {
+		t.Fatal("test setup: the rebuild did not store the orphan as text")
+	}
+	if n := e.queryInt(helper, "SELECT COUNT(*) FROM peng_migrations WHERE version = '"+v2+"'"); n != 1 {
+		t.Fatal("v2 not recorded")
+	}
+}
+
+func TestEncodeFKValues(t *testing.T) {
+	for _, tc := range []struct {
+		vals []any
+		want string
+	}{
+		{[]any{int64(42)}, "(42)"},
+		{[]any{"42"}, "(42)"},
+		{[]any{float64(1.5)}, "(1.5)"},
+		{[]any{"1.5"}, "(1.5)"},
+		{[]any{float64(42)}, "(42)"},
+		{[]any{int64(-7), "-7"}, "(-7, -7)"},
+		// Text that does not print exactly like a number stays text.
+		{[]any{"042"}, `("042")`},
+		{[]any{" 42"}, `(" 42")`},
+		{[]any{"42.0"}, `("42.0")`},
+		{[]any{"1e3"}, `("1e3")`},
+		{[]any{"-0"}, "(-0)"}, // how float -0 prints
+		{[]any{"NaN"}, `("NaN")`},
+		{[]any{"+Inf"}, `("+Inf")`},
+		{[]any{"abc"}, `("abc")`},
+		{[]any{nil, []byte{0x2a}}, "(NULL, x'2a')"},
+	} {
+		if got := encodeFKValues(tc.vals); got != tc.want {
+			t.Errorf("encodeFKValues(%#v) = %s, want %s", tc.vals, got, tc.want)
+		}
+	}
+}
+
 // A second row with the same dangling key as a pre-existing orphan is
 // a new violation too: the key's count rose.
 func TestUp_ForeignKeysOffRejectsDuplicateOfExistingOrphan(t *testing.T) {

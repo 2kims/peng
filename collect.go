@@ -20,10 +20,11 @@ type migrationPair struct {
 }
 
 // CollectMigrations walks dir for files matching <version>_<name>.(up|down).sql,
-// pairs them by stem, errors if either half of a pair is missing, and returns
-// the loaded migrations sorted by version ascending. A non-existent dir
-// returns an empty slice with no error so callers can treat it as "no
-// migrations yet" without a filesystem precheck.
+// pairs them by stem, errors if either half of a pair is missing or if two
+// migrations share a version, and returns the loaded migrations sorted by
+// version ascending. A non-existent dir returns an empty slice with no
+// error so callers can treat it as "no migrations yet" without a
+// filesystem precheck.
 func CollectMigrations(dir string) ([]Migration, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -57,8 +58,28 @@ func CollectMigrations(dir string) ([]Migration, error) {
 		}
 	}
 
+	// Walk pairs in key order so the first error reported is always the
+	// same one, whatever order the directory listing came back in.
+	keys := make([]string, 0, len(pairs))
+	for k := range pairs {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := pairs[keys[i]], pairs[keys[j]]
+		if a.version != b.version {
+			return a.version < b.version
+		}
+		return a.name < b.name
+	})
+
 	out := make([]Migration, 0, len(pairs))
-	for _, p := range pairs {
+	var prev *migrationPair
+	for _, k := range keys {
+		p := pairs[k]
+		if prev != nil && prev.version == p.version {
+			return nil, fmt.Errorf("migrations %s_%s and %s_%s share version %s (every migration needs its own version)", prev.version, prev.name, p.version, p.name, p.version)
+		}
+		prev = p
 		if p.upPath == "" {
 			return nil, fmt.Errorf("migration %s_%s is missing its .up.sql file", p.version, p.name)
 		}
@@ -83,6 +104,5 @@ func CollectMigrations(dir string) ([]Migration, error) {
 		})
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })
 	return out, nil
 }
