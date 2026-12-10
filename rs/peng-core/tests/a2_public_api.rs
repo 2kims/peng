@@ -67,9 +67,9 @@ fn normalize_then_parse_round_trips() {
     assert_eq!(
         pragmas,
         [
-            ("busy_timeout", "5000"),
-            ("journal_mode", "WAL"),
-            ("foreign_keys", "1")
+            ("busy_timeout", "busy_timeout(5000)"),
+            ("foreign_keys", "foreign_keys(1)"),
+            ("journal_mode", "journal_mode(WAL)")
         ]
     );
 }

@@ -238,8 +238,7 @@ fn getwd() -> Result<Vec<u8>, Error> {
 }
 
 /// Contract 5.9, D-R8: the path as Go's `Path` returns it, the `_pragma`
-/// values (`busy_timeout` first, then the rest in DSN order) and the
-/// `_txlock` mode.
+/// values in the modernc driver's order and the `_txlock` mode.
 pub(crate) fn parse_normalized(normalized: &str) -> Result<ParsedDsn, Error> {
     parse_normalized_with(NATIVE, normalized)
 }
@@ -259,17 +258,19 @@ fn parse_normalized_with(os: Os, normalized: &str) -> Result<ParsedDsn, Error> {
     let params = goquery::parse_query(query.as_bytes())
         .map_err(|e| invalid(format!("peng/sqlite: parse DSN parameters: {e}")))?;
     let mut pragmas = Vec::new();
-    let mut later = Vec::new();
+    let mut later: Vec<(Vec<u8>, (String, String))> = Vec::new();
     let mut txlock = TxLock::Deferred;
     for (key, values) in &params {
         match key.as_slice() {
             b"_pragma" => {
                 for v in values {
                     let pragma = parse_pragma(v)?;
-                    if go_lower_has_prefix(trim_space_start(v), b"busy_timeout") {
+                    let key = go_lower(v);
+                    let key = trim_space_end(trim_space_start(&key)).to_vec();
+                    if key.starts_with(b"busy_timeout") {
                         pragmas.push(pragma);
                     } else {
-                        later.push(pragma);
+                        later.push((key, pragma));
                     }
                 }
             }
@@ -286,7 +287,11 @@ fn parse_normalized_with(os: Os, normalized: &str) -> Result<ParsedDsn, Error> {
             _ => {}
         }
     }
-    pragmas.extend(later);
+    // modernc's applyQueryParams: busy_timeout values first, then the rest
+    // sorted by their trimmed, lower-cased text. Go's sort.Slice is not
+    // stable; here ties keep DSN order.
+    later.sort_by(|a, b| a.0.cmp(&b.0));
+    pragmas.extend(later.into_iter().map(|(_, p)| p));
     Ok(ParsedDsn {
         path,
         pragmas,
@@ -294,7 +299,8 @@ fn parse_normalized_with(os: Os, normalized: &str) -> Result<ParsedDsn, Error> {
     })
 }
 
-/// A `_pragma` value `name(value)`, as `(name, value)`.
+/// A `_pragma` value `name(arg)`, as `(name, whole value)`: the engine runs
+/// `pragma <whole value>`, as the Go driver does.
 fn parse_pragma(v: &[u8]) -> Result<(String, String), Error> {
     let bad = || {
         invalid(format!(
@@ -304,7 +310,7 @@ fn parse_pragma(v: &[u8]) -> Result<(String, String), Error> {
     };
     let text = std::str::from_utf8(v).map_err(|_| bad())?;
     let text = text.trim_matches(is_go_space);
-    let (name, value) = text
+    let (name, _) = text
         .strip_suffix(')')
         .and_then(|t| t.split_once('('))
         .ok_or_else(bad)?;
@@ -316,7 +322,31 @@ fn parse_pragma(v: &[u8]) -> Result<(String, String), Error> {
     {
         return Err(bad());
     }
-    Ok((name.to_owned(), value.to_owned()))
+    Ok((name.to_owned(), String::from_utf8_lossy(v).into_owned()))
+}
+
+/// Go `strings.ToLower`: rune by rune with the simple case mapping, so
+/// U+0130 becomes `i` (one rune, not Rust's `i` + U+0307), and bytes that
+/// are not UTF-8 become U+FFFD.
+fn go_lower(s: &[u8]) -> Vec<u8> {
+    let mut out = String::with_capacity(s.len());
+    for r in go_runes(s) {
+        match r {
+            Some('\u{130}') => out.push('i'),
+            Some(c) => out.extend(c.to_lowercase()),
+            None => out.push('\u{fffd}'),
+        }
+    }
+    out.into_bytes()
+}
+
+/// Go `strings.TrimRightFunc(s, unicode.IsSpace)` for valid UTF-8 (what
+/// [`go_lower`] returns).
+fn trim_space_end(s: &[u8]) -> &[u8] {
+    match std::str::from_utf8(s) {
+        Ok(t) => t.trim_end_matches(is_go_space).as_bytes(),
+        Err(_) => s,
+    }
 }
 
 /// `_txlock`, case-insensitive as the Go driver reads it; empty means the
@@ -751,10 +781,11 @@ mod tests {
     }
 
     #[test]
-    fn pragma_order_busy_timeout_first_then_dsn_order() {
+    fn pragma_order_busy_timeout_first_then_sorted() {
         let p = parse_normalized(
             "file:/x.db?_pragma=journal_mode%28WAL%29&_pragma=foreign_keys(1)\
-             &_pragma=+Busy_Timeout%285000%29&_pragma=cache_size(-2000)&_pragma=busy_timeout(1)",
+             &_pragma=+Busy_Timeout%285000%29&_pragma=cache_size(-2000)&_pragma=busy_timeout(1)\
+             &_pragma=%20Auto_Vacuum(1)&_pragma=Cache_size(1)",
         )
         .expect("parse");
         let pragmas: Vec<(&str, &str)> = p
@@ -765,11 +796,13 @@ mod tests {
         assert_eq!(
             pragmas,
             [
-                ("Busy_Timeout", "5000"),
-                ("busy_timeout", "1"),
-                ("journal_mode", "WAL"),
-                ("foreign_keys", "1"),
-                ("cache_size", "-2000"),
+                ("Busy_Timeout", " Busy_Timeout(5000)"),
+                ("busy_timeout", "busy_timeout(1)"),
+                ("Auto_Vacuum", " Auto_Vacuum(1)"),
+                ("cache_size", "cache_size(-2000)"),
+                ("Cache_size", "Cache_size(1)"),
+                ("foreign_keys", "foreign_keys(1)"),
+                ("journal_mode", "journal_mode(WAL)"),
             ]
         );
     }
@@ -789,13 +822,13 @@ mod tests {
             names,
             [
                 "busy_timeout",
-                "synchronous",
+                "foreign_keys",
                 "journal_mode",
-                "foreign_keys"
+                "synchronous"
             ]
         );
-        assert_eq!(p.pragmas[0].1, "5000");
-        assert_eq!(p.pragmas[3].1, "1");
+        assert_eq!(p.pragmas[0].1, "busy_timeout(5000)");
+        assert_eq!(p.pragmas[1].1, "foreign_keys(1)");
     }
 
     #[test]
@@ -823,7 +856,10 @@ mod tests {
             .expect("parse");
         assert_eq!(
             p.pragmas,
-            [("main.Journal_Mode".to_owned(), " wal ".to_owned())]
+            [(
+                "main.Journal_Mode".to_owned(),
+                " main.Journal_Mode ( wal ) ".to_owned()
+            )]
         );
     }
 
@@ -888,6 +924,13 @@ mod tests {
     #[test]
     fn go_string_helpers() {
         assert_eq!(go_string(b"a\xe2\x82b\xff"), "a\u{fffd}\u{fffd}b\u{fffd}");
+        assert_eq!(
+            go_lower("A\u{130}\u{212a}\u{3a3}\u{3a3}".as_bytes()),
+            "aik\u{3c3}\u{3c3}".as_bytes()
+        );
+        assert_eq!(go_lower(b"X\xff"), "x\u{fffd}".as_bytes());
+        assert_eq!(trim_space_end("a \u{3000}".as_bytes()), b"a");
+        assert_eq!(trim_space_end(b"a \xff "), b"a \xff ");
         assert_eq!(trim_space_start(" \u{a0}\u{2000}x ".as_bytes()), b"x ");
         assert_eq!(trim_space_start(b" \xff "), b"\xff ");
         assert_eq!(trim_space_start(b""), b"");
