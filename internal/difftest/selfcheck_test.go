@@ -18,7 +18,7 @@ func TestDiff_SelfCheck(t *testing.T) {
 	tr := NewTracker(nil)
 	Suite(t, "scenarios", cfg, allScenarios(t), tr, nil)
 	seed := Seed()
-	Suite(t, "generated", cfg, GenerateSequences(seed, SequenceCount()), tr, DescribeGenerated)
+	Suite(t, "generated", cfg, GenerateSequences(seed, SequenceCount(SelfCheckSequences)), tr, DescribeGenerated)
 	if t.Failed() {
 		t.Logf("generated sequences used -difftest.seed=%d", seed)
 	}
@@ -75,5 +75,5 @@ func TestDiff_GeneratedSequences_SelfCheck(t *testing.T) {
 
 	cfg := Config{A: oracle(t, "go"), B: oracle(t, "go"), Lockholder: lockholderBin(t)}
 	tr := NewTracker(nil)
-	Suite(t, "seed+1", cfg, GenerateSequences(seed+1, 25), tr, DescribeGenerated)
+	Suite(t, "seed+1", cfg, GenerateSequences(seed+1, 8), tr, DescribeGenerated)
 }

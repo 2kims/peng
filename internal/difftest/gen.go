@@ -12,7 +12,7 @@ import (
 
 var (
 	flagSeed      = flag.Uint64("difftest.seed", DefaultSeed, "seed of the generated sequences (printed on failure)")
-	flagSequences = flag.Int("difftest.sequences", 200, "number of generated sequences in TestDiff_SelfCheck and the Go-versus-Rust run")
+	flagSequences = flag.Int("difftest.sequences", 0, "number of generated sequences (0: each test's default, SelfCheckSequences or GoVsRustSequences)")
 )
 
 // DefaultSeed is the generated sequences' fixed seed.
@@ -21,8 +21,23 @@ const DefaultSeed uint64 = 20261210
 // Seed is the seed of this run (-difftest.seed).
 func Seed() uint64 { return *flagSeed }
 
-// SequenceCount is the number of generated sequences of this run.
-func SequenceCount() int { return *flagSequences }
+// Default generated-sequence counts. The oracle-against-oracle self-check
+// keeps the default -race run of the package within a few minutes; the
+// Go-versus-Rust run uses the full count. -difftest.sequences overrides
+// both (CI can pass a larger budget).
+const (
+	SelfCheckSequences = 30
+	GoVsRustSequences  = 200
+)
+
+// SequenceCount is the number of generated sequences of this run: the
+// -difftest.sequences flag, or def when it is unset.
+func SequenceCount(def int) int {
+	if *flagSequences > 0 {
+		return *flagSequences
+	}
+	return def
+}
 
 // GenerateSequences returns n generated cases for seed. Case i depends
 // only on (seed, i), so one failing case is reproduced with the same

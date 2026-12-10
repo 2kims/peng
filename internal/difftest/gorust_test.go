@@ -77,13 +77,13 @@ func TestGoVsRust_Differential(t *testing.T) {
 	rust := rustEngine(t)
 	goe := oracle(t, "go")
 	tr := goVsRustLedger(t)
-	t.Logf("peng-migrate profile %s; generated sequences: -difftest.seed=%d, %d sequences", rustProfile(), Seed(), SequenceCount())
+	t.Logf("peng-migrate profile %s; generated sequences: -difftest.seed=%d, %d sequences", rustProfile(), Seed(), SequenceCount(GoVsRustSequences))
 
 	t.Run("version", func(t *testing.T) { checkVersion(t, goe, rust, tr) })
 
 	cfg := Config{A: goe, B: rust, Lockholder: lockholderBin(t)}
 	Suite(t, "scenarios", cfg, allScenarios(t), tr, nil)
-	Suite(t, "generated", cfg, GenerateSequences(Seed(), SequenceCount()), tr, DescribeGenerated)
+	Suite(t, "generated", cfg, GenerateSequences(Seed(), SequenceCount(GoVsRustSequences)), tr, DescribeGenerated)
 
 	icfg := interopConfig(t, goe, rust)
 	t.Run("interop", func(t *testing.T) {

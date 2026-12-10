@@ -34,6 +34,11 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	flag.Parse()
+	// A native fuzzing worker re-runs this binary: it builds nothing and
+	// runs only the fuzz target it is given.
+	if f := flag.Lookup("test.fuzzworker"); f != nil && f.Value.String() == "true" {
+		os.Exit(m.Run())
+	}
 	if p := rustProfile(); p != ProfileDebug && p != ProfileRelease {
 		fmt.Fprintf(os.Stderr, "difftest: -difftest.profile / PENG_DIFFTEST_PROFILE is %q, want debug or release\n", p)
 		os.Exit(2)
