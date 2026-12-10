@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+
+	"github.com/2kims/peng"
 )
 
 // Generator orchestrates sqlc code generation for all seed packages
@@ -22,15 +24,39 @@ type Generator struct {
 	// Defaults to <parent-of-SeedsDir>/sqlc.yaml — i.e. peng/sqlc.yaml
 	// when SeedsDir is the conventional peng/seeds.
 	SqlcConfigPath string
+	// Dialect selects the sqlc engine: peng.DialectPostgres (or "",
+	// the default) generates pgx/v5 code; peng.DialectSQLite generates
+	// database/sql code, sqlc's default sql_package.
+	Dialect string
 }
 
-// New returns a Generator with the conventional sqlc.yaml location
-// (a sibling of SeedsDir under its parent).
+// New returns a Postgres Generator with the conventional sqlc.yaml
+// location (a sibling of SeedsDir under its parent).
 func New(seedsDir, migrationsDir string) *Generator {
+	return NewForDialect(seedsDir, migrationsDir, peng.DialectPostgres)
+}
+
+// NewForDialect is New for an explicit dialect (peng.DialectPostgres
+// or peng.DialectSQLite). An unsupported dialect is reported by WriteConfig.
+func NewForDialect(seedsDir, migrationsDir, dialect string) *Generator {
 	return &Generator{
 		SeedsDir:       seedsDir,
 		MigrationsDir:  migrationsDir,
 		SqlcConfigPath: filepath.Join(filepath.Dir(seedsDir), "sqlc.yaml"),
+		Dialect:        dialect,
+	}
+}
+
+// sqlcEngine returns the sqlc engine and sql_package for g.Dialect.
+// An empty sqlPackage means sqlc's default, database/sql.
+func (g *Generator) sqlcEngine() (engine, sqlPackage string, err error) {
+	switch g.Dialect {
+	case "", peng.DialectPostgres:
+		return "postgresql", "pgx/v5", nil
+	case peng.DialectSQLite:
+		return "sqlite", "", nil
+	default:
+		return "", "", fmt.Errorf("generator: unsupported dialect %q (supported: %q, %q)", g.Dialect, peng.DialectPostgres, peng.DialectSQLite)
 	}
 }
 
@@ -92,6 +118,10 @@ func DiscoverSeeds(seedsDir string) ([]SeedInfo, error) {
 // location so sqlc resolves them correctly when invoked from any cwd.
 // Any existing file at SqlcConfigPath is overwritten.
 func (g *Generator) WriteConfig() error {
+	engine, sqlPackage, err := g.sqlcEngine()
+	if err != nil {
+		return err
+	}
 	seeds, err := DiscoverSeeds(g.SeedsDir)
 	if err != nil {
 		return err
@@ -121,12 +151,14 @@ func (g *Generator) WriteConfig() error {
 		}
 		fmt.Fprintf(&buf, "  - schema: %q\n", filepath.Join(migRel, "*.up.sql"))
 		fmt.Fprintf(&buf, "    queries: %q\n", filepath.Join(seedRel, "query.sql"))
-		buf.WriteString("    engine: postgresql\n")
+		fmt.Fprintf(&buf, "    engine: %s\n", engine)
 		buf.WriteString("    gen:\n")
 		buf.WriteString("      go:\n")
 		fmt.Fprintf(&buf, "        out: %q\n", seedRel)
 		fmt.Fprintf(&buf, "        package: %s\n", s.PackageName)
-		buf.WriteString("        sql_package: pgx/v5\n")
+		if sqlPackage != "" {
+			fmt.Fprintf(&buf, "        sql_package: %s\n", sqlPackage)
+		}
 		buf.WriteString("        emit_prepared_queries: false\n")
 		buf.WriteString("        emit_interface: false\n")
 		buf.WriteString("        emit_empty_slices: true\n")

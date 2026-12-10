@@ -77,7 +77,12 @@ func runInitTo(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(w)
 	force := fs.Bool("force", false, "overwrite existing files")
+	dialect := fs.String("dialect", peng.DialectPostgres, "database dialect to scaffold for: postgres or sqlite")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	yamlTemplate, goModTemplate, err := initTemplates(*dialect)
+	if err != nil {
 		return err
 	}
 
@@ -134,14 +139,14 @@ func runInitTo(w io.Writer, args []string) error {
 				if err := os.MkdirAll(pengDir, 0o755); err != nil {
 					return err
 				}
-				return os.WriteFile(pengYAML, []byte(pengYAMLTemplate), 0o644)
+				return os.WriteFile(pengYAML, []byte(yamlTemplate), 0o644)
 			},
 		},
 		{
 			label: ".peng/go.mod",
 			path:  pengGoMod,
 			write: func() error {
-				return os.WriteFile(pengGoMod, []byte(pengGoModTemplate), 0o644)
+				return os.WriteFile(pengGoMod, []byte(goModTemplate), 0o644)
 			},
 		},
 		{
@@ -177,6 +182,19 @@ func runInitTo(w io.Writer, args []string) error {
 		fmt.Fprintln(w, "peng is already initialized. Use --force to regenerate scaffolded files.")
 	}
 	return nil
+}
+
+// initTemplates returns the peng.yaml and .peng/go.mod contents for a
+// dialect. Postgres keeps the original templates byte for byte.
+func initTemplates(dialect string) (yamlTemplate, goModTemplate string, err error) {
+	switch dialect {
+	case peng.DialectPostgres:
+		return pengYAMLTemplate, pengGoModTemplate, nil
+	case peng.DialectSQLite:
+		return pengYAMLTemplateSQLite, pengGoModTemplateSQLite, nil
+	default:
+		return "", "", fmt.Errorf("init: unsupported --dialect %q (supported: %q, %q)", dialect, peng.DialectPostgres, peng.DialectSQLite)
+	}
 }
 
 func pathExists(p string) bool {
