@@ -26,6 +26,16 @@ All notable changes to peng are documented here. The format follows
   - Relative database paths resolve against the project root, and
     read-only commands never create the database file.
   - Go seeds for SQLite take `*sql.DB`.
+- **Rust SQLite engine** ([docs/rust-engine.md](docs/rust-engine.md)): the
+  SQLite migration engine ported to Rust (`rs/`), for apps such as
+  Electron that can't ship a Go binary. A library (`peng-sqlite`),
+  compiled-in migrations (`embed_migrations!`), a JSON command line
+  (`peng-migrate`) and a Node-API add-on (`peng-node`). It runs the same
+  migrations on the same database files as Go peng, and the two can take
+  turns on one database. The specification is
+  [docs/rust-compat-contract.md](docs/rust-compat-contract.md); a shared
+  corpus, a Go-versus-Rust differential harness and blind acceptance
+  tests check it against the Go engine.
 - `peng.DialectFromDSN` infers the dialect from a connection string;
   `peng serve --live-dsn` uses it.
 - Library: new `peng/sqlite` package; `peng.SQLRunner`,
