@@ -362,7 +362,9 @@ func TestUp_ForeignKeysOffRejectsSwappedOrphan(t *testing.T) {
 	if want := "notes(author_id) = (888) → authors"; !strings.Contains(err.Error(), want) {
 		t.Errorf("error %q does not name the new violation %q", err, want)
 	}
-	if strings.Contains(err.Error(), "777") {
+	// Match the formatted key, not the bare digits: the temp-dir path in
+	// the message is random and can contain "777".
+	if strings.Contains(err.Error(), "= (777)") {
 		t.Errorf("error %q reports the pre-existing orphan as new", err)
 	}
 	if len(applied) != 0 {
