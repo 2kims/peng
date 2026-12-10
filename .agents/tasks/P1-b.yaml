@@ -1,0 +1,42 @@
+id: P1-b
+title: CLI opens every provider through openProvider, dialect-neutral
+owns:
+  - "cli/config.go"
+  - "cli/config_test.go"
+  - "cli/provider.go"
+  - "cli/provider_test.go"
+  - "cli/provider_postgres.go"
+  - "cli/provider_sqlite.go"
+  - "cli/provider_sqlite_test.go"
+  - "cli/serve.go"
+  - "cli/serve_test.go"
+  - "cli/schema.go"
+  - "cli/schema_test.go"
+  - "cli/migrate.go"
+  - "cli/migrate_test.go"
+  - "cli/squash.go"
+  - "cli/squash_test.go"
+  - "cli/adopt.go"
+  - "cli/adopt_test.go"
+  - "cli/mcp.go"
+  - "cli/mcp_test.go"
+  - "cli/drift.go"
+  - "cli/query.go"
+  - "cli/query_test.go"
+  - "cli/tui.go"
+  - "cli/cli.go"
+  - "cli/cli_test.go"
+  - "cli/doc.go"
+  - "cli/v1_integration_test.go"
+must_pass:
+  # Only the postgres provider file may import package pg (P1-c clears
+  # build.go, seed.go and seedrunner.go in parallel).
+  - "test -z \"$(grep -l '\"github.com/2kims/peng/pg\"' cli/*.go | grep -v '_test.go$' | grep -v -e '^cli/provider_postgres.go$' -e '^cli/build.go$' -e '^cli/seed.go$' -e '^cli/seedrunner.go$')\""
+  - "! grep -n 'pg\\.WithAutoScratch' cli/*.go"
+required_tests:
+  - 'cli\.TestServe_LiveDSNSQLiteGoesThroughOpenProvider$'
+  - 'cli\.TestLoadFileConfig_SQLiteRelativePathResolvedToProjectRoot$'
+  - 'cli\.TestLoadFileConfig_PostgresURLUnchanged$'
+  - 'cli\.TestOpenProvider_SQLiteNotYetAvailable$'
+  - 'cli\.TestSquash_UsesProviderBaselineWrapper$'
+  - 'cli\.TestSchemaPreview_UsesProviderScratcher$'

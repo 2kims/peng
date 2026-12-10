@@ -1,0 +1,7 @@
+id: P1-e
+title: TUI renders schemas without a "public" schema (SQLite "main")
+owns:
+  - "peng-tui/src/**"
+  - "peng-tui/tests/**"
+must_pass:
+  - "cd peng-tui && cargo test sqlite_schema 2>&1 | grep -Eq 'test result: ok\\. ([3-9]|[1-9][0-9]+) passed'"

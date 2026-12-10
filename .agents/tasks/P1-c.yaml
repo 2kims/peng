@@ -1,0 +1,26 @@
+id: P1-c
+title: Seed toolchain (init, seed create, build, generate) is dialect-aware
+owns:
+  - "cli/build.go"
+  - "cli/build_test.go"
+  - "cli/init.go"
+  - "cli/init_test.go"
+  - "cli/seed.go"
+  - "cli/seed_create_test.go"
+  - "cli/seedrunner.go"
+  - "cli/seedrunner_test.go"
+  - "cli/generate.go"
+  - "cli/generate_test.go"
+  - "cli/templates*.go"
+  - "cli/dialect_detect*.go"
+  - "cli/seed_sqlite_integration_test.go"
+  - "generator/**"
+must_pass:
+  - "test -z \"$(grep -l '\"github.com/2kims/peng/pg\"' cli/build.go cli/init.go cli/seed.go cli/seedrunner.go cli/generate.go)\""
+required_tests:
+  - 'cli\.TestInit_SQLiteDialect$'
+  - 'cli\.TestInit_RejectsUnknownDialect$'
+  - 'cli\.TestSeedCreate_GoSQLiteTemplate$'
+  - 'cli\.TestBuild_SQLiteDispatcher$'
+  - 'cli\.TestBuild_SQLiteSeedRunnerRunsCGOFree$'
+  - 'generator\.TestWriteConfig_SQLite$'
