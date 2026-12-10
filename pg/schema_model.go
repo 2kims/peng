@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/2kims/peng"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // SchemaModel introspects the live database and returns a structured

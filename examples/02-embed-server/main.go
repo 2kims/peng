@@ -125,9 +125,9 @@ func run() error {
 	// "your routes" at the dispatch layer.
 	mux.Handle("GET", "/my/about", func(req *server.Request) server.Response {
 		return server.JSON(200, map[string]any{
-			"app":            "embed-server-example",
+			"app":          "embed-server-example",
 			"peng_version": deps.Version,
-			"dialect":        peng.DialectPostgres,
+			"dialect":      peng.DialectPostgres,
 		})
 	},
 		server.WithMCP("my_about", false),

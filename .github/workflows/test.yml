@@ -56,10 +56,8 @@ jobs:
         with:
           # `latest` (with @v6) resolved to v1.64.8, which was built
           # with go1.24 and refuses to lint code targeting go1.25.
-          # v2.x matches our `.golangci.yml` `version: "2"` schema, and
-          # v2.12 lints Go 1.26 code. (v2.16 adds an errcheck finding on
-          # channel drains in cli/serve.go; bump deliberately.)
-          version: v2.12
+          # v2.x matches our `.golangci.yml` `version: "2"` schema.
+          version: v2.16
 
   vuln:
     runs-on: ubuntu-latest

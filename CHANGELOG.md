@@ -44,6 +44,9 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- `peng serve` no longer discards an error from a transport that fails
+  while the server is shutting down. Cancellation is still treated as a
+  normal exit.
 - `peng create` run twice within one second no longer gives both
   migrations the same version, which made `peng up` fail on the second.
   A new migration's version is now always later than the newest

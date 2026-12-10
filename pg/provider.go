@@ -178,7 +178,7 @@ func WithRetry(rp RetryPolicy) Option {
 // error.
 //
 // Sets search_path = public on every checked-out connection. pg_dump
-// 14+ resets search_path to '' inside its output as a hardening
+// 14+ resets search_path to ” inside its output as a hardening
 // default, and some pg setups (including newer postgres images) start
 // connections with an unexpected empty search_path. Explicitly
 // setting it here makes peng's unqualified SQL (sqlc-generated)
