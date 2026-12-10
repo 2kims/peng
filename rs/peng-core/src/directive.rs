@@ -249,6 +249,17 @@ mod tests {
             Ok(true)
         );
         assert_eq!(fk_off("-- peng:foreign_keyſoff".as_bytes()), Ok(true));
+        // Kelvin and long s fold only with k and s, nowhere else.
+        assert_eq!(
+            fk_off("-- \u{212A}eng:foreign_keys off".as_bytes()),
+            Ok(false)
+        );
+        assert_eq!(
+            fk_off("-- peng:\u{212A}oreign_keys off".as_bytes()),
+            Ok(false)
+        );
+        assert_eq!(fk_off("-- ſeng:foreign_keys off".as_bytes()), Ok(false));
+        assert_eq!(fk_off("-- peng:foreign_ſeys off".as_bytes()), Ok(false));
         assert_eq!(fk_off("-- peng:foreign_keyſ off".as_bytes()), Ok(false));
         assert_eq!(fk_off("-- peng:foreign_keyſ".as_bytes()), Ok(false));
         assert_eq!(fk_off(b"-- peng:foreign_keysoff"), Ok(false));
