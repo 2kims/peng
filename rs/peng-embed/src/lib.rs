@@ -10,11 +10,24 @@
 //! in version order. No dependencies beyond `proc_macro` and `peng-core`.
 //!
 //! The argument is one plain string literal (escapes and raw strings
-//! allowed); an absolute path is used as is. Cargo reruns the macro when an
-//! embedded file changes, but not when a file is added to or removed from
-//! the directory: stable Rust has no way for a proc-macro to track a
-//! directory, so touch a source file of the crate (or `cargo clean -p`) to
-//! pick up a new migration.
+//! allowed); an absolute path is used as is. Unlike `peng_core::collect`,
+//! which treats a missing directory as an empty set, the macro makes a
+//! directory that does not exist a compile error, so a mistyped path is not
+//! silently an empty source; an existing directory with no migrations is an
+//! empty `StaticSource`.
+//!
+//! Cargo rebuilds when an embedded file changes, but not when a migration
+//! is added to or removed from the directory: stable Rust gives a
+//! proc-macro no way to track a directory. To rebuild on those too, add a
+//! build script to the crate that uses the macro (the path is relative to
+//! its manifest, like the macro's):
+//!
+//! ```text
+//! // build.rs
+//! fn main() {
+//!     println!("cargo:rerun-if-changed=migrations");
+//! }
+//! ```
 
 mod literal;
 
@@ -39,7 +52,14 @@ pub fn embed_migrations(input: TokenStream) -> TokenStream {
 
 /// The expansion as source text, or the message of the compile error.
 fn expand(input: TokenStream) -> Result<String, String> {
-    let dir = directory(&argument(input)?)?;
+    let arg = argument(input)?;
+    let dir = directory(&arg)?;
+    if let Ok(false) = dir.try_exists() {
+        return Err(format!(
+            "embed_migrations!: directory {arg} (resolved: {}) does not exist",
+            dir.display()
+        ));
+    }
     let migrations = peng_core::collect(&dir).map_err(|e| e.message)?;
 
     let mut code = String::from("::peng_core::StaticSource(&[");
