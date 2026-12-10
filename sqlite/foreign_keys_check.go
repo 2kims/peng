@@ -316,4 +316,3 @@ func fkValueExprs(prefix string, cols []string) string {
 	}
 	return strings.Join(q, ", ")
 }
-
