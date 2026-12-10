@@ -2,6 +2,7 @@
 'use strict'
 
 const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -75,6 +76,30 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 /** The versions in an `applied` list. */
 const versions = list => list.map(m => m.version)
 
+// Starts test/hold-lock.js on `dsn` and waits until it holds the lock: a
+// probe `up` with no migrations and a 1 ms lock timeout fails with `lock`
+// (a zero timeout fails without trying, like an expired Go context). The
+// holder is killed when the test ends.
+async function holdLock (t, dsn) {
+  const child = spawn(process.execPath, [path.join(__dirname, 'hold-lock.js'), dsn], {
+    stdio: ['ignore', 'pipe', 'inherit']
+  })
+  const exited = new Promise(resolve => child.once('exit', resolve))
+  t.after(async () => {
+    child.kill('SIGKILL')
+    await exited
+  })
+  const deadline = Date.now() + 20000
+  for (;;) {
+    const probe = await peng.up({ dsn, migrations: [], lockTimeoutMs: 1 })
+    if (!probe.ok && probe.error.category === 'lock') return child
+    assert.ok(probe.ok, JSON.stringify(probe))
+    assert.equal(child.exitCode, null, 'the lock holder exited early')
+    assert.ok(Date.now() < deadline, 'the lock holder never took the lock')
+    await delay(25)
+  }
+}
+
 module.exports = {
   peng,
   tmpdir,
@@ -87,5 +112,6 @@ module.exports = {
   ENDLESS_SELECT,
   ENDLESS_INSERT,
   delay,
-  versions
+  versions,
+  holdLock
 }

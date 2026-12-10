@@ -1,12 +1,16 @@
-//! The asynchronous operations (`up`, `down`, `status`, `drift`): each
-//! runs on the libuv thread pool and resolves with the JSON object the CLI
-//! would print (contract section 2).
+//! The asynchronous operations. Each resolves with the JSON object the CLI
+//! would print (contract section 2), read through `JSON.parse`.
+//!
+//! `status` and `drift` never wait for the lock and run on the libuv pool.
+//! `up` and `down` can wait for the lock indefinitely, so each runs on a
+//! thread of its own and resolves through a deferred promise: lock waits
+//! never occupy pool threads that `status`, `drift` or other add-ons need.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use napi::Env;
 use napi::ScopedTask;
-use napi::bindgen_prelude::Unknown;
+use napi::bindgen_prelude::{Object, Unknown};
 use peng_core::Error;
 use peng_sqlite::{DirSource, DownOutcome, MemorySource, Migrator, Options, UpOutcome};
 use serde_json::Value;
@@ -22,7 +26,7 @@ pub(crate) enum Command {
     Drift,
 }
 
-/// One operation, moved to a pool thread.
+/// A `status` or `drift`, moved to a pool thread.
 #[derive(Debug)]
 pub struct Operation {
     command: Command,
@@ -52,8 +56,25 @@ impl<'task> ScopedTask<'task> for Operation {
     }
 
     fn resolve(&mut self, env: &'task Env, output: Value) -> napi::Result<Unknown<'task>> {
-        env.to_js_value(&output)
+        crate::json::to_js(env, &output)
     }
+}
+
+/// Starts an `up` or `down` on a thread of its own and returns its promise.
+pub(crate) fn spawn<'e>(env: &'e Env, command: Command, input: Parsed) -> napi::Result<Object<'e>> {
+    let (deferred, promise) = env.create_deferred()?;
+    std::thread::Builder::new()
+        .name(format!("peng-node-{command:?}").to_lowercase())
+        .spawn(
+            move || match guard(move || run(command, input).to_string()) {
+                Ok(text) => deferred.resolve(move |env: Env| crate::json::parse(&env, text)),
+                Err(msg) => deferred.reject(napi::Error::from_reason(msg)),
+            },
+        )
+        .map_err(|e| {
+            napi::Error::from_reason(format!("peng-node: start {command:?} thread: {e}"))
+        })?;
+    Ok(promise)
 }
 
 /// Runs `f`, turning a panic into an error: a panic must not unwind across

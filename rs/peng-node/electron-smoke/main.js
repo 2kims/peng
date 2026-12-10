@@ -21,6 +21,10 @@ const path = require('node:path')
 
 const PREFIX = '[peng-smoke]'
 
+// The bundle ships exactly these migrations. Fixed here, not derived from
+// the directory, so a packaging error that ships fewer (or none) fails.
+const EXPECTED = ['001', '002', '003']
+
 // The migrations ship with the app: read them into memory as
 // { version, name, up, down } with Buffer bodies, as an app would bundle
 // them.
@@ -56,19 +60,23 @@ async function smoke () {
     path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'peng-electron-')), 'app.db')
   console.log(`${PREFIX} database ${db}`)
   const migrations = bundledMigrations()
+  check(migrations.length === EXPECTED.length && migrations.every(m => m.up && m.down),
+    `the bundle holds ${EXPECTED.length} complete migrations`, migrations.map(m => m.version))
   const o = { dsn: db, migrations }
 
   const up = await peng.up(o)
   console.log(`${PREFIX} up: ${JSON.stringify(up)}`)
   check(up.ok === true, 'up succeeded', up.error)
-  check(JSON.stringify(up.applied.map(m => m.version)) === JSON.stringify(migrations.map(m => m.version)),
-    'up applied every bundled migration', up.applied)
+  check(up.applied.length === EXPECTED.length &&
+    JSON.stringify(up.applied.map(m => m.version)) === JSON.stringify(EXPECTED),
+    `up applied the ${EXPECTED.length} bundled migrations`, up.applied)
 
   const checked = { ...o, dsn: `file:${db}?_pragma=integrity_check(1)&_pragma=quick_check(1)` }
   const status = await peng.status(checked)
   console.log(`${PREFIX} status: ${JSON.stringify(status)}`)
   check(status.ok === true, 'status with PRAGMA integrity_check and quick_check succeeded', status.error)
-  check(status.migrations.every(m => m.applied && m.applied_checksum === m.current_checksum),
+  check(status.migrations.length === EXPECTED.length &&
+    status.migrations.every(m => m.applied && m.applied_checksum === m.current_checksum),
     'status reports every migration applied with its checksum', status.migrations)
 
   const drift = await peng.drift(o)
