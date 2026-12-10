@@ -30,7 +30,7 @@ import (
 // liveDSN must be a URL-style DSN (postgres://...). Keyword-style
 // DSNs (host=... dbname=...) are not supported by this helper —
 // pass --scratch-dsn explicitly when using one.
-func WithAutoScratch(ctx context.Context, liveDSN string, fn func(scratchDSN string) error) error {
+func WithAutoScratch(ctx context.Context, liveDSN string, fn func(scratchDSN string) error) (retErr error) {
 	u, err := url.Parse(liveDSN)
 	if err != nil {
 		return fmt.Errorf("auto-scratch: parse live DSN: %w", err)
@@ -61,25 +61,25 @@ func WithAutoScratch(ctx context.Context, liveDSN string, fn func(scratchDSN str
 		return fmt.Errorf("auto-scratch: create scratch database %q: %w", scratchName, err)
 	}
 
-	// defer the drop. Ignore drop errors (best effort) but log them
-	// for diagnostic value via the returned err if fn succeeded.
-	var dropErr error
+	// Drop the scratch database on the way out, even if fn failed or
+	// ctx was cancelled: cleanup gets its own short-lived context so a
+	// cancelled request doesn't leave the database behind. A drop
+	// failure is reported only when fn itself succeeded.
 	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
 		// Best effort: kill any lingering connections to scratch
 		// (pg refuses DROP DATABASE with active connections).
-		_, _ = maintPool.Exec(ctx,
+		_, _ = maintPool.Exec(cleanupCtx,
 			`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
 			scratchName,
 		)
-		if _, err := maintPool.Exec(ctx, fmt.Sprintf("DROP DATABASE IF EXISTS %q", scratchName)); err != nil {
-			dropErr = fmt.Errorf("auto-scratch: drop scratch database %q: %w", scratchName, err)
+		if _, err := maintPool.Exec(cleanupCtx, fmt.Sprintf("DROP DATABASE IF EXISTS %q", scratchName)); err != nil && retErr == nil {
+			retErr = fmt.Errorf("auto-scratch: drop scratch database %q: %w", scratchName, err)
 		}
 	}()
 
-	if err := fn(scratchDSN); err != nil {
-		return err
-	}
-	return dropErr
+	return fn(scratchDSN)
 }
 
 // generateScratchName returns a unique scratch database name with a

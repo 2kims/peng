@@ -10,6 +10,7 @@ func TestDialectFromDSN(t *testing.T) {
 		"postgres://u:p@localhost:5432/db?sslmode=disable": DialectPostgres,
 		"postgresql://localhost/db":                        DialectPostgres,
 		"host=localhost dbname=app user=me":                DialectPostgres,
+		"user=app application_name=client.db":              DialectPostgres,
 		"sqlite:dev.db":                                    DialectSQLite,
 		"sqlite:///abs/dev.db":                             DialectSQLite,
 		"sqlite3:dev.db":                                   DialectSQLite,

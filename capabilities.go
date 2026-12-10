@@ -25,7 +25,9 @@ type Describer interface {
 type SQLRunner interface {
 	// RunSQL runs sql and returns at most rowLimit rows (rowLimit <= 0
 	// means the caller's default has already been applied; treat it
-	// as unlimited). Database errors are returned as *SQLError.
+	// as unlimited). Database errors are returned as *SQLError. On
+	// success the result is never nil, even for statements that return
+	// no rows (then Columns and Rows are empty).
 	RunSQL(ctx context.Context, sql string, rowLimit int) (*SQLResult, error)
 }
 

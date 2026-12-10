@@ -3,6 +3,7 @@ package peng
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -77,7 +78,7 @@ func (c Config) Validate() error {
 // DialectFromDSN infers the dialect from a connection string, for
 // callers that receive a DSN without a peng.yaml (for example
 // `peng serve --live-dsn`). postgres:// and postgresql:// URLs and
-// keyword DSNs containing host= or dbname= are Postgres; sqlite:,
+// libpq keyword/value DSNs ("host=... dbname=...") are Postgres; sqlite:,
 // sqlite3: and file: URLs, and paths ending in .db, .sqlite or
 // .sqlite3, are SQLite.
 func DialectFromDSN(dsn string) (string, error) {
@@ -90,7 +91,9 @@ func DialectFromDSN(dsn string) (string, error) {
 		return DialectPostgres, nil
 	case strings.HasPrefix(lower, "sqlite:"), strings.HasPrefix(lower, "sqlite3:"), strings.HasPrefix(lower, "file:"):
 		return DialectSQLite, nil
-	case strings.Contains(lower, "host=") || strings.Contains(lower, "dbname="):
+	case keywordDSN.MatchString(d):
+		// libpq keyword/value form ("user=app dbname=x ..."), even when
+		// a value happens to end in .db.
 		return DialectPostgres, nil
 	}
 	path := lower
@@ -104,6 +107,10 @@ func DialectFromDSN(dsn string) (string, error) {
 	}
 	return "", fmt.Errorf("peng: cannot infer dialect from DSN %q (use postgres://..., sqlite:<path> or file:<path>)", redactDSN(d))
 }
+
+// keywordDSN matches a libpq keyword/value connection string: it
+// starts with key=value.
+var keywordDSN = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\s*=`)
 
 // redactDSN hides a password in URL-style DSNs for error messages.
 func redactDSN(dsn string) string {

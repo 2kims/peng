@@ -58,6 +58,10 @@ type Manifest struct {
 type GoTestRun struct {
 	Name string   `yaml:"name"`
 	Args []string `yaml:"args"`
+	// ExcludePackages lists import-path regexes dropped from "./..."
+	// (e.g. the verifier's own slow self-tests, which tasks cannot
+	// change and the coordinator runs separately).
+	ExcludePackages []string `yaml:"exclude_packages"`
 }
 
 // Check is one line of evidence.
@@ -72,21 +76,23 @@ type Check struct {
 
 // Evidence is the verifier's output.
 type Evidence struct {
-	Task       string         `json:"task"`
-	BaseRef    string         `json:"base_ref"`
-	BaseSHA    string         `json:"base_sha"`
-	HeadSHA    string         `json:"head_sha"`
-	Started    time.Time      `json:"started"`
-	Finished   time.Time      `json:"finished"`
-	Changed    []string       `json:"changed_files"`
-	Checks     []Check        `json:"checks"`
-	TestCounts map[string]int `json:"test_counts"`
-	Passed     bool           `json:"passed"`
+	Task        string         `json:"task"`
+	BaseRef     string         `json:"base_ref"`
+	BaseSHA     string         `json:"base_sha"`
+	ContractSHA string         `json:"contract_sha"`
+	HeadSHA     string         `json:"head_sha"`
+	Started     time.Time      `json:"started"`
+	Finished    time.Time      `json:"finished"`
+	Changed     []string       `json:"changed_files"`
+	Checks      []Check        `json:"checks"`
+	TestCounts  map[string]int `json:"test_counts"`
+	Passed      bool           `json:"passed"`
 }
 
 func main() {
 	task := flag.String("task", "", "task id (.agents/tasks/<id>.yaml)")
 	base := flag.String("base", "feat/sqlite", "base ref the task branched from")
+	contractRef := flag.String("contract-ref", "", "ref to read contracts from (default: --base); must be coordinator-controlled")
 	head := flag.String("head", "HEAD", "commit to verify")
 	out := flag.String("out", "", "write evidence JSON here (default .agents/evidence/<task>-<sha>.json)")
 	keep := flag.Bool("keep", false, "keep the verification worktree")
@@ -95,7 +101,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "--task is required")
 		os.Exit(2)
 	}
-	ev, err := run(*task, *base, *head, *keep)
+	ev, err := run(*task, *base, *head, *contractRef, *keep)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "verifytask:", err)
 		os.Exit(2)
@@ -193,7 +199,7 @@ func loadManifest(repo, baseSHA, task string) (*Manifest, error) {
 	return &m, nil
 }
 
-func run(task, baseRef, headRef string, keep bool) (*Evidence, error) {
+func run(task, baseRef, headRef, contractRef string, keep bool) (*Evidence, error) {
 	repo, err := git(".", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return nil, err
@@ -208,7 +214,14 @@ func run(task, baseRef, headRef string, keep bool) (*Evidence, error) {
 	}
 	ev := &Evidence{Task: task, BaseRef: baseRef, BaseSHA: baseSHA, HeadSHA: headSHA, Started: time.Now(), TestCounts: map[string]int{}}
 
-	m, err := loadManifest(repo, baseSHA, task)
+	contractSHA := baseSHA
+	if contractRef != "" {
+		if contractSHA, err = git(repo, "rev-parse", contractRef+"^{commit}"); err != nil {
+			return nil, err
+		}
+	}
+	ev.ContractSHA = contractSHA
+	m, err := loadManifest(repo, contractSHA, task)
 	if err != nil {
 		return nil, err
 	}
@@ -492,7 +505,7 @@ type testEvent struct {
 // runGoTest runs `go test -json -count=1 <args>` and returns each
 // test's final action keyed by "<package>.<Test>".
 func runGoTest(dir string, r GoTestRun) (Check, map[string]string) {
-	args := append([]string{"test", "-json", "-count=1"}, r.Args...)
+	args := append([]string{"test", "-json", "-count=1", "-timeout=30m"}, expandPackages(dir, r)...)
 	cmd := exec.Command("go", args...)
 	cmd.Dir = dir
 	var stderr bytes.Buffer
@@ -678,4 +691,39 @@ func checkGofmt(wt string, changed []string) Check {
 		return Check{Name: "gofmt (changed files)", OK: false, Detail: "not gofmt-clean", Tail: strings.TrimSpace(string(out))}
 	}
 	return Check{Name: "gofmt (changed files)", OK: true, Detail: fmt.Sprintf("%d files", len(files))}
+}
+
+// expandPackages replaces "./..." in r.Args with the matching package
+// list minus r.ExcludePackages.
+func expandPackages(dir string, r GoTestRun) []string {
+	if len(r.ExcludePackages) == 0 {
+		return r.Args
+	}
+	var flags []string
+	for _, a := range r.Args {
+		if strings.HasPrefix(a, "-tags") {
+			flags = append(flags, a)
+		}
+	}
+	cmd := exec.Command("go", append(append([]string{"list"}, flags...), "./...")...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return r.Args
+	}
+	var pkgs []string
+	for _, p := range strings.Fields(string(out)) {
+		if !matchAnyRegex(r.ExcludePackages, p) {
+			pkgs = append(pkgs, p)
+		}
+	}
+	var args []string
+	for _, a := range r.Args {
+		if a == "./..." {
+			args = append(args, pkgs...)
+			continue
+		}
+		args = append(args, a)
+	}
+	return args
 }

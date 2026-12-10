@@ -123,7 +123,7 @@ func (f *fixture) commit(msg string) {
 func (f *fixture) verify() *Evidence {
 	f.t.Helper()
 	f.t.Chdir(f.dir)
-	ev, err := run("T", "base", "HEAD", false)
+	ev, err := run("T", "base", "HEAD", "", false)
 	if err != nil {
 		f.t.Fatal(err)
 	}

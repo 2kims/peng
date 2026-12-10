@@ -147,3 +147,38 @@ func TestOpen_CreateAndMissing(t *testing.T) {
 	}
 	_ = db2.Close()
 }
+
+func TestNormalizeDSN_Idempotent(t *testing.T) {
+	base := t.TempDir()
+	for _, in := range []string{
+		"dev.db",
+		"sqlite:we ird#na%me.db",
+		"file:sub/dir/app.db?_time_format=sqlite",
+		"app#dev.db?_pragma=foreign_keys(0)",
+	} {
+		once, err := NormalizeDSN(in, base)
+		if err != nil {
+			t.Fatalf("NormalizeDSN(%q): %v", in, err)
+		}
+		twice, err := NormalizeDSN(once, "/somewhere/else")
+		if err != nil {
+			t.Fatalf("NormalizeDSN(normalized %q): %v", once, err)
+		}
+		if once != twice {
+			t.Errorf("not idempotent for %q:\n once  %s\n twice %s", in, once, twice)
+		}
+	}
+}
+
+func TestNormalizeDSN_FileURIIsPercentDecoded(t *testing.T) {
+	base := t.TempDir()
+	base, _ = filepath.EvalSymlinks(base)
+	got, err := NormalizeDSN("file:my%20app.db", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := Path(got)
+	if want := filepath.Join(base, "my app.db"); p != want {
+		t.Errorf("path = %q, want %q", p, want)
+	}
+}

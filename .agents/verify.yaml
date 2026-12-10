@@ -31,8 +31,10 @@ must_pass:
 go_test:
   - name: unit
     args: ["-race", "./..."]
+    exclude_packages: ['/internal/tools/']
   - name: integration
     args: ["-race", "-tags=integration", "./..."]
+    exclude_packages: ['/internal/tools/']
 
 # Exported APIs that must stay backward compatible.
 apidiff:

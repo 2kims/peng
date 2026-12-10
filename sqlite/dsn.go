@@ -37,8 +37,11 @@ var ErrDatabaseNotFound = errors.New("peng/sqlite: database file does not exist"
 //
 // Accepted inputs: sqlite:<path>, sqlite://<path>, sqlite3:<path>,
 // file:<path>, file://<path> (each optionally followed by ?params),
-// or a bare path. The path is taken literally (no percent-decoding);
-// a '?' always starts the parameters. A relative path is resolved against baseDir (the
+// or a bare path. A file: path is a SQLite URI and is percent-decoded;
+// other forms are taken literally. A '?' always starts the parameters.
+// NormalizeDSN is idempotent: normalizing its own output returns it
+// unchanged, so a normalized DSN can be passed between processes
+// (for example to `peng serve --live-dsn`) safely. A relative path is resolved against baseDir (the
 // project root; "" means the current directory), so every process
 // (CLI, `peng serve`, the seed-runner) opens the same file no matter
 // where it was started.
@@ -60,6 +63,16 @@ func NormalizeDSN(dsn, baseDir string) (string, error) {
 	for _, scheme := range []string{"sqlite3://", "sqlite://", "sqlite3:", "sqlite:", "file://", "file:"} {
 		if strings.HasPrefix(lower, scheme) {
 			path = path[len(scheme):]
+			if strings.HasPrefix(scheme, "file:") {
+				// file: DSNs are SQLite URIs, whose paths are
+				// percent-encoded. Decoding them makes NormalizeDSN
+				// idempotent: its own output round-trips unchanged.
+				decoded, err := url.PathUnescape(path)
+				if err != nil {
+					return "", fmt.Errorf("peng/sqlite: decode file: URI path %q: %w", path, err)
+				}
+				path = decoded
+			}
 			break
 		}
 	}
