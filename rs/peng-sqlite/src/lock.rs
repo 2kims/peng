@@ -70,12 +70,14 @@ pub(crate) fn acquire(
     let deadline = timeout.and_then(|t| Instant::now().checked_add(t));
     let path = lock_path(db_path);
     if let Some(dir) = path.parent() {
-        create_dirs(dir).map_err(|e| {
+        // As Go: the path is the component os.MkdirAll reports
+        // (contract 4), not the sidecar.
+        mkdir_all(dir).map_err(|(component, e)| {
             lock_error(
-                &path,
+                &component,
                 format!(
                     "peng/sqlite: create lock directory: mkdir {}: {e}",
-                    dir.display()
+                    component.display()
                 ),
                 false,
             )
@@ -144,16 +146,38 @@ fn open_sidecar(sidecar: &Path) -> io::Result<File> {
     }
 }
 
-/// `os.MkdirAll(dir, 0o755)`.
-fn create_dirs(dir: &Path) -> io::Result<()> {
+/// Go `os.MkdirAll(dir, 0o755)`. On failure, the component that failed
+/// (what Go's `*PathError` names) and the error: a component that exists
+/// and is not a directory is `not a directory` (a file, or a symlink to
+/// one, anywhere in the chain); otherwise the parent is made first, then
+/// the directory, where a failure is forgiven if a directory exists after
+/// all (made concurrently). The empty path is Go's `.`, which exists.
+fn mkdir_all(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
+    if dir.as_os_str().is_empty() {
+        return Ok(());
+    }
+    if let Ok(meta) = std::fs::metadata(dir) {
+        if meta.is_dir() {
+            return Ok(());
+        }
+        return Err((dir.to_path_buf(), io::ErrorKind::NotADirectory.into()));
+    }
+    if let Some(parent) = dir.parent() {
+        mkdir_all(parent)?;
+    }
     let mut b = std::fs::DirBuilder::new();
-    b.recursive(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
         b.mode(0o755);
     }
-    b.create(dir)
+    b.create(dir).or_else(|e| {
+        if std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
+            Ok(())
+        } else {
+            Err((dir.to_path_buf(), e))
+        }
+    })
 }
 
 fn wait_error(sidecar: &Path, cancelled: bool) -> Error {
@@ -891,23 +915,47 @@ mod tests {
     fn lock_directory_error() {
         let _serial = serial();
         let dir = tempdir();
-        // The database's directory is a regular file.
-        let file = dir.path().join("file");
+        let file = dir.path().join("f");
         std::fs::write(&file, b"").expect("write");
-        let db = file.join("sub").join("app.db");
-        let sidecar = lock_path(&db);
-        let err = acquire_forever(&db).expect_err("mkdir under a file");
-        assert_eq!(err.category, Category::Lock);
-        assert!(
-            err.message
-                .starts_with("peng/sqlite: create lock directory: "),
-            "{}",
-            err.message
-        );
-        assert_eq!(
-            err.fields.path.as_deref(),
-            Some(&*sidecar.to_string_lossy())
-        );
-        assert_eq!(err.fields.cancelled, Some(false));
+        // As Go's os.MkdirAll, the error names the component that is not
+        // a directory, not the sidecar.
+        let check = |db: &Path, component: &Path, why: &str| {
+            let err = acquire_forever(db).expect_err("mkdir through a file");
+            assert_eq!(err.category, Category::Lock);
+            assert_eq!(
+                err.message,
+                format!(
+                    "peng/sqlite: create lock directory: mkdir {}: {why}",
+                    component.display()
+                )
+            );
+            assert_eq!(
+                err.fields.path.as_deref(),
+                Some(&*component.to_string_lossy())
+            );
+            assert_eq!(err.fields.cancelled, Some(false));
+        };
+        // The database's directory is a file (resolved, as it exists).
+        check(&file.join("app.db"), &real(&file), "not a directory");
+        // A file further up the chain (the path stays unresolved).
+        check(&file.join("sub/deeper/app.db"), &file, "not a directory");
+        assert!(file.is_file(), "the file was replaced");
+
+        #[cfg(unix)]
+        {
+            // A dangling symlink in the chain: Mkdir fails with EEXIST and
+            // Lstat finds no directory, so Mkdir's own error is reported.
+            let root = real(dir.path());
+            let link = root.join("dangling");
+            std::os::unix::fs::symlink(root.join("nowhere"), &link).expect("symlink");
+            let err = acquire_forever(&link.join("app.db")).expect_err("mkdir over a symlink");
+            assert_eq!(err.fields.path.as_deref(), Some(&*link.to_string_lossy()));
+            let prefix = format!(
+                "peng/sqlite: create lock directory: mkdir {}: ",
+                link.display()
+            );
+            assert!(err.message.starts_with(&prefix), "{}", err.message);
+            assert!(!root.join("nowhere").exists(), "followed the dangling link");
+        }
     }
 }
