@@ -173,8 +173,16 @@ fn fixture_corpus_passes_on_oracle() {
     cases.extend(run_scenarios(&o, &fixture("good"), None).expect("scenarios"));
     let failed = failures(&cases);
     assert!(failed.is_empty(), "{}", failed.join("\n"));
-    let expected = if cfg!(windows) { 21 } else { 22 };
-    assert_eq!(cases.len(), expected);
+    // 22 cases; dsn/relative-without-base-dir is unix-only.
+    assert!(
+        cases.len() == 22
+            || (cases.len() == 21
+                && !cases
+                    .iter()
+                    .any(|c| c.kind == "dsn" && c.id.starts_with("relative"))),
+        "{} cases",
+        cases.len()
+    );
     // Digests are deterministic across runs (fresh roots, timestamps).
     let mut again = run_vectors(&o, &fixture("good"), &[]).expect("vectors");
     again.extend(run_scenarios(&o, &fixture("good"), None).expect("scenarios"));
@@ -364,17 +372,15 @@ fn crash_and_bad_stdout_are_engine_errors() {
         json!({"kind": "checksum", "id": "b", "input_b64": "eA=="}),
     ];
     let timeout = Duration::from_secs(2);
-    let mut modes = vec![
+    let modes = [
         "silent",
         "two-lines",
         "not-json",
         "no-newline",
         "exit3",
+        "abort",
         "hang",
     ];
-    if cfg!(unix) {
-        modes.push("abort");
-    }
     for mode in modes {
         let e = fake(mode, timeout);
         let start = Instant::now();
@@ -406,18 +412,26 @@ fn crash_and_bad_stdout_are_engine_errors() {
     // The runner turns an engine error into a failed run: no results.
     assert!(run_vectors(&fake("not-json", timeout), &fixture("good"), &["checksum"]).is_err());
     assert!(run_scenarios(&fake("silent", timeout), &fixture("good"), None).is_err());
-    // And the binary exits 1 on `digest` without printing digest lines.
-    if cfg!(unix) {
-        let script = fixture("fake-engine.js");
-        let out = Command::new(env!("CARGO_BIN_EXE_peng-conformance"))
-            .args(["digest", "--engine"])
-            .arg(format!("cmd:{}", script.display()))
-            .arg("--corpus")
-            .arg(fixture("good"))
-            .env("FAKE_ENGINE_MODE", "two-lines")
-            .output()
-            .unwrap();
+    // And the binary exits 1 on `digest` without printing digest lines:
+    // here the "engine" is peng-conformance itself, which answers
+    // `vectors --stdio` and `up` with a usage message on stderr only.
+    let me = env!("CARGO_BIN_EXE_peng-conformance");
+    for kinds in ["checksum", "scenario"] {
+        let out = conformance(&[
+            "digest",
+            "--engine",
+            &format!("cmd:{me}"),
+            "--corpus",
+            &fixture("good").to_string_lossy(),
+            "--kinds",
+            kinds,
+        ]);
         assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
         assert_eq!(text(&out.stdout), "");
+        assert!(
+            text(&out.stderr).contains("engine cmd: "),
+            "{}",
+            text(&out.stderr)
+        );
     }
 }

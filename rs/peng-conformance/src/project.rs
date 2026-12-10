@@ -10,8 +10,11 @@ pub(crate) const ROOT: &str = "$ROOT";
 /// The placeholder that replaces a parseable `applied_at`.
 pub(crate) const TS: &str = "$TS";
 
+/// Whether the Windows backslash rule applies on this platform.
+pub(crate) const WINDOWS: bool = cfg!(windows);
+
 pub(crate) fn project(result: &Value, roots: &[String]) -> Value {
-    project_with(result, roots, cfg!(windows))
+    project_with(result, roots, WINDOWS)
 }
 
 /// [`project`] with the Windows backslash rule switched by `windows`, so
@@ -279,12 +282,14 @@ mod tests {
     #[test]
     fn windows_backslash_rule() {
         let input = json!({"path": "/var/t/case\\db\\app.db", "other": "a\\b"});
-        let got = project(&input, &roots());
-        if cfg!(windows) {
-            assert_eq!(got, json!({"path": "$ROOT/db/app.db", "other": "a\\b"}));
+        // `project` applies the rule exactly on Windows.
+        let want = if WINDOWS {
+            json!({"path": "$ROOT/db/app.db", "other": "a\\b"})
         } else {
-            assert_eq!(got, json!({"path": "$ROOT\\db\\app.db", "other": "a\\b"}));
-        }
+            json!({"path": "$ROOT\\db\\app.db", "other": "a\\b"})
+        };
+        assert_eq!(project(&input, &roots()), want);
+        assert_eq!(WINDOWS, std::env::consts::OS == "windows");
         // Both behaviors, on every platform.
         assert_eq!(
             project_with(&input, &roots(), true),
