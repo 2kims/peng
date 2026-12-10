@@ -32,18 +32,23 @@ func recordServeOpens(t *testing.T, passThrough bool) *[]fileConfig {
 
 var errStopServe = errors.New("test: stop before opening a database")
 
+// stoppedCtx is an already cancelled context: runServe builds the
+// provider and starts its transports, then returns nil at once.
+func stoppedCtx() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}
+
 func TestServe_LiveDSNSQLiteGoesThroughOpenProvider(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 
 	t.Run("sqlite: DSN is inferred and reaches openSQLiteProvider", func(t *testing.T) {
 		seen := recordServeOpens(t, true)
-		err := runServe(context.Background(), []string{"--http", "127.0.0.1:0", "--live-dsn", "sqlite:data/app.db"})
-		if err == nil || !strings.Contains(err.Error(), "sqlite provider is not available yet") {
-			t.Fatalf("expected the sqlite not-available error, got %v", err)
-		}
-		if strings.Contains(err.Error(), "pgx") || strings.Contains(err.Error(), "parse") {
-			t.Fatalf("sqlite DSN went to the Postgres driver: %v", err)
+		err := runServe(stoppedCtx(), []string{"--http", "127.0.0.1:0", "--live-dsn", "sqlite:data/app.db"})
+		if err != nil {
+			t.Fatalf("serve with a sqlite --live-dsn: %v", err)
 		}
 		if len(*seen) != 1 {
 			t.Fatalf("openProvider calls = %d, want 1", len(*seen))
@@ -62,13 +67,18 @@ func TestServe_LiveDSNSQLiteGoesThroughOpenProvider(t *testing.T) {
 		if cfg.MigrationsDir != peng.DefaultMigrationsDir {
 			t.Fatalf("migrations dir = %q", cfg.MigrationsDir)
 		}
+		// Starting the server opens the provider lazily: the database
+		// is not created.
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("serve created the database %s (err %v)", path, err)
+		}
 	})
 
 	t.Run("--dialect overrides inference", func(t *testing.T) {
 		seen := recordServeOpens(t, true)
-		err := runServe(context.Background(), []string{"--http", "127.0.0.1:0", "--live-dsn", "data/app.bin", "--dialect", "sqlite", "--migrations-dir", "m"})
-		if err == nil || !strings.Contains(err.Error(), "sqlite provider is not available yet") {
-			t.Fatalf("expected the sqlite not-available error, got %v", err)
+		err := runServe(stoppedCtx(), []string{"--http", "127.0.0.1:0", "--live-dsn", "data/app.bin", "--dialect", "sqlite", "--migrations-dir", "m"})
+		if err != nil {
+			t.Fatalf("serve with --dialect sqlite: %v", err)
 		}
 		if len(*seen) != 1 || (*seen)[0].Dialect != peng.DialectSQLite || (*seen)[0].MigrationsDir != "m" {
 			t.Fatalf("openProvider configs = %+v", *seen)
@@ -91,9 +101,9 @@ func TestServe_LiveDSNSQLiteGoesThroughOpenProvider(t *testing.T) {
 		root := t.TempDir()
 		cfgPath := writeTestConfig(t, root, "dialect: sqlite\ndatabase_url: sqlite:app.db\n")
 		seen := recordServeOpens(t, true)
-		err := runServe(context.Background(), []string{"--http", "127.0.0.1:0", "--config", cfgPath})
-		if err == nil || !strings.Contains(err.Error(), "sqlite provider is not available yet") {
-			t.Fatalf("expected the sqlite not-available error, got %v", err)
+		err := runServe(stoppedCtx(), []string{"--http", "127.0.0.1:0", "--config", cfgPath})
+		if err != nil {
+			t.Fatalf("serve from a sqlite peng.yaml: %v", err)
 		}
 		if len(*seen) != 1 || (*seen)[0].Dialect != peng.DialectSQLite {
 			t.Fatalf("openProvider configs = %+v", *seen)
@@ -181,15 +191,15 @@ func TestServe_LiveDSNAlreadyNormalizedPassesThroughUnchanged(t *testing.T) {
 	t.Cleanup(func() { serveOpenProvider = old })
 	serveOpenProvider = func(ctx context.Context, cfg *fileConfig) (Provider, error) {
 		p, err := openProvider(ctx, cfg)
-		if err != nil && strings.Contains(err.Error(), "sqlite provider is not available yet") {
+		if _, ok := p.(*sqlite.Provider); ok && err == nil {
 			reached = append(reached, *cfg)
 		}
 		return p, err
 	}
 
-	err = runServe(context.Background(), []string{"--http", "127.0.0.1:0", "--live-dsn", normalized})
-	if err == nil || !strings.Contains(err.Error(), "sqlite provider is not available yet") {
-		t.Fatalf("expected the sqlite not-available error, got %v", err)
+	err = runServe(stoppedCtx(), []string{"--http", "127.0.0.1:0", "--live-dsn", normalized})
+	if err != nil {
+		t.Fatalf("serve with a normalized sqlite DSN: %v", err)
 	}
 	if len(reached) != 1 {
 		t.Fatalf("openSQLiteProvider reached %d times, want 1", len(reached))
