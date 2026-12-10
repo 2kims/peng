@@ -74,6 +74,10 @@ type Step struct {
 	Engine string `json:"-"`
 	// LockTimeoutMS adds --lock-timeout-ms to up/down.
 	LockTimeoutMS int `json:"-"`
+	// ReleaseAfterNext (hold_lock) kills the lock holder as soon as the
+	// next engine step ends, so a long hold covers that step however
+	// slowly the machine starts it, and costs no time afterwards.
+	ReleaseAfterNext bool `json:"-"`
 	// Kill turns an up into a run that is SIGKILLed mid-migration (op
 	// "up_kill"); While runs on the side while that up is in flight.
 	While []Step `json:"-"`

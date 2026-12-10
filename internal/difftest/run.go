@@ -84,7 +84,8 @@ type sideRunner struct {
 	pick     func(s *Step) (Engine, string)
 	written  map[string]bool
 	holders  []*exec.Cmd
-	inFlight bool // an up_kill run is in flight: no snapshots (the database is locked)
+	release  []*exec.Cmd // holders to kill when the next engine step ends
+	inFlight bool        // an up_kill run is in flight: no snapshots (the database is locked)
 }
 
 // probeDir is the case-root-relative directory of the probe
@@ -216,7 +217,7 @@ func (r *sideRunner) runStep(ctx context.Context, i int, s *Step) (StepResult, e
 		}
 		res.Snap = r.snap(ctx)
 	case "hold_lock":
-		if err := r.holdLock(ctx, s.MS); err != nil {
+		if err := r.holdLock(ctx, s.MS, s.ReleaseAfterNext); err != nil {
 			return res, err
 		}
 	case "assert":
@@ -246,6 +247,12 @@ func (r *sideRunner) runStep(ctx context.Context, i int, s *Step) (StepResult, e
 		}
 	default:
 		return res, fmt.Errorf("unknown op %q", s.Op)
+	}
+	if s.IsEngineStep() {
+		for _, h := range r.release {
+			_ = h.Process.Kill()
+		}
+		r.release = nil
 	}
 	return res, nil
 }
@@ -429,7 +436,7 @@ func (r *sideRunner) execSQL(ctx context.Context, q string) error {
 
 // holdLock starts the lockholder on the case database and returns once
 // it holds the lock.
-func (r *sideRunner) holdLock(ctx context.Context, ms int) error {
+func (r *sideRunner) holdLock(ctx context.Context, ms int, releaseAfterNext bool) error {
 	if r.cfg.Lockholder == "" {
 		return errors.New("no lockholder binary configured")
 	}
@@ -442,6 +449,9 @@ func (r *sideRunner) holdLock(ctx context.Context, ms int) error {
 		return err
 	}
 	r.holders = append(r.holders, cmd)
+	if releaseAfterNext {
+		r.release = append(r.release, cmd)
+	}
 	return nil
 }
 

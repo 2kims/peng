@@ -48,7 +48,17 @@ func checkVersion(t *testing.T, goe, rust Engine, tr *Tracker) {
 	if gv.SQLiteVersion != rv.SQLiteVersion {
 		diffs = append(diffs, Difference{Case: "version", Surface: SurfaceJSON, Op: "version", Path: "sqlite_version", A: gv.SQLiteVersion, B: rv.SQLiteVersion})
 	}
-	diffValues("compile_options", toJSONValue(gv.CompileOptions), toJSONValue(rv.CompileOptions), true, true, func(p, a, b string) {
+	// Compile options are a set: compare by option name (the part before
+	// "="), so one missing option is one difference, not a shifted list.
+	options := func(list []string) map[string]string {
+		m := map[string]string{}
+		for _, o := range list {
+			name, _, _ := strings.Cut(o, "=")
+			m[name] = o
+		}
+		return m
+	}
+	compareStringMaps("compile_options", options(gv.CompileOptions), options(rv.CompileOptions), func(p, a, b string) {
 		diffs = append(diffs, Difference{Case: "version", Surface: SurfaceJSON, Op: "version", Path: p, A: a, B: b})
 	})
 	for _, d := range tr.Unlisted(diffs) {

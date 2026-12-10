@@ -103,12 +103,12 @@ func InteropCases() []*Case {
 	lock.step(Step{Op: "mkdir", Path: "real"}).
 		step(Step{Op: "symlink", Path: "link", Target: "real"}).
 		mig("1", "t", "CREATE TABLE t (x);\n", "DROP TABLE t;\n").
-		step(Step{Op: "hold_lock", MS: 1500}).
+		step(Step{Op: "hold_lock", MS: 60000, ReleaseAfterNext: true}).
 		step(Step{Op: "up", Engine: "b", LockTimeoutMS: 200}).
 		run("b", "status").
 		step(Step{Op: "hold_lock", MS: 300}).
 		run("b", "up").
-		step(Step{Op: "hold_lock", MS: 1500}).
+		step(Step{Op: "hold_lock", MS: 60000, ReleaseAfterNext: true}).
 		step(Step{Op: "down", Engine: "a", LockTimeoutMS: 200}).
 		run("a", "status")
 	lock.c.Platform = "unix"
