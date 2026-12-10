@@ -27,7 +27,7 @@ not change.
 | D10 | `peng adopt --mode=baseline` (and `--mode=auto` falling back to baseline) is Postgres-only; the CLI checks the provider's `Dialect()` and fails with a clear message for SQLite. `--mode=import` works for both. | Scope. |
 | D11 | `peng init --dialect=sqlite` scaffolds `dialect: sqlite` and pins `modernc.org/sqlite` in `.peng/go.mod`. Default stays `postgres` (byte-identical output). | Postgres scaffolds must not change. |
 
-> **D3 implementation note (task A):** "new" violations are compared by count per (child table, parent table) pair, not row by row, because a table rebuild may renumber rowids. So a migration that fixes one orphan and creates another in the same pair is not caught. The coordinator accepted this trade-off.
+> **D3 implementation note:** violations are compared as a multiset keyed by (child table, parent table, FK id, FK column values), not by rowid, so a table rebuild that renumbers rowids does not flag pre-existing orphans, while a migration that swaps one orphan for another is still caught. (An earlier per-table-pair count comparison was rejected after the hidden acceptance tests caught that gap.)
 
 ## Frozen interfaces (P1-0)
 
