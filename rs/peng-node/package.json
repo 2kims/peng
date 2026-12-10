@@ -1,0 +1,21 @@
+{
+  "name": "peng-node",
+  "version": "0.1.0",
+  "description": "peng's Rust SQLite migration engine as a Node-API add-on for Node and Electron",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "peng_node.node"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "cargo build -p peng-node",
+    "test": "node --test test/"
+  }
+}
