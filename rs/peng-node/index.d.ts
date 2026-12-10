@@ -5,11 +5,14 @@
 // failures resolve with `ok: false`; only misuse (bad argument types)
 // throws or rejects.
 
+/** Bytes taken as-is (Buffer is a Uint8Array). */
+export type Bytes = Buffer | Uint8Array | ArrayBufferView
+
 export interface MigrationInput {
   version: string
   name: string
-  up: Buffer | string
-  down: Buffer | string
+  up: Bytes | string
+  down: Bytes | string
 }
 
 export interface Options {
@@ -111,11 +114,12 @@ export function down(o: Options, signal?: AbortSignal): Promise<DownResult>
 /** Never creates the database and never takes the lock. */
 export function status(o: Options): Promise<StatusResult>
 export function drift(o: Options): Promise<DriftResult>
-export function validate(label: string, sql: Buffer | string): ValidateResult
+export function validate(label: string, sql: Bytes | string): ValidateResult
 export function normalizeDsn(dsn: string, baseDir?: string): NormalizeDsnResult
 export function engineInfo(): EngineInfo
 /**
  * One request of the vectors protocol (contract section 7) answered in
  * process. Used by the conformance shim; not a stable product API.
  */
-export function vector(request: Record<string, unknown>): Record<string, unknown>
+/** Any JSON value; a non-object gets a protocol usage response, as `vectors --stdio` gives. Throws TypeError only when the argument is missing. */
+export function vector(request: unknown): Record<string, unknown>
