@@ -97,7 +97,7 @@ Steps (`op`):
 | `write` | `path`, `body_b64` | create or overwrite a file (parent directories created) |
 | `delete` | `path` | remove a file |
 | `mkdir` | `path` | create a directory |
-| `symlink` | `path`, `target` | create a symlink (unix scenarios only) |
+| `symlink` | `path`, `target` | create a symlink, parent directories created (unix scenarios only) |
 | `chmod` | `path`, `mode` (octal string) | unix scenarios only |
 | `exec_sql` | `sql_b64` | run SQL on the database out of band, through the runner's own SQLite connection (foreign keys on, no transaction added) |
 | `up` | `out_of_order?` (`error`/`warn`), `expect` | engine command |

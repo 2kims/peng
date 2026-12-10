@@ -389,7 +389,7 @@ func validateCmd(flags map[string]string) result {
 		return failure("validate", Error{Category: CatMigrationsDir, Message: fmt.Sprintf("read %s: %v", flags["file"], err), Path: flags["file"]})
 	}
 	if err := sqlite.ValidateMigrationSQL(flags["label"], string(body)); err != nil {
-		return failure("validate", classify(err, flags["label"]))
+		return failure("validate", classifyLabeled(err, flags["label"]))
 	}
 	return success("validate", nil)
 }

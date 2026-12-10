@@ -188,7 +188,7 @@ var dirNames = []string{
 var dirSeps = []string{" ", "", "\t", "  ", "\f", "\r", "\v", " ", " ", ":", "_", "\xff"}
 var dirValues = []string{
 	"off", "OFF", "Off", "on", "ON", "of", "", "offf", "o", "0", "false", "off please", "off\xff", "ſ",
-	"\"x\\", "\x00", "\x7f", "​", "́off", "ü", "日本", "\U0001f600", "\a\b", "offſ",
+	"\"x\\", "\x00", "\x7f", "\u200b", "́off", "ü", "日本", "\U0001f600", "\a\b", "offſ",
 }
 var dirTails = []string{"", "", "", " ", "\t", "\v", " ", "　", "\r", "\f", "\ufeff", "   "}
 var otherLines = []string{
@@ -244,8 +244,8 @@ var directiveHandPicked = []string{
 
 var emptyLines = []string{
 	"", " ", "\t", "\r", "\v", "\f", "--", "-- x", "  -- y", " ", "　--", "\ufeff", "\ufeff--",
-	"/* */", "x", "-", "- -", ";", "\xff", "\xc2", "\u0085", "​", "\xe2\x80", " -- ",
-	"\x1c", "\x00", "a\xe2\xc2\xa0", "᠎", "--\xff", "  ",
+	"/* */", "x", "-", "- -", ";", "\xff", "\xc2", "\u0085", "\u200b", "\xe2\x80", " -- ",
+	"\x1c", "\x00", "a\xe2\xc2\xa0", "\u180e", "--\xff", "  ",
 }
 
 func emptyBody() string {

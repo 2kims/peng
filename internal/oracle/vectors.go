@@ -164,13 +164,13 @@ func answer(req map[string]json.RawMessage) (map[string]any, error) {
 		}
 		if kind == "validator" {
 			if verr := pengsqlite.ValidateMigrationSQL(label, string(in)); verr != nil {
-				return errResp(classify(verr, label)), nil
+				return errResp(classifyLabeled(verr, label)), nil
 			}
 			return okResp(nil), nil
 		}
 		off, derr := pengsqlite.OracleForeignKeysDirective(label, string(in))
 		if derr != nil {
-			return errResp(classify(derr, label)), nil
+			return errResp(classifyLabeled(derr, label)), nil
 		}
 		return okResp(map[string]any{"fk_off": off}), nil
 	case "dsn":

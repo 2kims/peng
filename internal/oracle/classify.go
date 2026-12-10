@@ -91,6 +91,18 @@ func (e Error) Error() string { return e.Message }
 // category "internal", which a conforming run never produces.
 func Classify(err error) Error { return classify(err, "") }
 
+// classifyLabeled classifies a validator or directive error whose file
+// label is known (vectors, validate --label): the label, which may be
+// empty or look like an engine wrapper ("acquire lock: ..."), is matched
+// first, before any other error site.
+func classifyLabeled(err error, label string) Error {
+	e := Error{Category: CatInternal, Message: err.Error()}
+	if classifyFileLine(&e, e.Message, label, true) {
+		return e
+	}
+	return classify(err, label)
+}
+
 // classify is Classify with the file label of a validator or directive
 // error known in advance (vectors pass their label), so a label that
 // itself looks like "x:1: " cannot confuse the parse.
@@ -150,7 +162,9 @@ var (
 
 	// Tails after "<file>:<line>: ": validate.go:66, validate.go:349,
 	// validate.go:365, foreign_keys.go:40, foreign_keys.go:49.
-	reNotAllowed   = regexp.MustCompile(`^(?s)(.+?) is not allowed in a migration: (.+)$`)
+	// Greedy: WHAT may itself contain the delimiter (a quoted PRAGMA value);
+	// the fixed reasons never do, so the last occurrence is the real one.
+	reNotAllowed   = regexp.MustCompile(`^(?s)(.+) is not allowed in a migration: (.+)$`)
 	reUnterminated = regexp.MustCompile(`^unterminated (?:string literal|quoted identifier|blob literal)$`)
 	reDirFirst     = regexp.MustCompile(`^the "-- peng:foreign_keys off" directive must be the first line of the file$`)
 	reDirValue     = regexp.MustCompile(`^(?s)unknown value ".*" in peng:foreign_keys directive \(want off\)$`)
@@ -211,14 +225,14 @@ func classifyBody(e *Error, cause error, msg, version, name, direction, file str
 	case reFKViolation.MatchString(msg):
 		classifyFKViolation(e, msg, file)
 	default:
-		classifyFileLine(e, msg, file)
+		classifyFileLine(e, msg, file, false)
 	}
 }
 
 // classifyFileLine handles "<file>:<line>: <tail>" (validator and
 // directive errors). With file known, only that prefix is accepted;
 // otherwise the shortest prefix whose tail is a known message wins.
-func classifyFileLine(e *Error, msg, file string) bool {
+func classifyFileLine(e *Error, msg, file string, known bool) bool {
 	try := func(i int) bool {
 		m := reLineHead.FindStringSubmatch(msg[i:])
 		if m == nil {
@@ -243,7 +257,7 @@ func classifyFileLine(e *Error, msg, file string) bool {
 		e.File, e.Line = msg[:i], line
 		return true
 	}
-	if file != "" {
+	if known || file != "" {
 		return strings.HasPrefix(msg, file) && try(len(file))
 	}
 	for i := 1; i < len(msg); i++ {
@@ -433,7 +447,7 @@ func classifyTop(e *Error, err error, msg, file string) {
 		e.Category = CatBookkeeping
 		setSQLite(e, err, false)
 	default:
-		classifyFileLine(e, msg, file)
+		classifyFileLine(e, msg, file, false)
 	}
 }
 
