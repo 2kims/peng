@@ -188,8 +188,8 @@ func TestInit_SQLiteDialect(t *testing.T) {
 	if !strings.Contains(modBody, "module peng-cli\n") {
 		t.Errorf(".peng/go.mod should declare module peng-cli:\n%s", modBody)
 	}
-	if !strings.Contains(modBody, "require modernc.org/sqlite v1.59.0\n") {
-		t.Errorf(".peng/go.mod should require modernc.org/sqlite v1.59.0:\n%s", modBody)
+	if !strings.Contains(modBody, "require modernc.org/sqlite v1.64.0\n") {
+		t.Errorf(".peng/go.mod should require modernc.org/sqlite v1.64.0:\n%s", modBody)
 	}
 	if strings.Contains(modBody, "pgx") {
 		t.Errorf(".peng/go.mod for sqlite must not require pgx:\n%s", modBody)
