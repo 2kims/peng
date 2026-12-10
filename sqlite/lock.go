@@ -35,13 +35,15 @@ type FileLock struct {
 }
 
 // AcquireLock blocks until it holds the lock for the database at
-// dbPath, or ctx is done. It creates the sidecar file (and its
-// directory) if needed; only operations that write to the database
-// should take the lock. The sidecar is never removed: deleting it
-// while another process waits on it would let two processes lock
-// different files.
+// dbPath, or ctx is done. The sidecar is next to the database's real
+// file (see resolveDBPath), so every path that reaches the same
+// database (a symlink, a symlinked directory) takes the same lock. It
+// creates the sidecar file (and its directory) if needed; only
+// operations that write to the database should take the lock. The
+// sidecar is never removed: deleting it while another process waits
+// on it would let two processes lock different files.
 func AcquireLock(ctx context.Context, dbPath string) (*FileLock, error) {
-	path := LockPath(dbPath)
+	path := LockPath(resolveDBPath(dbPath))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("peng/sqlite: create lock directory: %w", err)
 	}
@@ -59,6 +61,42 @@ func AcquireLock(ctx context.Context, dbPath string) (*FileLock, error) {
 		return nil, fmt.Errorf("peng/sqlite: could not lock %s", path)
 	}
 	return &FileLock{fl: fl}, nil
+}
+
+// maxSymlinkHops bounds symlink resolution, as the OS does (ELOOP).
+const maxSymlinkHops = 40
+
+// resolveDBPath returns the database file's canonical path: symlinks
+// resolved in the file name as well as in its directories. A symlink
+// to a database that does not exist yet is followed too, so the lock
+// taken while creating it is the one later opens share. When nothing
+// can be resolved (the directory does not exist yet) dbPath is
+// returned unchanged.
+func resolveDBPath(dbPath string) string {
+	p := filepath.Clean(dbPath)
+	for range maxSymlinkHops {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return real
+		}
+		fi, err := os.Lstat(p)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			break
+		}
+		// A dangling symlink: follow it by hand.
+		target, err := os.Readlink(p)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(p), target)
+		}
+		p = filepath.Clean(target)
+	}
+	// The file does not exist: resolve its directory.
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		return filepath.Join(dir, filepath.Base(p))
+	}
+	return p
 }
 
 // Path returns the sidecar file's path.

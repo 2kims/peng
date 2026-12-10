@@ -45,7 +45,15 @@ func (h *sqliteHelpers) dialect() Dialect {
 		// it.
 		NewDatabase: func(tb testing.TB) string {
 			tb.Helper()
-			dsn, err := sqlite.NormalizeDSN(filepath.Join(tb.TempDir(), "conformance.db"), "")
+			path := filepath.Join(tb.TempDir(), "conformance.db")
+			// Like the Postgres dialect's CREATE DATABASE, setup makes
+			// the database exist (empty): an empty file is an empty
+			// SQLite database. Ad-hoc SQL on a file that does not exist
+			// yet is an error.
+			if err := os.WriteFile(path, nil, 0o644); err != nil {
+				tb.Fatalf("create empty database file: %v", err)
+			}
+			dsn, err := sqlite.NormalizeDSN(path, "")
 			if err != nil {
 				tb.Fatalf("normalize DSN: %v", err)
 			}

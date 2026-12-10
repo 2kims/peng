@@ -6,7 +6,6 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 )
@@ -62,17 +61,17 @@ const fkRestoreTimeout = 5 * time.Second
 //
 //  1. PRAGMA foreign_keys=OFF outside the transaction (inside one it is
 //     a no-op);
-//  2. in the transaction, record PRAGMA foreign_key_check, run fn, run
-//     the check again and fail, rolling back, if it finds violations
-//     the database did not already have;
+//  2. in the transaction, record the foreign key violations (see
+//     foreignKeyViolations), run fn, record them again and fail,
+//     rolling back, if any violation was not there before;
 //  3. restore foreign_keys=ON in a defer, so it happens on every path
 //     (error, panic, cancelled ctx). If the restore fails, the
 //     connection is discarded instead of going back to the pool with
 //     foreign keys off.
 func (p *Provider) withForeignKeysOff(ctx context.Context, conn *sql.Conn, file string, fn func(tx *sql.Tx) error) (err error) {
-	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
-		return fmt.Errorf("disable foreign keys: %w", err)
-	}
+	// The restore is registered before foreign keys are turned off, so
+	// it also runs when the PRAGMA itself is interrupted (for example a
+	// cancellation racing it) and the connection's state is unknown.
 	defer func() {
 		if rerr := restoreForeignKeys(ctx, conn); rerr != nil {
 			p.logger.Warn("peng/sqlite: could not restore foreign_keys=ON; discarding connection", "err", rerr)
@@ -82,6 +81,9 @@ func (p *Provider) withForeignKeysOff(ctx context.Context, conn *sql.Conn, file 
 			}
 		}
 	}()
+	if err := disableForeignKeys(ctx, conn); err != nil {
+		return fmt.Errorf("disable foreign keys: %w", err)
+	}
 	if on, err := foreignKeysEnabled(ctx, conn); err != nil {
 		return fmt.Errorf("disable foreign keys: %w", err)
 	} else if on {
@@ -101,7 +103,7 @@ func (p *Provider) withForeignKeysOff(ctx context.Context, conn *sql.Conn, file 
 			return fmt.Errorf("foreign key check: %w", err)
 		}
 		if added := newViolations(before, after); len(added) > 0 {
-			return fmt.Errorf("%s ran with foreign keys off and left %s; the migration was rolled back", file, describeViolations(added))
+			return fmt.Errorf("%s ran with foreign keys off and left %s; the migration was rolled back", file, describeViolations(ctx, tx, added, before, after))
 		}
 		return nil
 	})
@@ -131,72 +133,10 @@ func foreignKeysEnabled(ctx context.Context, conn *sql.Conn) (bool, error) {
 	return on == 1, nil
 }
 
-// fkEdge identifies a set of violations: rows of table whose foreign
-// key into parent points at a missing row. Violations are compared by
-// count per edge rather than by rowid, because a table rebuild may
-// renumber the rows of a table that already had orphans.
-type fkEdge struct{ table, parent string }
-
-type fkViolations struct {
-	count  map[fkEdge]int
-	sample map[fkEdge]string // one rowid per edge, for the message
-}
-
-func foreignKeyViolations(ctx context.Context, tx *sql.Tx) (fkViolations, error) {
-	v := fkViolations{count: map[fkEdge]int{}, sample: map[fkEdge]string{}}
-	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
-	if err != nil {
-		return v, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var (
-			table, parent string
-			rowid         sql.NullInt64
-			fkid          int64
-		)
-		if err := rows.Scan(&table, &rowid, &parent, &fkid); err != nil {
-			return v, err
-		}
-		e := fkEdge{table, parent}
-		v.count[e]++
-		if _, ok := v.sample[e]; !ok && rowid.Valid {
-			v.sample[e] = fmt.Sprintf("rowid %d", rowid.Int64)
-		}
-	}
-	return v, rows.Err()
-}
-
-type fkAdded struct {
-	edge   fkEdge
-	n      int
-	sample string
-}
-
-func newViolations(before, after fkViolations) []fkAdded {
-	var out []fkAdded
-	for e, n := range after.count {
-		if d := n - before.count[e]; d > 0 {
-			out = append(out, fkAdded{edge: e, n: d, sample: after.sample[e]})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].edge.table != out[j].edge.table {
-			return out[i].edge.table < out[j].edge.table
-		}
-		return out[i].edge.parent < out[j].edge.parent
-	})
-	return out
-}
-
-func describeViolations(added []fkAdded) string {
-	parts := make([]string, len(added))
-	for i, a := range added {
-		s := fmt.Sprintf("%d new row(s) in %s referencing missing rows of %s", a.n, a.edge.table, a.edge.parent)
-		if a.sample != "" {
-			s += " (e.g. " + a.sample + ")"
-		}
-		parts[i] = s
-	}
-	return "foreign key violations: " + strings.Join(parts, "; ")
+// disableForeignKeys turns foreign keys off on conn. It is a variable so
+// a test can make it fail after the PRAGMA took effect, as a
+// cancellation racing the Exec can.
+var disableForeignKeys = func(ctx context.Context, conn *sql.Conn) error {
+	_, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF")
+	return err
 }

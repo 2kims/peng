@@ -10,7 +10,7 @@ import (
 )
 
 const deleteMigration = `-- name: DeleteMigration :exec
-DELETE FROM peng_migrations WHERE version = ?1
+DELETE FROM main.peng_migrations WHERE version = ?1
 `
 
 func (q *Queries) DeleteMigration(ctx context.Context, version string) error {
@@ -19,7 +19,7 @@ func (q *Queries) DeleteMigration(ctx context.Context, version string) error {
 }
 
 const deleteSeed = `-- name: DeleteSeed :exec
-DELETE FROM peng_seeds WHERE version = ?1
+DELETE FROM main.peng_seeds WHERE version = ?1
 `
 
 func (q *Queries) DeleteSeed(ctx context.Context, version string) error {
@@ -29,7 +29,7 @@ func (q *Queries) DeleteSeed(ctx context.Context, version string) error {
 
 const getMigration = `-- name: GetMigration :one
 SELECT version, name, applied_at, duration_ms, checksum
-FROM peng_migrations
+FROM main.peng_migrations
 WHERE version = ?1
 `
 
@@ -48,7 +48,7 @@ func (q *Queries) GetMigration(ctx context.Context, version string) (PengMigrati
 
 const getSeed = `-- name: GetSeed :one
 SELECT version, name, applied_at, duration_ms
-FROM peng_seeds
+FROM main.peng_seeds
 WHERE version = ?1
 `
 
@@ -65,7 +65,7 @@ func (q *Queries) GetSeed(ctx context.Context, version string) (PengSeed, error)
 }
 
 const insertMigration = `-- name: InsertMigration :exec
-INSERT INTO peng_migrations (version, name, duration_ms, checksum)
+INSERT INTO main.peng_migrations (version, name, duration_ms, checksum)
 VALUES (?1, ?2, ?3, ?4)
 `
 
@@ -87,7 +87,7 @@ func (q *Queries) InsertMigration(ctx context.Context, arg InsertMigrationParams
 }
 
 const insertSeed = `-- name: InsertSeed :exec
-INSERT INTO peng_seeds (version, name, duration_ms)
+INSERT INTO main.peng_seeds (version, name, duration_ms)
 VALUES (?1, ?2, ?3)
 `
 
@@ -104,7 +104,7 @@ func (q *Queries) InsertSeed(ctx context.Context, arg InsertSeedParams) error {
 
 const listMigrations = `-- name: ListMigrations :many
 SELECT version, name, applied_at, duration_ms, checksum
-FROM peng_migrations
+FROM main.peng_migrations
 ORDER BY version ASC
 `
 
@@ -139,7 +139,7 @@ func (q *Queries) ListMigrations(ctx context.Context) ([]PengMigration, error) {
 
 const listSeeds = `-- name: ListSeeds :many
 SELECT version, name, applied_at, duration_ms
-FROM peng_seeds
+FROM main.peng_seeds
 ORDER BY version ASC
 `
 
