@@ -150,7 +150,10 @@ pub enum TxLock {
 pub struct ParsedDsn {
     /// The database file path.
     pub path: PathBuf,
-    /// `_pragma` values as `(name, value)` in the order to apply them,
+    /// `_pragma` values as `(name, value)` where `name` is the PRAGMA name
+    /// (text before `(`, trimmed, lower-cased) and `value` is the whole
+    /// `_pragma` value as given (`("busy_timeout", "busy_timeout(5000)")`),
+    /// in the order to apply them,
     /// the modernc driver's order (contract 5.9): values whose trimmed,
     /// lower-cased text starts with `busy_timeout` first, then the rest
     /// sorted by trimmed, lower-cased text. The engine runs each as
