@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -127,7 +128,8 @@ func TestLiveDSNDialect(t *testing.T) {
 		{dsn: "postgres://u@h/db", want: peng.DialectPostgres},
 		{dsn: "postgresql://u@h/db", want: peng.DialectPostgres},
 		{dsn: "host=h dbname=db", want: peng.DialectPostgres},
-		{dsn: "user=u", want: peng.DialectPostgres}, // not inferable: Postgres, as before SQLite support
+		{dsn: "user=app dbname=app.db", want: peng.DialectPostgres}, // keyword DSN, even with a .db value
+		{dsn: "user=u", want: peng.DialectPostgres},                 // not inferable: Postgres, as before SQLite support
 		{dsn: "sqlite:app.db", want: peng.DialectSQLite},
 		{dsn: "file:/tmp/app.db", want: peng.DialectSQLite},
 		{dsn: "app.sqlite3", want: peng.DialectSQLite},
@@ -157,5 +159,49 @@ func TestServe_UnsupportedDialectFlag(t *testing.T) {
 	}
 	if len(*seen) != 0 {
 		t.Fatalf("openProvider should not be called, got %+v", *seen)
+	}
+}
+
+func TestServe_LiveDSNAlreadyNormalizedPassesThroughUnchanged(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "proj #1")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	normalized, err := sqlite.NormalizeDSN(filepath.Join(dir, "app#2.db"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(normalized, "%23") {
+		t.Fatalf("test setup: expected an escaped '#' in %q", normalized)
+	}
+	t.Chdir(t.TempDir())
+
+	var reached []fileConfig
+	old := serveOpenProvider
+	t.Cleanup(func() { serveOpenProvider = old })
+	serveOpenProvider = func(ctx context.Context, cfg *fileConfig) (Provider, error) {
+		p, err := openProvider(ctx, cfg)
+		if err != nil && strings.Contains(err.Error(), "sqlite provider is not available yet") {
+			reached = append(reached, *cfg)
+		}
+		return p, err
+	}
+
+	err = runServe(context.Background(), []string{"--http", "127.0.0.1:0", "--live-dsn", normalized})
+	if err == nil || !strings.Contains(err.Error(), "sqlite provider is not available yet") {
+		t.Fatalf("expected the sqlite not-available error, got %v", err)
+	}
+	if len(reached) != 1 {
+		t.Fatalf("openSQLiteProvider reached %d times, want 1", len(reached))
+	}
+	if reached[0].DatabaseURL != normalized {
+		t.Fatalf("DSN changed on the way to openSQLiteProvider:\n got  %q\n want %q", reached[0].DatabaseURL, normalized)
+	}
+	path, err := sqlite.Path(reached[0].DatabaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(path) != "app#2.db" || filepath.Base(filepath.Dir(path)) != "proj #1" {
+		t.Fatalf("database path = %q", path)
 	}
 }

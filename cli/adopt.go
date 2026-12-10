@@ -14,6 +14,12 @@ import (
 	"github.com/2kims/peng"
 )
 
+// Seams for tests of `peng adopt`.
+var (
+	adoptLoadConfig = loadFileConfig
+	adoptOpen       = openProvider
+)
+
 // adoptProvider is the Provider subset `peng adopt` needs to record
 // migrations as already-applied.
 type adoptProvider interface {
@@ -58,7 +64,7 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		return fmt.Errorf("adopt: invalid --mode %q (expected auto | import | baseline)", *mode)
 	}
 
-	cfg, err := loadFileConfig(defaultConfigPath)
+	cfg, err := adoptLoadConfig(defaultConfigPath)
 	if err != nil {
 		return err
 	}
@@ -108,7 +114,7 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		}
 	}
 
-	p, err := openProvider(ctx, cfg)
+	p, err := adoptOpen(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -120,6 +126,9 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	}
 
 	if chosenMode == "baseline" {
+		if err := checkBaselineAdoptSupported(p, cfg, *mode); err != nil {
+			return err
+		}
 		dp, ok := p.(schemaDumpProvider)
 		if !ok {
 			return fmt.Errorf("adopt: this dialect's Provider does not implement SchemaDump (needed for a baseline)")
@@ -174,6 +183,23 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	fmt.Fprintln(w, "Your existing database was left untouched; `peng up` is now a no-op.")
 	fmt.Fprintln(w, "Next: run `peng status` to confirm, and `peng drift` to verify checksums.")
 	return nil
+}
+
+// checkBaselineAdoptSupported rejects baseline adoption (D10) for any
+// dialect but Postgres. The dialect comes from the provider's
+// peng.Describer, falling back to the configured one.
+func checkBaselineAdoptSupported(p Provider, cfg *fileConfig, requestedMode string) error {
+	dialect := cfg.Dialect
+	if d, ok := p.(peng.Describer); ok {
+		dialect = d.Dialect()
+	}
+	if dialect == peng.DialectPostgres {
+		return nil
+	}
+	if requestedMode == "baseline" {
+		return fmt.Errorf("adopt: --mode=baseline is only supported for postgres (this project's dialect is %s); use --mode=import with a golang-migrate or goose migrations folder", dialect)
+	}
+	return fmt.Errorf("adopt: the source folder is not cleanly importable and the schema-dump baseline fallback is only supported for postgres (this project's dialect is %s); fix the flagged files (see report above) and re-run with --mode=import", dialect)
 }
 
 // printScanReport prints the detected format and any skipped files.

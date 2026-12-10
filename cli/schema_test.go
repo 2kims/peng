@@ -136,3 +136,31 @@ func TestSchemaPreview_UsesProviderScratcher(t *testing.T) {
 		}
 	})
 }
+
+func TestSchemaPreview_ScratchUsesEffectiveLiveDSN(t *testing.T) {
+	cfg := &fileConfig{Dialect: peng.DialectPostgres, DatabaseURL: "postgres://u@configured/app"}
+	for _, tc := range []struct {
+		name, flag, want string
+	}{
+		{"configured DSN", "", "postgres://u@configured/app"},
+		{"--live-dsn override", "postgres://u@other-server/app", "postgres://u@other-server/app"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &scratchingPreviewProvider{fakePreviewProvider: &fakePreviewProvider{}}
+			withSchemaTestSeams(t, cfg, p)
+			var args []string
+			if tc.flag != "" {
+				args = []string{"--live-dsn", tc.flag}
+			}
+			if err := runSchemaPreviewTo(context.Background(), &bytes.Buffer{}, args); err != nil {
+				t.Fatal(err)
+			}
+			if len(p.scratchLive) != 1 || len(p.previewCalls) != 1 {
+				t.Fatalf("WithScratch=%q SchemaPreview=%q", p.scratchLive, p.previewCalls)
+			}
+			if p.scratchLive[0] != tc.want || p.previewCalls[0][0] != tc.want {
+				t.Fatalf("WithScratch live = %q, SchemaPreview live = %q; both want %q", p.scratchLive[0], p.previewCalls[0][0], tc.want)
+			}
+		})
+	}
+}
