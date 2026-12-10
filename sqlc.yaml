@@ -20,3 +20,15 @@ sql:
             go_type: "time.Time"
           - column: "peng_seeds.applied_at"
             go_type: "time.Time"
+  - schema: internal/queries/sqlite/schema.sql
+    queries: internal/queries/sqlite/queries.sql
+    engine: sqlite
+    gen:
+      go:
+        out: internal/queries/sqlite
+        package: sqlite
+        emit_prepared_queries: false
+        emit_interface: false
+        emit_exact_table_names: false
+        emit_empty_slices: true
+        emit_json_tags: false
