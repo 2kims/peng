@@ -1,0 +1,39 @@
+id: A
+title: SQLite core provider (lock, migrations, seeds, bookkeeping, SQL runner)
+owns:
+  - "sqlite/**"
+  - "internal/queries/sqlite/**"
+  - "sqlc.yaml"
+  - "cli/provider_sqlite.go"
+  - "cli/provider_sqlite_test.go"
+  - "cli/sqlite_integration_test.go"
+  - "cli/serve_test.go"
+  - "internal/conformance/sqlite_test.go"
+forbidden:
+  - "sqlite/schema_model.go"
+  - "sqlite/schema_model_test.go"
+  - "sqlite/dump.go"
+  - "sqlite/dump_test.go"
+  - "sqlite/testdata/schema/**"
+allow_removed_tests:
+  - "TestOpenProvider_SQLiteNotYetAvailable"
+must_pass:
+  - "sqlc diff"
+  - "test -z \"$(go list -deps ./sqlite/ | grep -E 'jackc/pgx|2kims/peng/pg$')\""
+  - "test -z \"$(grep -rn 'BEGIN EXCLUSIVE' sqlite/*.go | grep -v _test.go)\""
+required_tests:
+  - 'sqlite\.TestLock_CrossProcessExclusion$'
+  - 'sqlite\.TestLock_SidecarPath$'
+  - 'sqlite\.TestValidateMigrationSQL_RejectsTransactionControl$'
+  - 'sqlite\.TestValidateMigrationSQL_AllowsTriggerBodiesAndStrings$'
+  - 'sqlite\.TestUp_ForeignKeysOnByDefault$'
+  - 'sqlite\.TestUp_ForeignKeysOffDirective$'
+  - 'sqlite\.TestUp_ForeignKeysOffRejectsNewViolations$'
+  - 'sqlite\.TestUp_ForeignKeysOffIgnoresPreexistingOrphans$'
+  - 'sqlite\.TestDown_ForeignKeysOffDirective$'
+  - 'sqlite\.TestStatus_MissingDatabaseNotCreated$'
+  - 'sqlite\.TestGoSeed_RunnerCanWriteWhileLockHeld$'
+  - 'sqlite\.TestBookkeeping_AppliedAtRoundTripsUTC$'
+  - 'cli\.TestOpenProvider_SQLiteOpensLazily$'
+  - 'cli\.TestServe_LiveDSNSQLiteGoesThroughOpenProvider$'
+  - 'conformance\.TestConformance/sqlite/.+'
