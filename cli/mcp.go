@@ -342,6 +342,10 @@ func (s *mcpServer) handleSeedCreate(ctx context.Context, req mcp.CallToolReques
 	}
 
 	seedsDir, migrationsDir := resolveSeedsAndMigrationsDirs()
+	dialect, err := detectProjectDialect()
+	if err != nil {
+		return mcp.NewToolResultErrorFromErr("detect dialect", err), nil
+	}
 	if err := os.MkdirAll(seedsDir, 0o755); err != nil {
 		return mcp.NewToolResultErrorFromErr("create seeds dir", err), nil
 	}
@@ -355,14 +359,14 @@ func (s *mcpServer) handleSeedCreate(ctx context.Context, req mcp.CallToolReques
 	}
 	seedPath := fmt.Sprintf("%s/seed.go", dir)
 	queryPath := fmt.Sprintf("%s/query.sql", dir)
-	if err := os.WriteFile(seedPath, []byte(fmt.Sprintf(goSeedRunnerTemplate, name)), 0o644); err != nil {
+	if err := os.WriteFile(seedPath, []byte(fmt.Sprintf(goSeedTemplateFor(dialect), name)), 0o644); err != nil {
 		return mcp.NewToolResultErrorFromErr("write seed.go", err), nil
 	}
 	if err := os.WriteFile(queryPath, []byte(fmt.Sprintf(goSeedQueryTemplate, name)), 0o644); err != nil {
 		return mcp.NewToolResultErrorFromErr("write query.sql", err), nil
 	}
 
-	g := generator.New(seedsDir, migrationsDir)
+	g := generator.NewForDialect(seedsDir, migrationsDir, dialect)
 	if err := g.Generate(ctx); err != nil {
 		return mcp.NewToolResultErrorFromErr("regenerate", err), nil
 	}
@@ -502,7 +506,11 @@ func (s *mcpServer) handleDriftCheck(ctx context.Context, _ mcp.CallToolRequest)
 
 func (s *mcpServer) handleGenerate(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	seedsDir, migrationsDir := resolveSeedsAndMigrationsDirs()
-	g := generator.New(seedsDir, migrationsDir)
+	dialect, err := detectProjectDialect()
+	if err != nil {
+		return mcp.NewToolResultErrorFromErr("detect dialect", err), nil
+	}
+	g := generator.NewForDialect(seedsDir, migrationsDir, dialect)
 	if err := g.Generate(ctx); err != nil {
 		return mcp.NewToolResultErrorFromErr("regenerate", err), nil
 	}
@@ -517,4 +525,3 @@ func requireConfirm(req mcp.CallToolRequest) error {
 	}
 	return nil
 }
-
