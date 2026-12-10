@@ -1,11 +1,8 @@
 // Command peng is the peng CLI entry point.
 //
-// Users who need to register seeds build their own binary in their
-// project's cmd/peng/main.go (scaffolded by `peng init`) which
-// blank-imports their peng/seeds package. This binary is the
-// upstream distribution, useful for bootstrap commands like
-// `peng init` and `peng create` that don't need any seeds
-// registered.
+// This one binary covers every command. Seeds need no custom build of
+// peng: SQL seeds run inline, and Go seeds under .peng/seeds/ are
+// compiled into a separate .peng/bin/seed-runner by `peng build`.
 package main
 
 import "github.com/2kims/peng/cli"

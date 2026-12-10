@@ -1,8 +1,25 @@
 # Peng Server — Mux + IPC Frame Format (Design WIP)
 
-> **Status:** Draft. Not implemented. Companion to `docs/openapi-WIP.yaml`
-> and `docs/rest-api-design-WIP.md`. Resume from "Open decisions" at the
-> bottom.
+> **Status:** Partially implemented. Companion to `docs/openapi-WIP.yaml`
+> and `docs/rest-api-design-WIP.md`.
+>
+> **What shipped** (`peng serve`):
+> - The mux (`server/`, with D1's hand-rolled regex matcher living in
+>   `server/mux.go` rather than a separate `pattern.go`).
+> - The IPC transport (`transport/ipc/`, LSP-style frames per D3) and the
+>   HTTP transport (`transport/httpx/`).
+> - The event bus (`eventbus/`).
+> - Handlers in `server/handlers/` for meta (`/healthz`, `/readyz`,
+>   `/version`, `/info`, `/events`), migrations, schema model/preview,
+>   named queries, and ad-hoc `/query`.
+>
+> These live in top-level packages, not under `internal/` as the layout
+> below proposes.
+>
+> **Not yet built:** the `mcptransport` adapter — `peng mcp` still
+> registers its own tools directly against the Provider in `cli/mcp.go`
+> — and the seeds, sessions and jobs handlers. The remaining open
+> decisions (D2, D4–D6) are still open.
 
 ## The thesis
 

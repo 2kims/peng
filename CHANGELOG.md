@@ -4,17 +4,57 @@ All notable changes to peng are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
-## [1.2.1] — 2026-06-16
+## [Unreleased]
 
 ### Fixed
 
-- `peng-tui` now passes `cargo clippy --all-targets -- -D warnings`
-  again after tightening the diff input match arm and silencing the
-  still-unused query parameter description field.
+- The Homebrew cask metadata now declares the Apache-2.0 license (it
+  still said MIT after the relicense).
 
-## [1.2.0] — 2026-06-16
+## [0.2.1] — 2026-06-17
+
+### Fixed
+
+- The release workflow no longer fails when the
+  `HOMEBREW_TAP_GITHUB_TOKEN` secret is missing: it publishes the
+  GitHub release assets and skips the Homebrew tap update with a
+  warning.
+
+## [0.2.0] — 2026-06-17
 
 ### Added
+
+- **`peng squash`** — compress a long migration history into one
+  schema-dump baseline. `squash plan` previews the squash and its
+  safety checks; `squash create` dumps the live schema into a
+  `<version>_squashed.up.sql`, writes a placeholder `.down.sql`, and
+  archives the old files under `.peng/migrations/archive/<version>/`;
+  `squash mark-applied` replaces `peng_migrations` with the single
+  baseline row without running its SQL. `create` and `mark-applied`
+  prompt unless `--confirm` is passed. See
+  [docs/migrations.md](docs/migrations.md#squashing-old-migrations).
+- **Install script** — `install.sh` detects OS/arch, downloads the
+  matching release archive, verifies `checksums.txt`, and installs
+  `peng`, `peng-tui` and `dot` (default `$HOME/.local/bin`; `VERSION`
+  and `BINDIR` overrides).
+- **Homebrew cask** — `brew install --cask 2kims/tap/peng`.
+
+### Fixed
+
+- `peng init` works in a directory that isn't inside a Go module
+  instead of asking you to run `go mod init` first.
+
+## [0.1.0] — 2026-06-16
+
+The first published release. It collects everything built before the
+first tag; earlier drafts of this changelog numbered that work
+1.0.0–1.2.1, but none of those versions were ever tagged or released.
+
+A complete Postgres migration + seed toolkit: library, CLI, MCP
+server, an interactive terminal UI (`peng tui`), a `peng serve`
+IPC/HTTP server, and `peng adopt` — shipped as a single binary bundle.
+
+### Added — `peng adopt`
 
 - **`peng adopt`** — onboard a project that already uses
   [golang-migrate](https://github.com/golang-migrate/migrate) or
@@ -37,6 +77,7 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- `peng-tui` passes `cargo clippy --all-targets -- -D warnings`.
 - `peng` (no args) in a directory without a `peng.yaml` now prints a
   helpful hint ("Run `peng init` to set up peng in this directory")
   instead of returning a raw "file not found" error.
@@ -45,14 +86,11 @@ All notable changes to peng are documented here. The format follows
 
 - License changed from MIT to Apache 2.0.
 
-## [1.1.0] — 2026-06-09
+### Changed (breaking — rename from `gindog`)
 
 **The project is renamed from `gindog` to `peng`.** Same tool, new name.
-This is the first release published under the `peng` name; the GitHub
-repository moved to <https://github.com/2kims/peng> (old `gindog` URLs
-redirect automatically).
-
-### Changed (breaking — rename)
+The GitHub repository moved to <https://github.com/2kims/peng> (old
+`gindog` URLs redirect automatically).
 
 - **Binaries** `gindog` → `peng` and `gindog-tui` → `peng-tui`.
 - **Go module** `github.com/2kims/gindog` → `github.com/2kims/peng`.
@@ -71,12 +109,6 @@ redirect automatically).
   same for `gindog_seeds`) to keep existing state, or re-initialize.
 
 No behavioral changes beyond the rename.
-
-## [1.0.0] — 2026-06-09
-
-The first tagged release. A complete Postgres migration + seed toolkit:
-library, CLI, MCP server, an interactive terminal UI (`peng tui`), and
-a `peng serve` IPC/HTTP server — shipped as a single binary bundle.
 
 ### Added — terminal UI (`peng tui`)
 
@@ -135,11 +167,11 @@ a `peng serve` IPC/HTTP server — shipped as a single binary bundle.
   `PENG_DATABASE_URL` in `peng.yaml`, Makefile, READMEs, and
   `.env.example` files.
 
-### Breaking changes (vs. the 0.x prototype)
+### Breaking changes (vs. the prototype)
 
-The 1.0.0 line reshaped the distribution model and the seed surface
-relative to the 0.x prototype. See
-[docs/upgrading-from-v0.x.md](docs/upgrading-from-v0.x.md) for the
+This release reshaped the distribution model and the seed surface
+relative to the untagged prototype. See
+[docs/upgrading-from-prototype.md](docs/upgrading-from-prototype.md) for the
 step-by-step migration path.
 
 - **No per-project peng binary.** `peng init` no longer scaffolds
@@ -183,7 +215,7 @@ step-by-step migration path.
   detects a stale binary and `go` is on PATH (a dev-loop convenience;
   CI/prod hosts without Go get a clear error directing them to run
   `peng build` first).
-- **[docs/upgrading-from-v0.x.md](docs/upgrading-from-v0.x.md)** —
+- **[docs/upgrading-from-prototype.md](docs/upgrading-from-prototype.md)** —
   step-by-step upgrade guide.
 
 ### Removed
@@ -356,7 +388,7 @@ pg.RegisterSeed("v1", "demo", fn)
 - **Internal sqlc generation uses `sql_package: pgx/v5`.** User seeds
   generated by peng also emit pgx-mode code.
 
-### Migration guide (0.1.0-dev → unreleased)
+### Migration guide (prototype → pgxpool)
 
 ```go
 // before:
@@ -383,9 +415,9 @@ func Run(ctx context.Context, tx pgx.Tx) error {
 ```
 
 
-## [0.1.0] — initial release
+## Prototype (untagged)
 
-The first tagged release. Postgres-only; library + CLI + MCP stdio
+The original prototype, never tagged or released. Postgres-only; library + CLI + MCP stdio
 server in one binary; sqlc-generated bookkeeping; per-seed Go
 packages with auto-generated registry; .env file precedence; design
 docs under `docs/`.
@@ -443,5 +475,7 @@ docs under `docs/`.
 - No drift detection (no comparison between declared schema and
   live DB).
 
-[1.1.0]: https://github.com/2kims/peng/releases/tag/v1.1.0
-[1.0.0]: https://github.com/2kims/peng/releases/tag/v1.0.0
+[Unreleased]: https://github.com/2kims/peng/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/2kims/peng/releases/tag/v0.2.1
+[0.2.0]: https://github.com/2kims/peng/releases/tag/v0.2.0
+[0.1.0]: https://github.com/2kims/peng/releases/tag/v0.1.0

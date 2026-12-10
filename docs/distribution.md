@@ -109,12 +109,12 @@ Don't build anything; just `go run ./seeds/<dir>` for each seed.
 
 ### C. Per-project peng binary (v0 pattern)
 
-Every project builds its own `peng` binary that blank-imports its seed registry. This was v0's model; v1 removes it.
+Every project builds its own `peng` binary that blank-imports its seed registry. This was the prototype's model; the current design removes it.
 
 - **Pro:** seeds are statically linked into "the peng binary," conceptually neat.
 - **Con:** users had to maintain a `cmd/peng/main.go`, rebuild after every `seed create`, point MCP at a project-specific binary path, and could never use the prebuilt CLI for seed operations. The "build your own binary" instruction was the most-asked-about gotcha. And forcing the `cmd/peng` import to use `peng/seeds/...` ruled out hiding everything under `.peng/` — Go's package scanner refuses dot-prefixed directories.
 
-The v1 design splits "the CLI tool" (prebuilt, generic) from "the seed-runner" (project-local, regenerated). The CLI is the same binary everywhere; the seed-runner is small, cheap to rebuild, and only matters on hosts that apply seeds.
+The current design splits "the CLI tool" (prebuilt, generic) from "the seed-runner" (project-local, regenerated). The CLI is the same binary everywhere; the seed-runner is small, cheap to rebuild, and only matters on hosts that apply seeds.
 
 ## Apply-time toolchain requirements
 
@@ -144,7 +144,7 @@ For CI/CD that strictly separates build and deploy environments:
 
 ## How goose handles this
 
-Goose has the same problem with its Go migrations (functions instead of SQL). Goose's answer: the user builds a custom binary that imports goose and calls `goose.AddMigration(...)` from `init()`. v0 peng did the same. v1 diverges by separating the CLI from the seed-runner — keeping the CLI generic while still letting users write Go-with-pgx seeds.
+Goose has the same problem with its Go migrations (functions instead of SQL). Goose's answer: the user builds a custom binary that imports goose and calls `goose.AddMigration(...)` from `init()`. The peng prototype did the same. The current design diverges by separating the CLI from the seed-runner — keeping the CLI generic while still letting users write Go-with-pgx seeds.
 
 ## Cross-references
 
