@@ -6,15 +6,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/2kims/peng"
 )
 
 // emptyDB opens a private, empty in-memory database that rejects
-// writes. Read-only methods use it when the database file does not
-// exist yet, so they behave exactly as on an empty database (a query
-// on a table fails with "no such table", the schema model is empty)
-// without creating the file. The caller closes it.
+// writes. SchemaModel and SchemaDump use it when the database file does
+// not exist yet, so they report an empty schema exactly as they would
+// for an empty database, without creating the file. The caller closes
+// it.
 func emptyDB(ctx context.Context) (*sql.DB, error) {
 	db, err := sql.Open(DriverName, "file:peng-empty?mode=memory&_pragma=query_only(1)")
 	if err != nil {
@@ -30,9 +31,9 @@ func emptyDB(ctx context.Context) (*sql.DB, error) {
 	return db, nil
 }
 
-// readOrEmptyDB returns the live database for a read-only operation,
-// or an empty in-memory stand-in (missing == true) when the file does
-// not exist. done releases the stand-in.
+// readOrEmptyDB returns the read pool for a schema read, or an empty
+// in-memory stand-in (missing == true) when the file does not exist.
+// done releases the stand-in.
 func (p *Provider) readOrEmptyDB(ctx context.Context) (db *sql.DB, missing bool, done func(), err error) {
 	db, err = p.readDB(ctx)
 	if err != nil {
@@ -55,33 +56,72 @@ func (p *Provider) readOrEmptyDB(ctx context.Context) (db *sql.DB, missing bool,
 // hex otherwise. DBType is the column's declared type ("" for
 // expressions). SQLite errors come back as *peng.SQLError.
 //
-// On a database file that does not exist yet, RunSQL runs against an
-// empty, read-only stand-in and does not create the file.
+// The statement runs on a dedicated connection that is closed
+// afterwards (see adhocConn), so whatever session state it changes
+// (PRAGMA foreign_keys, an open transaction, a TEMP table) never
+// reaches the connections migrations and seeds use. A database file
+// that does not exist yet is an error wrapping ErrDatabaseNotFound;
+// RunSQL never creates it.
 func (p *Provider) RunSQL(ctx context.Context, query string, rowLimit int) (*peng.SQLResult, error) {
-	db, missing, done, err := p.readOrEmptyDB(ctx)
+	conn, done, err := p.adhocConn(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	res, err := runSQL(ctx, db, query, rowLimit)
-	if err != nil && missing {
-		var se *peng.SQLError
-		if errors.As(err, &se) {
-			se.Message += fmt.Sprintf(" (the database file %s does not exist yet; `peng up` creates it)", p.path)
-		}
-	}
-	return res, err
+	return runSQL(ctx, conn, query, rowLimit)
 }
 
-func runSQL(ctx context.Context, db *sql.DB, query string, rowLimit int) (*peng.SQLResult, error) {
-	// One connection, so changes() and total_changes() below describe
-	// this statement.
+// missingDatabaseError is RunSQL's and RunQuery's error for a database
+// file that does not exist yet. It wraps ErrDatabaseNotFound.
+type missingDatabaseError struct{ path string }
+
+func (e missingDatabaseError) Error() string {
+	return "database " + e.path + " does not exist yet; run `peng up` first"
+}
+
+func (e missingDatabaseError) Unwrap() error { return ErrDatabaseNotFound }
+
+// adhocTimeout bounds the cleanup of an ad-hoc connection.
+const adhocTimeout = 5 * time.Second
+
+// adhocConn opens a dedicated, single-connection pool on the database
+// (mode=rw: never creating the file) for one ad-hoc statement. done
+// rolls back any transaction the statement left open and closes the
+// connection and its pool.
+func (p *Provider) adhocConn(ctx context.Context) (*sql.Conn, func(), error) {
+	if p.isClosed() {
+		return nil, nil, errClosed
+	}
+	db, err := Open(ctx, p.dsn, false)
+	if errors.Is(err, ErrDatabaseNotFound) {
+		return nil, nil, missingDatabaseError{path: p.path}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	db.SetMaxOpenConns(1)
 	conn, err := db.Conn(ctx)
 	if err != nil {
-		return nil, err
+		_ = db.Close()
+		return nil, nil, err
 	}
-	defer conn.Close()
+	done := func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), adhocTimeout)
+		defer cancel()
+		// Fails harmlessly ("no transaction is active") when the
+		// statement left none open.
+		_, _ = conn.ExecContext(cctx, "ROLLBACK")
+		_ = conn.Close()
+		if err := db.Close(); err != nil {
+			p.logger.Warn("peng/sqlite: close ad-hoc connection", "err", err)
+		}
+	}
+	return conn, done, nil
+}
 
+// runSQL runs query on conn; changes() and total_changes() below
+// describe this statement because it is the only one on conn.
+func runSQL(ctx context.Context, conn *sql.Conn, query string, rowLimit int) (*peng.SQLResult, error) {
 	var before int64
 	if err := conn.QueryRowContext(ctx, "SELECT total_changes()").Scan(&before); err != nil {
 		return nil, toSQLError(err)
@@ -171,20 +211,18 @@ func isPrintable(b []byte) bool {
 }
 
 // RunQuery executes a named query's SQL with positional args and
-// returns every row as strings (NULL as "NULL"), like pg.RunQuery. A
-// missing database file is not created.
+// returns every row as strings (NULL as "NULL"), like pg.RunQuery. It
+// runs on a dedicated connection, as RunSQL does, and a missing
+// database file is an error wrapping ErrDatabaseNotFound.
 func (p *Provider) RunQuery(ctx context.Context, query string, args []any) (*peng.QueryResult, error) {
-	db, missing, done, err := p.readOrEmptyDB(ctx)
+	conn, done, err := p.adhocConn(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
 
-	rows, err := db.QueryContext(ctx, query, args...)
+	rows, err := conn.QueryContext(ctx, query, args...)
 	if err != nil {
-		if missing {
-			return nil, fmt.Errorf("query: %w (the database file %s does not exist yet; `peng up` creates it)", err, p.path)
-		}
 		return nil, fmt.Errorf("query: %w", err)
 	}
 	defer rows.Close()

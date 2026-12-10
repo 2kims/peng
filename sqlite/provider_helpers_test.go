@@ -58,9 +58,11 @@ func (e *testEnv) provider(opts ...Option) *Provider {
 	return p
 }
 
-// singleConnProvider returns a Provider whose pool holds exactly one
-// connection, so a later query through the Provider's handle runs on
-// the very connection a migration used.
+// singleConnProvider returns a Provider whose write pool holds exactly
+// one connection, so a later query through that pool runs on the very
+// connection a migration used. The connection carries a marker, a TEMP
+// table, which only that physical connection can see (see
+// fkOnSameConn).
 func (e *testEnv) singleConnProvider(opts ...Option) *Provider {
 	e.t.Helper()
 	p := e.provider(opts...)
@@ -69,7 +71,20 @@ func (e *testEnv) singleConnProvider(opts ...Option) *Provider {
 		e.t.Fatalf("open provider database: %v", err)
 	}
 	db.SetMaxOpenConns(1)
+	e.exec(db, "CREATE TEMP TABLE conn_marker (x INTEGER)")
 	return p
+}
+
+// fkOnSameConn returns PRAGMA foreign_keys on a singleConnProvider's
+// write connection, failing the test if that connection was replaced
+// (its TEMP marker is gone): restoring foreign keys must not be done by
+// throwing the connection away.
+func (e *testEnv) fkOnSameConn(p *Provider) int64 {
+	e.t.Helper()
+	if n := e.queryInt(p.wdb, "SELECT COUNT(*) FROM temp.sqlite_schema WHERE name = 'conn_marker'"); n != 1 {
+		e.t.Fatal("the migration's connection was replaced: its TEMP marker table is gone")
+	}
+	return e.fkPragma(p.wdb)
 }
 
 func (e *testEnv) writeMigration(version, name, up, down string) {

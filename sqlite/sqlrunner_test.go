@@ -42,9 +42,8 @@ func TestRunSQL_WriteOnMissingDatabaseFails(t *testing.T) {
 	e := newTestEnv(t)
 	p := e.provider()
 	_, err := p.RunSQL(testCtx(t), "CREATE TABLE n (v INTEGER)", 0)
-	var se *peng.SQLError
-	if !errors.As(err, &se) || !strings.Contains(se.Message, "does not exist yet") {
-		t.Fatalf("CREATE TABLE on a missing database: err = %v, want a SQLError saying the database does not exist yet", err)
+	if !errors.Is(err, ErrDatabaseNotFound) || !strings.Contains(err.Error(), "does not exist yet; run `peng up` first") {
+		t.Fatalf("CREATE TABLE on a missing database: err = %v, want the database to be reported as not existing yet", err)
 	}
 	if _, err := os.Stat(e.path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("RunSQL created the database file (err %v)", err)

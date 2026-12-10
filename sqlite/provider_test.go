@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -76,21 +75,16 @@ func TestStatus_MissingDatabaseNotCreated(t *testing.T) {
 	if err != nil || snap.SQL != "" || snap.HeadVersion != "" || snap.Dialect != peng.DialectSQLite || snap.DBVersion == "" {
 		t.Fatalf("SchemaDump = %+v, %v; want an empty sqlite snapshot", snap, err)
 	}
-	res, err := p.RunSQL(ctx, "SELECT 1 AS one", 0)
-	if err != nil || len(res.Rows) != 1 || res.Rows[0][0] != int64(1) {
-		t.Fatalf("RunSQL SELECT 1 = %+v, %v", res, err)
+	// Ad-hoc SQL needs a real database: it fails clearly rather than
+	// answering from a stand-in (or creating the file).
+	wantMissing := "database " + filepath.Join(dbDir, "app.db") + " does not exist yet; run `peng up` first"
+	for _, q := range []string{"SELECT 1 AS one", "SELECT * FROM widgets", "CREATE TABLE widgets (id INTEGER)"} {
+		if _, err := p.RunSQL(ctx, q, 0); !errors.Is(err, ErrDatabaseNotFound) || err.Error() != wantMissing {
+			t.Fatalf("RunSQL %q on a missing database: err = %v, want %q", q, err, wantMissing)
+		}
 	}
-	_, err = p.RunSQL(ctx, "SELECT * FROM widgets", 0)
-	var se *peng.SQLError
-	if !errors.As(err, &se) || !strings.Contains(se.Message, "no such table") || !strings.Contains(se.Message, "does not exist yet") {
-		t.Fatalf("RunSQL on a missing table: %v, want a SQLError saying the database does not exist yet", err)
-	}
-	if _, err := p.RunSQL(ctx, "CREATE TABLE widgets (id INTEGER)", 0); err == nil {
-		t.Fatal("RunSQL CREATE TABLE on a missing database succeeded (it would have gone nowhere)")
-	}
-	qr, err := p.RunQuery(ctx, "SELECT ?1 AS v", []any{"x"})
-	if err != nil || len(qr.Rows) != 1 || qr.Rows[0][0] != "x" {
-		t.Fatalf("RunQuery = %+v, %v", qr, err)
+	if _, err := p.RunQuery(ctx, "SELECT ?1 AS v", []any{"x"}); !errors.Is(err, ErrDatabaseNotFound) || err.Error() != wantMissing {
+		t.Fatalf("RunQuery on a missing database: err = %v, want %q", err, wantMissing)
 	}
 
 	if _, err := os.Stat(dbDir); !errors.Is(err, os.ErrNotExist) {
@@ -149,10 +143,15 @@ func (r *lockProbingRunner) Run(ctx context.Context, s peng.Seed) error {
 	probeCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	l, err := AcquireLock(probeCtx, r.path)
 	cancel()
-	if err == nil {
+	switch {
+	case err == nil:
 		_ = l.Release()
-	} else {
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		// Only the probe's own deadline shows the lock is held; any
+		// other failure says nothing about it.
 		r.lockWasHeld.Store(true)
+	default:
+		r.t.Errorf("lock probe failed for a reason other than its deadline: %v", err)
 	}
 
 	db, err := Open(ctx, r.dsn, false)

@@ -40,8 +40,8 @@ func validateTxSQL(file, sql, what string) error {
 
 // rejectedPragmas are PRAGMAs that have no effect, or fail, inside a
 // transaction, or whose effect would silently not apply to the
-// migration. defer_foreign_keys is not listed: it works in a
-// transaction.
+// migration. defer_foreign_keys works in a transaction and is checked
+// separately: only turning it on is allowed.
 var rejectedPragmas = map[string]string{
 	"foreign_keys":       "it is a no-op inside a transaction; put `" + ForeignKeysOffDirective + "` on the first line instead",
 	"journal_mode":       "the journal mode cannot be changed inside a transaction",
@@ -73,30 +73,71 @@ func checkStatement(file, what string, st []sqlToken) error {
 	case "ATTACH", "DETACH":
 		return fail(first, kw, "databases cannot be attached or detached inside a transaction")
 	case "PRAGMA":
-		name, nameTok := pragmaName(st)
+		name, nameTok, idx := pragmaName(st)
 		if why, bad := rejectedPragmas[name]; bad {
 			return fail(nameTok, "PRAGMA "+name, why)
+		}
+		if name == "defer_foreign_keys" {
+			v, ok := pragmaValue(st, idx)
+			if !ok || !onValues[v] {
+				return fail(nameTok, "PRAGMA defer_foreign_keys "+pragmaValueText(st, idx), "only `PRAGMA defer_foreign_keys = ON` is allowed (it lasts until the migration's transaction ends)")
+			}
 		}
 	}
 	return nil
 }
 
-// pragmaName returns the lower-cased PRAGMA name of a PRAGMA
-// statement, skipping an optional schema qualifier (PRAGMA
-// main.foreign_keys).
-func pragmaName(st []sqlToken) (string, sqlToken) {
+// onValues are the spellings of a true boolean PRAGMA value, lower-cased
+// and unquoted.
+var onValues = map[string]bool{"on": true, "1": true, "true": true, "yes": true}
+
+// pragmaName returns the lower-cased, unquoted PRAGMA name of a PRAGMA
+// statement, its token and its index, skipping an optional schema
+// qualifier (PRAGMA main.foreign_keys). Names may be bare or quoted in
+// any of SQLite's styles ('x', "x", [x], `x`).
+func pragmaName(st []sqlToken) (string, sqlToken, int) {
 	if len(st) < 2 {
-		return "", st[0]
+		return "", st[0], 0
 	}
 	i := 1
-	if len(st) >= 4 && st[2].kind == tokPunct && st[2].text == "." {
+	if len(st) >= 4 && st[2].isPunct(".") {
 		i = 3
 	}
 	t := st[i]
-	if t.kind != tokWord && t.kind != tokQuotedIdent {
-		return "", t
+	if !t.isName() {
+		return "", t, i
 	}
-	return strings.ToLower(t.value()), t
+	return strings.ToLower(t.value()), t, i
+}
+
+// pragmaValue returns the lower-cased, unquoted value of a PRAGMA
+// statement whose name is at st[idx]: the v of `= v` or `(v)`. ok is
+// false for any other shape, including no value at all.
+func pragmaValue(st []sqlToken, idx int) (string, bool) {
+	rest := st[idx+1:]
+	var v sqlToken
+	switch {
+	case len(rest) == 2 && rest[0].isPunct("="):
+		v = rest[1]
+	case len(rest) == 3 && rest[0].isPunct("(") && rest[2].isPunct(")"):
+		v = rest[1]
+	default:
+		return "", false
+	}
+	if !v.isName() && v.kind != tokOther {
+		return "", false
+	}
+	return strings.ToLower(v.value()), true
+}
+
+// pragmaValueText is the source text after a PRAGMA's name, for error
+// messages.
+func pragmaValueText(st []sqlToken, idx int) string {
+	parts := make([]string, 0, len(st)-idx-1)
+	for _, t := range st[idx+1:] {
+		parts = append(parts, t.text)
+	}
+	return strings.Join(parts, "")
 }
 
 // ── statement splitting ──────────────────────────────────────────
@@ -106,20 +147,22 @@ func pragmaName(st []sqlToken) (string, sqlToken) {
 // its matching END belong to the body.
 func splitStatements(toks []sqlToken) [][]sqlToken {
 	var (
-		out     [][]sqlToken
-		cur     []sqlToken
-		trigger bool // current statement is CREATE [TEMP] TRIGGER
-		inBody  bool // between the trigger body's BEGIN and END
-		depth   int  // open CASE expressions (in a trigger statement)
+		out       [][]sqlToken
+		cur       []sqlToken
+		trigger   bool // current statement is CREATE [TEMP] TRIGGER
+		inBody    bool // between the trigger body's BEGIN and END
+		stmtStart bool // in the body, the next token starts a statement
+		depth     int  // open CASE expressions (in a trigger statement)
 	)
 	flush := func() {
 		if len(cur) > 0 {
 			out = append(out, cur)
 		}
-		cur, trigger, inBody, depth = nil, false, false, 0
+		cur, trigger, inBody, stmtStart, depth = nil, false, false, false, 0
 	}
 	for i, t := range toks {
-		if t.kind == tokPunct && t.text == ";" && (!trigger || !inBody) {
+		semi := t.isPunct(";")
+		if semi && (!trigger || !inBody) {
 			flush()
 			continue
 		}
@@ -127,7 +170,17 @@ func splitStatements(toks []sqlToken) [][]sqlToken {
 		if len(cur) <= 4 && !trigger && isCreateTrigger(cur) {
 			trigger = true
 		}
-		if !trigger || !isKeyword(toks, i) {
+		if !trigger {
+			continue
+		}
+		if semi {
+			// A ";" inside the body ends one of its statements.
+			stmtStart = true
+			continue
+		}
+		atStart := stmtStart
+		stmtStart = false
+		if !isKeyword(toks, i) {
 			continue
 		}
 		switch strings.ToUpper(t.text) {
@@ -136,26 +189,22 @@ func splitStatements(toks []sqlToken) [][]sqlToken {
 		case "BEGIN":
 			if !inBody && depth == 0 {
 				inBody = true
+				stmtStart = true
 			}
 		case "END":
 			switch {
+			case inBody && atStart && depth == 0:
+				// The body's END stands where a statement would start;
+				// an END anywhere else in the body is a CASE's END or a
+				// column named "end" (SELECT end;).
+				inBody = false
 			case depth > 0:
 				depth--
-			case inBody && endsStatement(toks, i+1):
-				// The body's END is followed by the statement's ";"
-				// (or the end of the file); any other END at depth 0
-				// is a column named "end".
-				inBody = false
 			}
 		}
 	}
 	flush()
 	return out
-}
-
-// endsStatement reports whether toks[i] is a ";" or past the end.
-func endsStatement(toks []sqlToken, i int) bool {
-	return i >= len(toks) || (toks[i].kind == tokPunct && toks[i].text == ";")
 }
 
 // isCreateTrigger reports whether a statement's leading tokens are
@@ -212,9 +261,18 @@ type sqlToken struct {
 	line int
 }
 
-// value returns a quoted identifier without its quotes.
+func (t sqlToken) isPunct(p string) bool { return t.kind == tokPunct && t.text == p }
+
+// isName reports whether t can be a name: a bare word, a quoted
+// identifier or (SQLite accepts it in many places) a string literal.
+func (t sqlToken) isName() bool {
+	return t.kind == tokWord || t.kind == tokQuotedIdent || t.kind == tokString
+}
+
+// value returns a quoted identifier or string literal without its
+// quotes.
 func (t sqlToken) value() string {
-	if t.kind != tokQuotedIdent || len(t.text) < 2 {
+	if (t.kind != tokQuotedIdent && t.kind != tokString) || len(t.text) < 2 {
 		return t.text
 	}
 	inner := t.text[1 : len(t.text)-1]
@@ -223,6 +281,8 @@ func (t sqlToken) value() string {
 		return strings.ReplaceAll(inner, `""`, `"`)
 	case '`':
 		return strings.ReplaceAll(inner, "``", "`")
+	case '\'':
+		return strings.ReplaceAll(inner, "''", "'")
 	}
 	return inner
 }
@@ -241,6 +301,10 @@ func lexSQL(file, sql string) ([]sqlToken, error) {
 			i++
 		case c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v':
 			i++
+		case strings.HasPrefix(sql[i:], byteOrderMark):
+			// A UTF-8 byte order mark is whitespace (SQLite skips it),
+			// never part of a word: "\uFEFFCOMMIT" is a COMMIT.
+			i += len(byteOrderMark)
 		case c == '-' && i+1 < n && sql[i+1] == '-':
 			for i < n && sql[i] != '\n' {
 				i++
@@ -325,6 +389,9 @@ func lexSQL(file, sql string) ([]sqlToken, error) {
 	}
 	return toks, nil
 }
+
+// byteOrderMark is U+FEFF in UTF-8.
+const byteOrderMark = "\uFEFF"
 
 func quoteName(c byte) string {
 	switch c {

@@ -69,9 +69,9 @@ const fkRestoreTimeout = 5 * time.Second
 //     connection is discarded instead of going back to the pool with
 //     foreign keys off.
 func (p *Provider) withForeignKeysOff(ctx context.Context, conn *sql.Conn, file string, fn func(tx *sql.Tx) error) (err error) {
-	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
-		return fmt.Errorf("disable foreign keys: %w", err)
-	}
+	// The restore is registered before foreign keys are turned off, so
+	// it also runs when the PRAGMA itself is interrupted (for example a
+	// cancellation racing it) and the connection's state is unknown.
 	defer func() {
 		if rerr := restoreForeignKeys(ctx, conn); rerr != nil {
 			p.logger.Warn("peng/sqlite: could not restore foreign_keys=ON; discarding connection", "err", rerr)
@@ -81,6 +81,9 @@ func (p *Provider) withForeignKeysOff(ctx context.Context, conn *sql.Conn, file 
 			}
 		}
 	}()
+	if err := disableForeignKeys(ctx, conn); err != nil {
+		return fmt.Errorf("disable foreign keys: %w", err)
+	}
 	if on, err := foreignKeysEnabled(ctx, conn); err != nil {
 		return fmt.Errorf("disable foreign keys: %w", err)
 	} else if on {
@@ -128,4 +131,12 @@ func foreignKeysEnabled(ctx context.Context, conn *sql.Conn) (bool, error) {
 		return false, err
 	}
 	return on == 1, nil
+}
+
+// disableForeignKeys turns foreign keys off on conn. It is a variable so
+// a test can make it fail after the PRAGMA took effect, as a
+// cancellation racing the Exec can.
+var disableForeignKeys = func(ctx context.Context, conn *sql.Conn) error {
+	_, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF")
+	return err
 }

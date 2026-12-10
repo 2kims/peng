@@ -43,11 +43,15 @@ type Provider struct {
 	outOfOrder peng.OutOfOrderPolicy
 	seedRunner peng.SeedRunner
 
-	// dbMu guards db and closed. It is separate from mu so RunSQL and
-	// Close never wait behind a long migration.
-	dbMu   sync.Mutex
-	db     *sql.DB
-	closed bool
+	// dbMu guards rdb, wdb and closed. It is separate from mu so RunSQL
+	// and Close never wait behind a long migration.
+	dbMu sync.Mutex
+	// rdb is the read pool (mode=rw): it can never create the database
+	// file, even if the file is removed while the Provider is open. wdb
+	// is the write pool (mode=rwc), used only by operations that hold
+	// the file lock.
+	rdb, wdb *sql.DB
+	closed   bool
 }
 
 // Option configures a Provider during construction.
@@ -148,28 +152,35 @@ func (p *Provider) Close() {
 	p.dbMu.Lock()
 	defer p.dbMu.Unlock()
 	p.closed = true
-	if p.db != nil {
-		if err := p.db.Close(); err != nil {
-			p.logger.Warn("peng/sqlite: close database", "err", err)
+	for _, db := range []**sql.DB{&p.rdb, &p.wdb} {
+		if *db != nil {
+			if err := (*db).Close(); err != nil {
+				p.logger.Warn("peng/sqlite: close database", "err", err)
+			}
+			*db = nil
 		}
-		p.db = nil
 	}
 }
 
 // errClosed is returned by every method called after Close.
 var errClosed = errors.New("peng/sqlite: provider is closed")
 
-// openDB returns the Provider's database handle, opening it on first
-// use. With create=false a missing database file is not created and
-// openDB returns (nil, nil).
+// openDB returns one of the Provider's two pools, opening it on first
+// use: the write pool (mode=rwc) when create is true, else the read
+// pool (mode=rw). With create=false a missing database file is not
+// created and openDB returns (nil, nil).
 func (p *Provider) openDB(ctx context.Context, create bool) (*sql.DB, error) {
 	p.dbMu.Lock()
 	defer p.dbMu.Unlock()
 	if p.closed {
 		return nil, errClosed
 	}
-	if p.db != nil {
-		return p.db, nil
+	slot := &p.rdb
+	if create {
+		slot = &p.wdb
+	}
+	if *slot != nil {
+		return *slot, nil
 	}
 	db, err := Open(ctx, p.dsn, create)
 	if err != nil {
@@ -178,12 +189,12 @@ func (p *Provider) openDB(ctx context.Context, create bool) (*sql.DB, error) {
 		}
 		return nil, err
 	}
-	p.db = db
+	*slot = db
 	return db, nil
 }
 
-// readDB returns the database for a read-only operation, or nil when
-// the database file does not exist yet.
+// readDB returns the read pool, or nil when the database file does not
+// exist yet.
 func (p *Provider) readDB(ctx context.Context) (*sql.DB, error) { return p.openDB(ctx, false) }
 
 // withWriteLock takes the cross-process lock, opens (creating if

@@ -51,32 +51,55 @@ func TestLock_CrossProcessExclusion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stdout, err := cmd.StdoutPipe()
+	// Our own pipe, not StdoutPipe: Wait runs concurrently with the
+	// readiness read below, and must not close the pipe under it.
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	cmd.Stdout = stdoutW
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	_ = stdoutW.Close() // the helper has its copy; EOF once it exits
+	// Wait from the start, so a helper that dies before it is ready is
+	// noticed and never left as a zombie.
 	exited := make(chan struct{})
 	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(exited)
+	}()
 	t.Cleanup(func() {
 		_ = stdin.Close()
 		select {
 		case <-exited:
 		case <-time.After(10 * time.Second):
 			_ = cmd.Process.Kill()
+			<-exited
 		}
+		_ = stdoutR.Close()
 	})
 
-	line, err := bufio.NewReader(stdout).ReadString('\n')
-	if err != nil || strings.TrimSpace(line) != "locked" {
-		t.Fatalf("helper did not report holding the lock: %q, %v", line, err)
+	// Readiness, with a deadline: a helper that hangs or exits without
+	// printing fails the test instead of hanging it.
+	type readResult struct {
+		line string
+		err  error
 	}
+	ready := make(chan readResult, 1)
 	go func() {
-		waitErr = cmd.Wait()
-		close(exited)
+		line, err := bufio.NewReader(stdoutR).ReadString('\n')
+		ready <- readResult{line, err}
 	}()
+	select {
+	case r := <-ready:
+		if r.err != nil || strings.TrimSpace(r.line) != "locked" {
+			t.Fatalf("helper did not report holding the lock: %q, %v", r.line, r.err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("helper did not report holding the lock within 30s")
+	}
 
 	// While the helper holds it, this process cannot take the lock.
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)

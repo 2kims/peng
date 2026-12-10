@@ -19,9 +19,11 @@ func NewStore() *Store { return &Store{} }
 
 // ensureTablesSQL creates the bookkeeping tables on first run. It
 // mirrors schema.sql; the checksum column has been there since the
-// first SQLite release, so no upgrade step is needed.
+// first SQLite release, so no upgrade step is needed. Like the queries,
+// it names the main schema so a TEMP table of the same name cannot
+// shadow the bookkeeping tables.
 const ensureTablesSQL = `
-CREATE TABLE IF NOT EXISTS peng_migrations (
+CREATE TABLE IF NOT EXISTS main.peng_migrations (
     version     TEXT PRIMARY KEY NOT NULL,
     name        TEXT NOT NULL,
     applied_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -29,7 +31,7 @@ CREATE TABLE IF NOT EXISTS peng_migrations (
     checksum    TEXT NOT NULL DEFAULT ''
 );
 
-CREATE TABLE IF NOT EXISTS peng_seeds (
+CREATE TABLE IF NOT EXISTS main.peng_seeds (
     version     TEXT PRIMARY KEY NOT NULL,
     name        TEXT NOT NULL,
     applied_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),

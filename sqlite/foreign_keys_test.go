@@ -91,8 +91,8 @@ func TestUp_ForeignKeysOffDirective(t *testing.T) {
 	}
 
 	// Foreign keys are back on: on the connection the migration used
-	// (the Provider's pool has only that one) ...
-	if got := e.fkPragma(p.db); got != 1 {
+	// (the Provider's write pool has only that one, marked) ...
+	if got := e.fkOnSameConn(p); got != 1 {
 		t.Fatalf("PRAGMA foreign_keys on the migration's connection = %d, want 1", got)
 	}
 	// ... and on a new connection.
@@ -150,7 +150,7 @@ func TestUp_ForeignKeysOffRejectsNewViolations(t *testing.T) {
 	if n := e.queryInt(helper, "SELECT COUNT(*) FROM peng_migrations WHERE version = '"+v2+"'"); n != 0 {
 		t.Fatalf("the failed migration has a bookkeeping row")
 	}
-	if got := e.fkPragma(p.db); got != 1 {
+	if got := e.fkOnSameConn(p); got != 1 {
 		t.Fatalf("PRAGMA foreign_keys after the failure = %d, want 1", got)
 	}
 	st, err := p.Status(testCtx(t))
@@ -214,7 +214,7 @@ func TestUp_ForeignKeysOffIgnoresPreexistingOrphans(t *testing.T) {
 	if n := e.queryInt(helper, "SELECT COUNT(*) FROM pragma_foreign_key_check"); n != 1 {
 		t.Fatalf("foreign_key_check rows after the migration = %d, want the 1 pre-existing orphan", n)
 	}
-	if got := e.fkPragma(p.db); got != 1 {
+	if got := e.fkOnSameConn(p); got != 1 {
 		t.Fatalf("PRAGMA foreign_keys after the migration = %d, want 1", got)
 	}
 
@@ -260,7 +260,7 @@ func TestDown_ForeignKeysOffDirective(t *testing.T) {
 	if n := e.queryInt(helper, "SELECT COUNT(*) FROM peng_migrations WHERE version = '"+v2+"'"); n != 0 {
 		t.Fatalf("v2 still recorded after Down")
 	}
-	if got := e.fkPragma(p.db); got != 1 {
+	if got := e.fkOnSameConn(p); got != 1 {
 		t.Fatalf("PRAGMA foreign_keys after Down = %d, want 1", got)
 	}
 
@@ -281,7 +281,7 @@ func TestDown_ForeignKeysOffDirective(t *testing.T) {
 	if n := e.queryInt(helper, "SELECT COUNT(*) FROM peng_migrations WHERE version = '"+v2+"'"); n != 1 {
 		t.Fatalf("v2 lost its bookkeeping row after a failed Down")
 	}
-	if got := e.fkPragma(p.db); got != 1 {
+	if got := e.fkOnSameConn(p); got != 1 {
 		t.Fatalf("PRAGMA foreign_keys after the failed Down = %d, want 1", got)
 	}
 }
@@ -378,7 +378,7 @@ func TestUp_ForeignKeysOffRejectsSwappedOrphan(t *testing.T) {
 	if n := e.queryInt(helper, "SELECT COUNT(*) FROM notes WHERE author_id = 888"); n != 0 {
 		t.Fatal("the new orphan survived the rollback")
 	}
-	if got := e.fkPragma(p.db); got != 1 {
+	if got := e.fkOnSameConn(p); got != 1 {
 		t.Fatalf("PRAGMA foreign_keys after the failure = %d, want 1", got)
 	}
 }
