@@ -16,5 +16,5 @@ fuzz_smoke:
     cmd: "cd rs && PROPTEST_CASES=50000 PROPTEST_RNG_SEED=24301 cargo test -q --locked -p peng-core --test fuzz_validator"
     artifacts: ["rs/peng-core/proptest-regressions/**"]
   - name: go-diff-fuzz
-    cmd: "go test ./internal/difftest -run '^$' -fuzz FuzzValidateDiff -fuzztime 20000x"
+    cmd: "go test -tags=pengoracle ./internal/difftest -run '^$' -fuzz FuzzValidateDiff -fuzztime 20000x"
     artifacts: ["internal/difftest/testdata/fuzz/**"]
