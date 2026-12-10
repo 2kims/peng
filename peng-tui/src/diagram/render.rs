@@ -2354,4 +2354,75 @@ mod tests {
             "Added table should paint with LightGreen bg"
         );
     }
+
+    #[test]
+    fn sqlite_schema_fk_endpoints_resolve_main_tables() {
+        let schema = crate::wire::fixtures::sqlite_schema();
+        let layout = mk_layout(
+            30.0,
+            10.0,
+            vec![
+                mk_node("main.authors", 3.0, 5.0, 2.0, 1.4),
+                mk_node("main.books", 25.0, 5.0, 2.0, 1.4),
+            ],
+        );
+        let fk = &schema.foreign_keys[0];
+        let area = Rect::new(0, 0, 500, 100);
+        let (sx, sy, ex, ey) = fk_endpoints(fk, &schema, &layout, DetailLevel::Full, (0, 0), area)
+            .expect("both FK ends resolve to cards");
+        let top = ((10.0_f64 - 5.0_f64) * 5.0_f64).round() as i32
+            - (1.4_f64 * 5.0_f64).round() as i32 / 2;
+        // books.author_id is column idx 1 → row 2; authors.id is idx 0 → row 1.
+        assert_eq!(sy - top, 2);
+        assert_eq!(ey - top, 1);
+        // books sits right of authors, so the edge runs right-to-left.
+        assert!(sx > ex);
+        assert_eq!(
+            table_column_row(&schema, "main.books", Some(&"author_id".into())),
+            Some(1)
+        );
+        assert_eq!(
+            table_column_row(&schema, "public.books", Some(&"author_id".into())),
+            None
+        );
+    }
+
+    #[test]
+    fn sqlite_schema_diagram_view_draws_both_cards() {
+        use crate::app::state::View;
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let schema = crate::wire::fixtures::sqlite_schema();
+        let layout = mk_layout(
+            8.0,
+            3.0,
+            vec![
+                mk_node("main.authors", 1.5, 1.5, 2.2, 0.8),
+                mk_node("main.books", 6.0, 1.5, 2.6, 1.0),
+            ],
+        );
+        let mut app = App::with_env(schema, None, None);
+        // Stand in for the Graphviz subprocess: every level gets the
+        // same pre-parsed layout.
+        app.diagram_layouts = [
+            Some(Ok(layout.clone())),
+            Some(Ok(layout.clone())),
+            Some(Ok(layout)),
+        ];
+        app.view = View::Diagram;
+        let mut term = Terminal::new(TestBackend::new(140, 40)).unwrap();
+        term.draw(|f| crate::app::draw(f, &mut app)).unwrap();
+        let b = term.backend().buffer();
+        let screen: String = (0..b.area.height)
+            .map(|y| {
+                (0..b.area.width)
+                    .map(|x| cell_char(b, x, y))
+                    .collect::<String>()
+                    + "\n"
+            })
+            .collect();
+        assert!(screen.contains("authors"), "{screen}");
+        assert!(screen.contains("books"), "{screen}");
+        assert!(!screen.contains("public"), "{screen}");
+    }
 }

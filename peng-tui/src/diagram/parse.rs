@@ -331,4 +331,30 @@ stop
         );
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn sqlite_schema_plain_layout_maps_back_to_tables_and_fk() {
+        // `dot -Tplain` output for the SQLite fixture's DOT source: node
+        // ids are the tables' qualified "main.*" names.
+        const PLAIN: &str = r#"graph 1 6.2 2.1
+node main.authors 1.1 1.05 2 0.8 "" solid box black lightgrey
+node main.books 4.7 1.05 2.2 1 "" solid box black lightgrey
+edge main.books main.authors 4 3.6 1.05 3.3 1.05 2.8 1.05 2.1 1.05 solid black
+stop
+"#;
+        let schema = crate::wire::fixtures::sqlite_schema();
+        let layout = parse_plain(PLAIN).expect("parse");
+
+        let mut names: Vec<&str> = layout.nodes.iter().map(|n| n.name.as_str()).collect();
+        names.sort_unstable();
+        let mut tables: Vec<String> = schema.tables.iter().map(|t| t.qualified()).collect();
+        tables.sort_unstable();
+        assert_eq!(names, tables);
+
+        assert_eq!(layout.edges.len(), 1);
+        let fk = &schema.foreign_keys[0];
+        assert_eq!(layout.edges[0].from, fk.from_table);
+        assert_eq!(layout.edges[0].to, fk.to_table);
+        assert_eq!(layout.edges[0].points.len(), 4);
+    }
 }

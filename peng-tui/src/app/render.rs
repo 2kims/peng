@@ -511,22 +511,19 @@ fn fk_lines(fk: &ForeignKey) -> Vec<Line<'static>> {
 }
 
 fn render_schema_group_detail(schema: &Schema, name: &str) -> Vec<Line<'static>> {
-    fn matches<'a, T, F>(items: &'a [T], name: &str, schema_of: F) -> usize
-    where
-        F: Fn(&'a T) -> &'a str,
-    {
-        items
-            .iter()
-            .filter(|it| {
-                let s = schema_of(it);
-                s == name || (s.is_empty() && name == "public")
-            })
-            .count()
-    }
-    let tables = matches(&schema.tables, name, |t| t.schema.as_str());
-    let views = matches(&schema.views, name, |v| v.schema.as_str());
-    let functions = matches(&schema.functions, name, |f| f.schema.as_str());
-    let enums = matches(&schema.enums, name, |e| e.schema.as_str());
+    // Entities with an empty schema field are listed under the
+    // document's default namespace (see TreeBuilder), so count them
+    // there too.
+    let default_ns = schema.default_namespace();
+    let matches = |s: &str| s == name || (s.is_empty() && name == default_ns);
+    let tables = schema.tables.iter().filter(|t| matches(&t.schema)).count();
+    let views = schema.views.iter().filter(|v| matches(&v.schema)).count();
+    let functions = schema
+        .functions
+        .iter()
+        .filter(|f| matches(&f.schema))
+        .count();
+    let enums = schema.enums.iter().filter(|e| matches(&e.schema)).count();
     vec![
         section_header("Summary"),
         Line::from(format!("  {tables} table(s)")),
@@ -2253,4 +2250,143 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
             Constraint::Percentage((100 - percent_x) / 2),
         ])
         .split(popup_layout[1])[1]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::fixtures::sqlite_schema;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    fn text(lines: &[Line<'_>]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect()
+    }
+
+    /// Index of the first line equal to `header`, and the lines after
+    /// it up to the next blank line.
+    fn section<'a>(lines: &'a [String], header: &str) -> &'a [String] {
+        let start = lines
+            .iter()
+            .position(|l| l == header)
+            .unwrap_or_else(|| panic!("missing section {header:?} in {lines:#?}"));
+        let rest = &lines[start + 1..];
+        let end = rest.iter().position(|l| l.is_empty()).unwrap_or(rest.len());
+        &rest[..end]
+    }
+
+    #[test]
+    fn sqlite_schema_detail_renders_columns_pk_and_fks() {
+        let schema = sqlite_schema();
+        let books = schema.tables.iter().find(|t| t.name == "books").unwrap();
+        let lines = text(&render_table_detail(&schema, books));
+
+        let cols = section(&lines, "Columns");
+        assert_eq!(cols.len(), 3, "{cols:#?}");
+        assert!(cols[0].contains("id") && cols[0].contains("INTEGER"));
+        assert!(cols[0].contains("NOT NULL") && cols[0].contains("PK"));
+        assert!(cols[1].contains("author_id") && cols[1].contains("NOT NULL"));
+        assert!(!cols[1].contains("PK"));
+        assert!(cols[2].contains("title") && cols[2].contains("TEXT"));
+        assert!(cols[2].contains("DEFAULT 'untitled'"));
+        assert!(!cols[2].contains("NOT NULL"));
+
+        assert_eq!(section(&lines, "Primary key"), ["  (id)"]);
+        assert_eq!(
+            section(&lines, "Indexes"),
+            ["  idx_books_author_id (author_id)"]
+        );
+
+        let out = section(&lines, "Foreign keys (out)");
+        assert_eq!(out[0], "  main.books(author_id)  →  main.authors(id)");
+        assert!(out[1].contains("ON DELETE CASCADE"));
+        assert!(!lines.iter().any(|l| l == "Foreign keys (in)"));
+
+        // The referenced table sees the same FK as incoming.
+        let authors = schema.tables.iter().find(|t| t.name == "authors").unwrap();
+        let lines = text(&render_table_detail(&schema, authors));
+        assert_eq!(section(&lines, "Primary key"), ["  (id)"]);
+        assert_eq!(
+            section(&lines, "Foreign keys (in)")[0],
+            "  main.books(author_id)  →  main.authors(id)"
+        );
+        assert!(!lines.iter().any(|l| l == "Foreign keys (out)"));
+    }
+
+    #[test]
+    fn sqlite_schema_group_detail_counts_objects_in_main() {
+        let mut schema = sqlite_schema();
+        let lines = text(&render_schema_group_detail(&schema, "main"));
+        assert_eq!(
+            lines[1..],
+            [
+                "  2 table(s)",
+                "  1 view(s)",
+                "  0 function(s)",
+                "  0 enum(s)"
+            ]
+        );
+        // A blank schema field counts toward the document default
+        // ("main"), not toward a "public" group that doesn't exist.
+        schema.views[0].schema.clear();
+        let lines = text(&render_schema_group_detail(&schema, "main"));
+        assert_eq!(lines[2], "  1 view(s)");
+        let lines = text(&render_schema_group_detail(&schema, "public"));
+        assert_eq!(lines[2], "  0 view(s)");
+    }
+
+    fn screen(term: &Terminal<TestBackend>) -> String {
+        let buf = term.backend().buffer();
+        let area = buf.area;
+        let mut s = String::new();
+        for y in 0..area.height {
+            for x in 0..area.width {
+                s.push_str(buf.cell((x, y)).map(|c| c.symbol()).unwrap_or(" "));
+            }
+            s.push('\n');
+        }
+        s
+    }
+
+    #[test]
+    fn sqlite_schema_explorer_renders_every_row() {
+        let mut app = App::with_env(sqlite_schema(), None, None);
+        // Expand everything so every node kind is reachable.
+        for id in 0..app.nodes.len() {
+            app.nodes[id].expanded = true;
+        }
+        app.recompute_visible();
+        // main, Tables, authors, books, Views, book_titles.
+        assert_eq!(app.visible.len(), 6);
+
+        let mut term = Terminal::new(TestBackend::new(140, 80)).unwrap();
+        let mut seen = Vec::new();
+        for row in 0..app.visible.len() {
+            app.cursor = row;
+            term.draw(|f| draw(f, &mut app)).unwrap();
+            seen.push(screen(&term));
+        }
+        // Cursor past the end must not panic either.
+        app.move_cursor(10);
+        term.draw(|f| draw(f, &mut app)).unwrap();
+
+        let tree = &seen[0];
+        assert!(tree.contains("▼ main"));
+        assert!(!tree.contains("public"));
+        assert!(tree.contains("Tables (2)"));
+        assert!(tree.contains("Views (1)"));
+        assert!(!tree.contains("Functions"));
+        assert!(!tree.contains("Enums"));
+        assert!(seen[0].contains("schema: main"));
+        assert!(seen[2].contains(" main.authors "));
+        assert!(seen[3].contains(" main.books "));
+        assert!(
+            seen[3].contains("main.books(author_id)  →  main.authors(id)"),
+            "{}",
+            seen[3]
+        );
+        assert!(seen[5].contains("main.book_titles (view)"));
+    }
 }
