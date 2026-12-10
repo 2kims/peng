@@ -45,3 +45,7 @@ Thumbs.db
 
 # verifytask output
 .agents/evidence/
+
+# Rust engine workspace (rs/) build output
+rs/target/
+rs/**/target/

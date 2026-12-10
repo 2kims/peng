@@ -1,0 +1,8 @@
+[package]
+name = "lock-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Standalone spike (R-S0); not a member of the rs/ workspace.
+[workspace]
