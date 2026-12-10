@@ -1,0 +1,9 @@
+{
+  "kind": "directive",
+  "cases": [
+    {"id": "first-line-off", "request": {"label": "x.sql", "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2Zm"},
+     "expect": {"ok": true, "fk_off": true}},
+    {"id": "later-line-rejected", "request": {"label": "x.sql", "input_b64": "U0VMRUNUIDE7Ci0tIHBlbmc6Zm9yZWlnbl9rZXlzIG9mZgo="},
+     "expect": {"ok": false, "error": {"category": "directive", "line": 2}}}
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "kind": "filename",
+  "cases": [
+    {"id": "greedy-version", "request": {"input": "1_2_a.up.sql"},
+     "expect": {"ok": true, "match": true, "version": "1", "name": "2_a", "direction": "up"}},
+    {"id": "no-match", "request": {"input": "a_1.up.sql"},
+     "expect": {"ok": true, "match": false}}
+  ]
+}

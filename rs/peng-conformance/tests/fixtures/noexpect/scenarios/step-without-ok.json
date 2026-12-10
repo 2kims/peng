@@ -1,0 +1,7 @@
+{
+  "id": "step-without-ok",
+  "description": "An engine step whose expect has no \"ok\".",
+  "steps": [
+    {"op": "up", "expect": {"applied": []}}
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "expects-internal",
+  "description": "Expectations that match an internal error still fail.",
+  "steps": [
+    {"op": "up", "expect": {"ok": false, "applied": [], "error": {"category": "internal"}}}
+  ]
+}
