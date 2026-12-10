@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -52,6 +53,99 @@ type Manifest struct {
 	// files. Off by default: dropping assertions is how a test gets
 	// weakened.
 	AllowAssertionDrop bool `yaml:"allow_assertion_drop"`
+	// GoTestAlways runs go_test even when no Go file changed.
+	GoTestAlways *bool `yaml:"go_test_always"`
+
+	// Rust engine port checks (docs/rust-engine-plan-WIP.md 5.6). How
+	// each merges with .agents/verify.yaml is noted per field.
+
+	// CargoTest: task list replaces the defaults if non-empty.
+	CargoTest []CargoTestRun `yaml:"cargo_test"`
+	// UnsafeAllow: defaults + task (appended).
+	UnsafeAllow []string `yaml:"unsafe_allow"`
+	// CorpusMin: maps merged; a task key overrides the default key.
+	CorpusMin map[string]int `yaml:"corpus_min"`
+	// CorpusDigest: merged field by field; a task field that is set
+	// overrides the default's.
+	CorpusDigest *CorpusDigest `yaml:"corpus_digest"`
+	// CanaryMutants: merged field by field, like CorpusDigest.
+	CanaryMutants *CanaryMutants `yaml:"canary_mutants"`
+	// FuzzSmoke: defaults + task (appended).
+	FuzzSmoke []FuzzSmoke `yaml:"fuzz_smoke"`
+	// DepsAllowFile: task overrides the default if set. Read from the
+	// contract commit, not from HEAD.
+	DepsAllowFile string `yaml:"deps_allow_file"`
+	// DepsCrates: task list replaces the defaults if non-empty. Empty
+	// means every workspace member (cargo tree --workspace).
+	DepsCrates []string `yaml:"deps_crates"`
+	// SizeBudget: defaults + task (appended).
+	SizeBudget []SizeBudget `yaml:"size_budget"`
+	// Mutants: merged field by field, like CorpusDigest. Slow tier.
+	Mutants *MutantsSpec `yaml:"mutants"`
+	// MutantsTimeoutsCaught: task overrides the default if set.
+	MutantsTimeoutsCaught *bool `yaml:"mutants_timeouts_caught"`
+	// MutantsZeroMiss: defaults + task (appended).
+	MutantsZeroMiss []string `yaml:"mutants_zero_miss"`
+}
+
+// CargoTestRun is one `cargo nextest run` invocation.
+type CargoTestRun struct {
+	Name string `yaml:"name"`
+	// Dir is relative to the repository root; default "rs".
+	Dir  string   `yaml:"dir"`
+	Args []string `yaml:"args"`
+}
+
+// CorpusDigest compares the Go and Rust corpus runners' per-case
+// digests. {kinds} in a command is replaced by the comma-joined kinds.
+type CorpusDigest struct {
+	Kinds   []string `yaml:"kinds"`
+	GoCmd   string   `yaml:"go_cmd"`
+	RustCmd string   `yaml:"rust_cmd"`
+}
+
+// CanaryMutants runs the planted-mutant canary. {names} in Cmd is
+// replaced by the comma-joined names; exit 0 means all were caught.
+type CanaryMutants struct {
+	Cmd   string   `yaml:"cmd"`
+	Names []string `yaml:"names"`
+}
+
+// UnmarshalYAML also accepts a bare list of names (the command then
+// comes from the defaults).
+func (c *CanaryMutants) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.SequenceNode {
+		return n.Decode(&c.Names)
+	}
+	type plain CanaryMutants
+	return n.Decode((*plain)(c))
+}
+
+// FuzzSmoke is one fixed-seed or fixed-count fuzz run.
+type FuzzSmoke struct {
+	Name string `yaml:"name"`
+	Cmd  string `yaml:"cmd"`
+	// Artifacts are globs relative to the worktree, copied into the
+	// evidence directory when Cmd fails.
+	Artifacts []string `yaml:"artifacts"`
+}
+
+// SizeBudget builds an artifact and bounds its size.
+type SizeBudget struct {
+	Name     string `yaml:"name"`
+	Build    string `yaml:"build"`
+	Artifact string `yaml:"artifact"`
+	MaxBytes int64  `yaml:"max_bytes"`
+}
+
+// MutantsSpec configures the slow-tier cargo-mutants run.
+type MutantsSpec struct {
+	// Paths are repository-relative globs; the CrateDir prefix is
+	// stripped before they are passed to cargo mutants --file.
+	Paths        []string `yaml:"paths"`
+	MinCaughtPct *float64 `yaml:"min_caught_pct"`
+	// CrateDir is the cargo workspace; default "rs".
+	CrateDir string `yaml:"crate_dir"`
 }
 
 // GoTestRun is one `go test -json` invocation.
@@ -72,11 +166,15 @@ type Check struct {
 	Command string `json:"command,omitempty"`
 	Exit    int    `json:"exit,omitempty"`
 	Tail    string `json:"tail,omitempty"`
+	// DurationMS is the wall time of the step that produced the check;
+	// checks produced by one step (e.g. the weakening scan) share it.
+	DurationMS int64 `json:"duration_ms"`
 }
 
 // Evidence is the verifier's output.
 type Evidence struct {
 	Task        string         `json:"task"`
+	Tier        string         `json:"tier"`
 	BaseRef     string         `json:"base_ref"`
 	BaseSHA     string         `json:"base_sha"`
 	ContractSHA string         `json:"contract_sha"`
@@ -86,7 +184,22 @@ type Evidence struct {
 	Changed     []string       `json:"changed_files"`
 	Checks      []Check        `json:"checks"`
 	TestCounts  map[string]int `json:"test_counts"`
-	Passed      bool           `json:"passed"`
+	// Artifacts are files copied out of the worktree (fuzz failures),
+	// as paths under the evidence directory.
+	Artifacts []string `json:"artifacts"`
+	Passed    bool     `json:"passed"`
+}
+
+// options are the command-line inputs of one verification.
+type options struct {
+	Task        string
+	Base        string
+	Head        string
+	ContractRef string
+	Tier        string // "fast" (default) or "slow"
+	Out         string // evidence JSON path; default <repo>/.agents/evidence/<task>-<sha>.json
+	Repo        string // any directory inside the repository; default "."
+	Keep        bool
 }
 
 func main() {
@@ -96,27 +209,24 @@ func main() {
 	head := flag.String("head", "HEAD", "commit to verify")
 	out := flag.String("out", "", "write evidence JSON here (default .agents/evidence/<task>-<sha>.json)")
 	keep := flag.Bool("keep", false, "keep the verification worktree")
+	tier := flag.String("tier", "fast", "fast (per task) or slow (per wave: adds cargo mutants and cargo deny)")
 	flag.Parse()
 	if *task == "" {
 		fmt.Fprintln(os.Stderr, "--task is required")
 		os.Exit(2)
 	}
-	ev, err := run(*task, *base, *head, *contractRef, *keep)
+	ev, evPath, err := run(options{Task: *task, Base: *base, Head: *head, ContractRef: *contractRef, Tier: *tier, Out: *out, Keep: *keep})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "verifytask:", err)
 		os.Exit(2)
 	}
-	path := *out
-	if path == "" {
-		path = filepath.Join(".agents", "evidence", fmt.Sprintf("%s-%s.json", ev.Task, short(ev.HeadSHA)))
-	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = os.MkdirAll(filepath.Dir(evPath), 0o755)
 	data, _ := json.MarshalIndent(ev, "", "  ")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := os.WriteFile(evPath, data, 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, "write evidence:", err)
 		os.Exit(2)
 	}
-	printSummary(ev, path)
+	printSummary(ev, evPath)
 	if !ev.Passed {
 		os.Exit(1)
 	}
@@ -130,7 +240,7 @@ func short(sha string) string {
 }
 
 func printSummary(ev *Evidence, path string) {
-	fmt.Printf("task %s  base %s  head %s\n", ev.Task, short(ev.BaseSHA), short(ev.HeadSHA))
+	fmt.Printf("task %s  tier %s  base %s  head %s\n", ev.Task, ev.Tier, short(ev.BaseSHA), short(ev.HeadSHA))
 	for _, c := range ev.Checks {
 		mark := "PASS"
 		if !c.OK {
@@ -140,6 +250,9 @@ func printSummary(ev *Evidence, path string) {
 		if c.Detail != "" {
 			fmt.Printf(": %s", c.Detail)
 		}
+		if c.DurationMS >= 1000 {
+			fmt.Printf("  (%.1fs)", float64(c.DurationMS)/1000)
+		}
 		fmt.Println()
 		if !c.OK && c.Tail != "" {
 			for _, l := range strings.Split(strings.TrimRight(c.Tail, "\n"), "\n") {
@@ -148,6 +261,9 @@ func printSummary(ev *Evidence, path string) {
 		}
 	}
 	fmt.Printf("tests: %v\n", ev.TestCounts)
+	for _, a := range ev.Artifacts {
+		fmt.Printf("artifact: %s\n", a)
+	}
 	verdict := "PASSED"
 	if !ev.Passed {
 		verdict = "FAILED"
@@ -196,41 +312,154 @@ func loadManifest(repo, baseSHA, task string) (*Manifest, error) {
 	}
 	m.AllowedSkips = append(m.AllowedSkips, def.AllowedSkips...)
 	m.RequiredTests = append(def.RequiredTests, m.RequiredTests...)
+	mergeRust(&m, &def)
 	return &m, nil
 }
 
-func run(task, baseRef, headRef, contractRef string, keep bool) (*Evidence, error) {
-	repo, err := git(".", "rev-parse", "--show-toplevel")
+// mergeRust merges the Rust-port fields of the defaults into m; the
+// rule for each field is documented on Manifest.
+func mergeRust(m, def *Manifest) {
+	if m.GoTestAlways == nil {
+		m.GoTestAlways = def.GoTestAlways
+	}
+	if len(m.CargoTest) == 0 {
+		m.CargoTest = def.CargoTest
+	}
+	m.UnsafeAllow = append(append([]string{}, def.UnsafeAllow...), m.UnsafeAllow...)
+	if len(def.CorpusMin) > 0 {
+		merged := map[string]int{}
+		for k, v := range def.CorpusMin {
+			merged[k] = v
+		}
+		for k, v := range m.CorpusMin {
+			merged[k] = v
+		}
+		m.CorpusMin = merged
+	}
+	if d := def.CorpusDigest; d != nil {
+		if m.CorpusDigest == nil {
+			m.CorpusDigest = &CorpusDigest{}
+		}
+		t := m.CorpusDigest
+		if len(t.Kinds) == 0 {
+			t.Kinds = d.Kinds
+		}
+		if t.GoCmd == "" {
+			t.GoCmd = d.GoCmd
+		}
+		if t.RustCmd == "" {
+			t.RustCmd = d.RustCmd
+		}
+	}
+	if d := def.CanaryMutants; d != nil {
+		if m.CanaryMutants == nil {
+			m.CanaryMutants = &CanaryMutants{}
+		}
+		if m.CanaryMutants.Cmd == "" {
+			m.CanaryMutants.Cmd = d.Cmd
+		}
+		if len(m.CanaryMutants.Names) == 0 {
+			m.CanaryMutants.Names = d.Names
+		}
+	}
+	m.FuzzSmoke = append(append([]FuzzSmoke{}, def.FuzzSmoke...), m.FuzzSmoke...)
+	if m.DepsAllowFile == "" {
+		m.DepsAllowFile = def.DepsAllowFile
+	}
+	if len(m.DepsCrates) == 0 {
+		m.DepsCrates = def.DepsCrates
+	}
+	m.SizeBudget = append(append([]SizeBudget{}, def.SizeBudget...), m.SizeBudget...)
+	if d := def.Mutants; d != nil {
+		if m.Mutants == nil {
+			m.Mutants = &MutantsSpec{}
+		}
+		if len(m.Mutants.Paths) == 0 {
+			m.Mutants.Paths = d.Paths
+		}
+		if m.Mutants.MinCaughtPct == nil {
+			m.Mutants.MinCaughtPct = d.MinCaughtPct
+		}
+		if m.Mutants.CrateDir == "" {
+			m.Mutants.CrateDir = d.CrateDir
+		}
+	}
+	if m.MutantsTimeoutsCaught == nil {
+		m.MutantsTimeoutsCaught = def.MutantsTimeoutsCaught
+	}
+	m.MutantsZeroMiss = append(append([]string{}, def.MutantsZeroMiss...), m.MutantsZeroMiss...)
+}
+
+// goFilesChanged reports whether any changed file can affect Go tests.
+func goFilesChanged(changed []string) bool {
+	for _, f := range changed {
+		if base := path.Base(f); strings.HasSuffix(f, ".go") || base == "go.mod" || base == "go.sum" {
+			return true
+		}
+	}
+	return false
+}
+
+func run(o options) (*Evidence, string, error) {
+	if o.Repo == "" {
+		o.Repo = "."
+	}
+	switch o.Tier {
+	case "":
+		o.Tier = "fast"
+	case "fast", "slow":
+	default:
+		return nil, "", fmt.Errorf("--tier must be fast or slow, got %q", o.Tier)
+	}
+	task, baseRef, headRef := o.Task, o.Base, o.Head
+	repo, err := git(o.Repo, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	baseSHA, err := git(repo, "rev-parse", baseRef+"^{commit}")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	headSHA, err := git(repo, "rev-parse", headRef+"^{commit}")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	ev := &Evidence{Task: task, BaseRef: baseRef, BaseSHA: baseSHA, HeadSHA: headSHA, Started: time.Now(), TestCounts: map[string]int{}}
+	ev := &Evidence{Task: task, Tier: o.Tier, BaseRef: baseRef, BaseSHA: baseSHA, HeadSHA: headSHA, Started: time.Now(), TestCounts: map[string]int{}, Artifacts: []string{}}
+	evPath := o.Out
+	if evPath == "" {
+		evPath = filepath.Join(repo, ".agents", "evidence", fmt.Sprintf("%s-%s.json", task, short(headSHA)))
+	}
+	artifactDir := strings.TrimSuffix(evPath, ".json") + "-artifacts"
 
 	contractSHA := baseSHA
-	if contractRef != "" {
-		if contractSHA, err = git(repo, "rev-parse", contractRef+"^{commit}"); err != nil {
-			return nil, err
+	if o.ContractRef != "" {
+		if contractSHA, err = git(repo, "rev-parse", o.ContractRef+"^{commit}"); err != nil {
+			return nil, "", err
 		}
 	}
 	ev.ContractSHA = contractSHA
 	m, err := loadManifest(repo, contractSHA, task)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	// step runs one verification step and records its checks with the
+	// step's duration.
+	step := func(f func() []Check) {
+		start := time.Now()
+		cs := f()
+		d := time.Since(start).Milliseconds()
+		for i := range cs {
+			cs[i].DurationMS = d
+		}
+		ev.Checks = append(ev.Checks, cs...)
+	}
+	one := func(f func() Check) { step(func() []Check { return []Check{f()} }) }
 
 	// Compare against the merge base so commits that landed on the base
 	// branch after the task started aren't attributed to the task.
 	mergeBase, err := git(repo, "merge-base", baseSHA, headSHA)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if mergeBase != baseSHA {
 		ev.Checks = append(ev.Checks, Check{Name: "up to date with base", OK: false,
@@ -238,34 +467,42 @@ func run(task, baseRef, headRef, contractRef string, keep bool) (*Evidence, erro
 	}
 	changedRaw, err := git(repo, "diff", "--name-only", mergeBase, headSHA)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if changedRaw != "" {
 		ev.Changed = strings.Split(changedRaw, "\n")
 	}
-	ev.Checks = append(ev.Checks, checkOwnership(ev.Changed, m.Owns, m.Forbidden))
+	one(func() Check { return checkOwnership(ev.Changed, m.Owns, m.Forbidden) })
 	if len(ev.Changed) == 0 {
 		ev.Checks = append(ev.Checks, Check{Name: "has changes", OK: false, Detail: "no files changed"})
 	}
 
 	// Static weakening checks on the diff.
-	ev.Checks = append(ev.Checks, checkWeakening(repo, mergeBase, headSHA, ev.Changed, m)...)
+	step(func() []Check { return checkWeakening(repo, mergeBase, headSHA, ev.Changed, m) })
 
 	// Fresh checkout of HEAD.
 	wt, err := os.MkdirTemp("", "verifytask-"+task+"-")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if _, err := git(repo, "worktree", "add", "--detach", wt, headSHA); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if !keep {
+	if !o.Keep {
 		defer func() { _, _ = git(repo, "worktree", "remove", "--force", wt) }()
 	}
+	scratch, err := os.MkdirTemp("", "verifytask-scratch-")
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = os.RemoveAll(scratch) }()
 
-	ev.Checks = append(ev.Checks, checkGofmt(wt, ev.Changed))
+	// Corpus checks read the checkout before any command can write to it.
+	step(func() []Check { return checkCorpus(repo, mergeBase, wt, m) })
+
+	one(func() Check { return checkGofmt(wt, ev.Changed) })
 	for _, c := range m.MustPass {
-		ev.Checks = append(ev.Checks, runShell(wt, c))
+		one(func() Check { return runShell(wt, c) })
 	}
 	if changedUnder(ev.Changed, "peng-tui/") {
 		for _, c := range []string{
@@ -273,22 +510,82 @@ func run(task, baseRef, headRef, contractRef string, keep bool) (*Evidence, erro
 			"cd peng-tui && cargo clippy --all-targets -- -D warnings",
 			"cd peng-tui && cargo test",
 		} {
-			ev.Checks = append(ev.Checks, runShell(wt, c))
+			one(func() Check { return runShell(wt, c) })
 		}
 	}
 
 	results := map[string]string{} // test id -> final action
-	for _, r := range m.GoTest {
-		c, res := runGoTest(wt, r)
-		ev.Checks = append(ev.Checks, c)
-		for k, v := range res {
-			results[r.Name+":"+k] = v
+	for _, r := range m.CargoTest {
+		one(func() Check {
+			c, res := runCargoTest(wt, scratch, r)
+			for k, v := range res {
+				results[r.Name+":"+k] = v
+			}
+			return c
+		})
+	}
+	if cd := m.CorpusDigest; cd != nil && len(cd.Kinds) > 0 {
+		one(func() Check { return checkCorpusDigest(wt, cd) })
+	}
+	if cm := m.CanaryMutants; cm != nil && len(cm.Names) > 0 {
+		one(func() Check { return checkCanary(wt, cm) })
+	}
+	for _, fz := range m.FuzzSmoke {
+		one(func() Check {
+			c, copied := runFuzzSmoke(wt, filepath.Join(artifactDir, safeName(fz.Name)), fz)
+			ev.Artifacts = append(ev.Artifacts, copied...)
+			return c
+		})
+	}
+	if m.DepsAllowFile != "" {
+		one(func() Check { return checkDeps(repo, contractSHA, wt, m.DepsAllowFile, m.DepsCrates) })
+		if o.Tier == "slow" {
+			one(func() Check {
+				c := runShell(filepath.Join(wt, rustWorkspace), "cargo deny check")
+				c.Name = "cargo deny check"
+				return c
+			})
+		} else {
+			ev.Checks = append(ev.Checks, Check{Name: "cargo deny skipped: fast tier", OK: true})
 		}
 	}
-	ev.Checks = append(ev.Checks, checkTestResults(results, m.RequiredTests, m.AllowedSkips, ev.TestCounts)...)
+	for _, sb := range m.SizeBudget {
+		one(func() Check { return checkSizeBudget(wt, sb) })
+	}
+
+	goSkipped := !goFilesChanged(ev.Changed) && (m.GoTestAlways == nil || !*m.GoTestAlways)
+	if goSkipped {
+		if len(m.GoTest) > 0 {
+			ev.Checks = append(ev.Checks, Check{Name: "go tests skipped: no Go files changed", OK: true})
+		}
+	} else {
+		for _, r := range m.GoTest {
+			one(func() Check {
+				c, res := runGoTest(wt, r)
+				for k, v := range res {
+					results[r.Name+":"+k] = v
+				}
+				return c
+			})
+		}
+	}
+	step(func() []Check {
+		return checkTestResults(results, m.RequiredTests, m.AllowedSkips, ev.TestCounts, goSkipped && len(m.GoTest) > 0)
+	})
 
 	if len(m.APIDiff) > 0 {
-		ev.Checks = append(ev.Checks, checkAPIDiff(repo, mergeBase, wt, m.APIDiff, m.APIDiffAllow))
+		one(func() Check { return checkAPIDiff(repo, mergeBase, wt, m.APIDiff, m.APIDiffAllow) })
+	}
+
+	if mu := m.Mutants; mu != nil && len(mu.Paths) > 0 {
+		if o.Tier == "slow" {
+			timeoutsCaught := m.MutantsTimeoutsCaught != nil && *m.MutantsTimeoutsCaught
+			one(func() Check {
+				return runMutants(repo, contractSHA, wt, scratch, mu, timeoutsCaught, m.MutantsZeroMiss)
+			})
+		} else {
+			ev.Checks = append(ev.Checks, Check{Name: "mutants skipped: fast tier", OK: true})
+		}
 	}
 
 	ev.Passed = true
@@ -298,7 +595,7 @@ func run(task, baseRef, headRef, contractRef string, keep bool) (*Evidence, erro
 		}
 	}
 	ev.Finished = time.Now()
-	return ev, nil
+	return ev, evPath, nil
 }
 
 func changedUnder(files []string, prefix string) bool {
@@ -442,7 +739,7 @@ func checkWeakening(repo, base, head string, changed []string, m *Manifest) []Ch
 		}
 		return Check{Name: name, OK: false, Detail: strings.Join(bad, ", ")}
 	}
-	return []Check{
+	checks := []Check{
 		mk("no new t.Skip", skipsAdded),
 		mk("no new //nolint", nolintAdded),
 		mk("no assertions removed from existing tests", assertDrops),
@@ -450,6 +747,7 @@ func checkWeakening(repo, base, head string, changed []string, m *Manifest) []Ch
 		mk("no build tags added to existing test files", tagged),
 		mk("no tests that return immediately", earlyRet),
 	}
+	return append(checks, checkRustWeakening(repo, base, head, changed, m)...)
 }
 
 // definedElsewhere reports whether a test function name exists in any
@@ -587,7 +885,13 @@ func firstN(s []string, n int) []string {
 
 // checkTestResults enforces "tests actually ran": no unexpected
 // skips anywhere, and every required test passed in some run.
-func checkTestResults(results map[string]string, required, allowedSkips []string, counts map[string]int) []Check {
+//
+// Rust test IDs always contain "::" (<binary-id>::<test path>); Go IDs
+// never do. When goSkipped is set (no Go file changed), a required
+// pattern without "::" that matches no result is reported as not
+// checked instead of missing; patterns for Rust tests must therefore
+// contain "::".
+func checkTestResults(results map[string]string, required, allowedSkips []string, counts map[string]int, goSkipped bool) []Check {
 	var skips []string
 	for k, v := range results {
 		counts[v]++
@@ -602,7 +906,7 @@ func checkTestResults(results map[string]string, required, allowedSkips []string
 	} else {
 		checks = append(checks, Check{Name: "no skipped tests", OK: true})
 	}
-	var missing []string
+	var missing, notChecked []string
 	for _, req := range required {
 		re, err := regexp.Compile(req)
 		if err != nil {
@@ -616,14 +920,22 @@ func checkTestResults(results map[string]string, required, allowedSkips []string
 				break
 			}
 		}
-		if !found {
+		switch {
+		case found:
+		case goSkipped && !strings.Contains(req, "::"):
+			notChecked = append(notChecked, req)
+		default:
 			missing = append(missing, req)
 		}
 	}
 	if len(missing) > 0 {
 		checks = append(checks, Check{Name: "required tests ran and passed", OK: false, Detail: strings.Join(missing, ", ")})
 	} else if len(required) > 0 {
-		checks = append(checks, Check{Name: "required tests ran and passed", OK: true, Detail: fmt.Sprintf("%d patterns", len(required))})
+		d := fmt.Sprintf("%d patterns", len(required))
+		if len(notChecked) > 0 {
+			d += fmt.Sprintf("; %d Go patterns not checked (Go tests skipped)", len(notChecked))
+		}
+		checks = append(checks, Check{Name: "required tests ran and passed", OK: true, Detail: d})
 	}
 	return checks
 }
