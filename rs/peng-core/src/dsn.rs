@@ -40,7 +40,7 @@ pub(crate) fn normalize(dsn: &str, base_dir: Option<&Path>) -> Result<String, Er
         Some(b) => gopath::from_path(b),
         None => getwd()?,
     };
-    normalize_with(NATIVE, dsn, &base).map(|b| go_string(&b))
+    normalize_with(NATIVE, dsn, &base).map(|b| crate::go_lossy_utf8(&b))
 }
 
 /// `NormalizeDSN` for a path flavor, with the base directory already
@@ -209,12 +209,6 @@ fn go_lower_has_prefix(s: &[u8], prefix: &[u8]) -> bool {
         };
         lowered == want
     })
-}
-
-/// A Go string as Rust text: each byte that is not valid UTF-8 becomes
-/// U+FFFD, as Go's `encoding/json` writes it.
-fn go_string(b: &[u8]) -> String {
-    go_runes(b).map(|r| r.unwrap_or('\u{fffd}')).collect()
 }
 
 /// Go `os.Getwd`. On Unix, Go returns `$PWD` when it is absolute and
@@ -430,7 +424,7 @@ mod tests {
     /// Unix flavor, base `/nonexistent-peng-base` (so nothing resolves).
     fn unix(dsn: &str) -> Result<String, String> {
         normalize_with(Os::Unix, dsn, b"/nonexistent-peng-base")
-            .map(|b| go_string(&b))
+            .map(|b| crate::go_lossy_utf8(&b))
             .map_err(|e| {
                 assert_eq!(e.category, Category::DsnInvalid);
                 e.message
@@ -689,7 +683,7 @@ mod tests {
         let base = br"C:\nonexistent-peng-base";
         let win = |dsn: &str| {
             normalize_with(Os::Windows, dsn, base)
-                .map(|b| go_string(&b))
+                .map(|b| crate::go_lossy_utf8(&b))
                 .map_err(|e| e.message)
         };
         let b = "file:C:/nonexistent-peng-base";
@@ -927,7 +921,10 @@ mod tests {
 
     #[test]
     fn go_string_helpers() {
-        assert_eq!(go_string(b"a\xe2\x82b\xff"), "a\u{fffd}\u{fffd}b\u{fffd}");
+        assert_eq!(
+            crate::go_lossy_utf8(b"a\xe2\x82b\xff"),
+            "a\u{fffd}\u{fffd}b\u{fffd}"
+        );
         assert_eq!(
             go_lower("A\u{130}\u{212a}\u{3a3}\u{3a3}".as_bytes()),
             "aik\u{3c3}\u{3c3}".as_bytes()
@@ -1052,8 +1049,8 @@ mod tests {
             }
             for (os, base) in [(Os::Unix, &b"/nonexistent-peng-base"[..]), (Os::Windows, br"C:\nonexistent-peng-base")] {
                 if let Ok(once) = normalize_with(os, &dsn, base) {
-                    let once = go_string(&once);
-                    let twice = normalize_with(os, &once, b"").map(|b| go_string(&b));
+                    let once = crate::go_lossy_utf8(&once);
+                    let twice = normalize_with(os, &once, b"").map(|b| crate::go_lossy_utf8(&b));
                     check_idempotent(os, &dsn, &once, twice)?;
                 }
             }
