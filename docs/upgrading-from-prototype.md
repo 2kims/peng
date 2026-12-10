@@ -1,6 +1,6 @@
-# Upgrading from v0.x to v1.0
+# Upgrading from the prototype
 
-v1.0 is a one-time breaking change. The wire is **CLI surface + directory layout + seed shape**; once you've migrated, future releases follow normal semver.
+The first published release (v0.1.0) is a one-time breaking change from the untagged prototype. The wire is **CLI surface + directory layout + seed shape**; once you've migrated, future releases follow normal semver.
 
 ## What changed
 
@@ -13,12 +13,12 @@ v1.0 is a one-time breaking change. The wire is **CLI surface + directory layout
 
 ## Upgrade walkthrough
 
-This is what to do in an existing v0.x project. Substitute `<modpath>` for whatever your `go.mod` declares.
+This is what to do in an existing prototype project. Substitute `<modpath>` for whatever your `go.mod` declares.
 
-### 1. Install the v1 CLI
+### 1. Install the current CLI
 
 ```sh
-go install github.com/2kims/peng/cmd/peng@v1.0.0
+go install github.com/2kims/peng/cmd/peng@latest
 # or grab the prebuilt binary from GitHub Releases
 ```
 

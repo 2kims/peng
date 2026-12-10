@@ -71,7 +71,7 @@ homebrew_casks:
     directory: Casks
     homepage: https://github.com/2kims/peng
     description: Postgres migrations and seeds with sqlc and MCP
-    license: MIT
+    license: Apache-2.0
     binaries:
       - peng
       - peng-tui

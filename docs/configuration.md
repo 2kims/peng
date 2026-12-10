@@ -20,7 +20,7 @@ generic `DATABASE_URL` — see "Env expansion" below.
 
 | Field | Required | Default |
 |---|---|---|
-| `dialect` | yes | — (only `postgres` in v1) |
+| `dialect` | yes | — (only `postgres` today) |
 | `database_url` | yes (after env expansion) | — |
 | `migrations_dir` | no | `.peng/migrations` |
 | `seeds_dir` | no | `.peng/seeds` |
