@@ -35,6 +35,10 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- `peng create` run twice within one second no longer gives both
+  migrations the same version, which made `peng up` fail on the second.
+  A new migration's version is now always later than the newest
+  existing one.
 - `peng schema preview` no longer leaks the temporary scratch database
   when the request is cancelled, and reports a failure to drop it.
 - `peng schema preview --live-dsn` now builds its scratch copy from the
