@@ -249,10 +249,16 @@ func runServe(ctx context.Context, args []string) error {
 		defer cancel()
 		_ = httpSrv.Shutdown(shutCtx)
 	}
+	// Wait for the remaining transports to stop. Cancellation is the
+	// expected way for them to end here (HTTP's ErrServerClosed is
+	// already nil); anything else is a real failure worth reporting.
+	var drainErrs []error
 	for i := 0; i < transports; i++ {
-		<-errCh
+		if err := <-errCh; err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			drainErrs = append(drainErrs, err)
+		}
 	}
-	return nil
+	return errors.Join(drainErrs...)
 }
 
 // watchMigrationsDir installs an fsnotify watcher on dir and publishes

@@ -17,9 +17,9 @@ type Stream interface {
 // stream; transports always call Close, so it's safe to wire a cleanup
 // goroutine there.
 type ChannelStream struct {
-	Ch        <-chan any
-	OnClose   func()
-	closed    bool
+	Ch      <-chan any
+	OnClose func()
+	closed  bool
 }
 
 // Next blocks until a frame arrives, the channel closes (done=true), or

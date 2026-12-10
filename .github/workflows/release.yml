@@ -24,7 +24,7 @@ jobs:
           components: rustfmt, clippy
       - uses: golangci/golangci-lint-action@v7
         with:
-          version: v2.12
+          version: v2.16
       - run: go test -race ./...
       - name: Rust fmt check
         working-directory: peng-tui

@@ -37,10 +37,10 @@ type Bus struct {
 // when full, the bus drops further events for this subscription rather
 // than blocking publishers.
 type Subscription struct {
-	Ch    chan Event
-	bus   *Bus
-	once  sync.Once
-	gone  chan struct{}
+	Ch   chan Event
+	bus  *Bus
+	once sync.Once
+	gone chan struct{}
 }
 
 // New returns an empty bus.

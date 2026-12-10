@@ -39,6 +39,19 @@ linters:
         linters:
           - errcheck    # tests often ignore the second return of os.Setenv etc.
 
+# Formatting is checked as part of lint so unformatted code can't land
+# unnoticed (five files had drifted before this was added).
+formatters:
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      simplify: true
+  exclusions:
+    paths:
+      - goose
+      - internal/queries/postgres
+
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
