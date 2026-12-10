@@ -2,8 +2,11 @@
 // Loads the add-on, applies the bundled migrations to a temporary database
 // with `up`, checks the bundled SQLite version, runs PRAGMA integrity_check
 // and quick_check through a `status` call (the DSN's `_pragma` parameters
-// run on the engine's connection; an error fails the call) and checks
-// that `drift` is clean. Exits 0 on success, 1 on failure.
+// run on the engine's connection; an error fails the call, but the rows
+// they return are ignored, as Go's driver ignores them) and checks that
+// `drift` is clean. A corrupt database is therefore caught by the
+// separate `sqlite3 <db> 'PRAGMA integrity_check'` step in README.md.
+// Exits 0 on success, 1 on failure.
 //
 // Environment:
 //   PENG_NODE_PACKAGE  the rs/peng-node directory (default: ..)

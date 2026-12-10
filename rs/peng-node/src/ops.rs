@@ -58,6 +58,12 @@ impl<'task> ScopedTask<'task> for Operation {
 
 /// Runs `f`, turning a panic into an error: a panic must not unwind across
 /// the thread pool's C frames (that aborts the host process).
+///
+/// The error is a `String`, not a `napi::Error`, on purpose: dropping a
+/// `napi::Error` references Node-API symbols (`napi_delete_reference`, ...)
+/// that only the host process provides. The cdylib links with them left
+/// undefined, but this crate's unit-test binary does not, so any code a
+/// Rust test reaches must not create one.
 pub(crate) fn guard<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(f)).map_err(|payload| {
         let what = payload
