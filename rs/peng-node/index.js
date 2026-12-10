@@ -8,7 +8,10 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const LIB_NAMES = ['peng_node.node', 'libpeng_node.dylib', 'libpeng_node.so', 'peng_node.dll']
+// In a cargo target directory, the library cargo writes comes first: a
+// peng_node.node copied from it earlier (the conformance must_pass makes
+// one) can be stale, while `cargo build` always refreshes its own output.
+const LIB_NAMES = ['libpeng_node.dylib', 'libpeng_node.so', 'peng_node.dll', 'peng_node.node']
 
 // Where the native library may be, most specific first: $PENG_NODE_NATIVE,
 // a packaged peng_node.node next to this file, then the cargo target
