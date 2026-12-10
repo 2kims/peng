@@ -1,0 +1,7 @@
+# The SQLite database, its journal/WAL files, and peng's lock sidecar
+# are created by `peng up`; never commit them.
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.peng-lock
