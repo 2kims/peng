@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/2kims/peng"
 	"github.com/2kims/peng/eventbus"
 	"github.com/2kims/peng/server"
@@ -18,6 +18,29 @@ import (
 type fakeProvider struct {
 	statuses []peng.MigrationStatus
 	drift    peng.DriftReport
+
+	// RunSQL stub: returns sqlResult/sqlErr and records its arguments.
+	sqlResult       *peng.SQLResult
+	sqlErr          error
+	sqlCalls        int
+	lastSQL         string
+	lastLimit       int
+	lastSQLCtxD     bool      // the ctx passed to RunSQL had a deadline
+	lastSQLDeadline time.Time // ...and this was it
+
+	// Describer stub.
+	dialect  string
+	lockKind string
+
+	// Scratcher stub: hands fn scratchDSN and records the live DSN.
+	scratchDSN     string
+	scratchCalls   int
+	scratchLiveDSN string
+
+	// SchemaPreview stub: records the DSNs it was called with.
+	previewDiff    string
+	previewLive    string
+	previewScratch string
 }
 
 func (f *fakeProvider) Status(ctx context.Context) ([]peng.MigrationStatus, error) {
@@ -29,14 +52,37 @@ func (f *fakeProvider) Drift(ctx context.Context) (peng.DriftReport, error) {
 func (f *fakeProvider) SchemaModel(ctx context.Context) (*peng.Schema, error) {
 	return &peng.Schema{}, nil
 }
-func (f *fakeProvider) SchemaPreview(ctx context.Context, _, _ string) (string, error) {
-	return "", nil
+func (f *fakeProvider) SchemaPreview(ctx context.Context, live, scratch string) (string, error) {
+	f.previewLive, f.previewScratch = live, scratch
+	return f.previewDiff, nil
 }
-func (f *fakeProvider) SchemaPreviewModels(ctx context.Context, _, _ string) (string, *peng.Schema, *peng.Schema, error) {
-	return "", &peng.Schema{}, &peng.Schema{}, nil
+func (f *fakeProvider) SchemaPreviewModels(ctx context.Context, live, scratch string) (string, *peng.Schema, *peng.Schema, error) {
+	f.previewLive, f.previewScratch = live, scratch
+	return f.previewDiff, &peng.Schema{}, &peng.Schema{}, nil
 }
-func (f *fakeProvider) Pool() *pgxpool.Pool { return nil }
-func (f *fakeProvider) Close()              {}
+func (f *fakeProvider) RunSQL(ctx context.Context, sql string, rowLimit int) (*peng.SQLResult, error) {
+	f.sqlCalls++
+	f.lastSQL, f.lastLimit = sql, rowLimit
+	f.lastSQLDeadline, f.lastSQLCtxD = ctx.Deadline()
+	if f.sqlErr != nil {
+		return nil, f.sqlErr
+	}
+	if f.sqlResult != nil {
+		return f.sqlResult, nil
+	}
+	return &peng.SQLResult{}, nil
+}
+func (f *fakeProvider) Dialect() string  { return f.dialect }
+func (f *fakeProvider) LockKind() string { return f.lockKind }
+func (f *fakeProvider) WithScratch(ctx context.Context, liveDSN string, fn func(scratchDSN string) error) error {
+	f.scratchCalls++
+	f.scratchLiveDSN = liveDSN
+	return fn(f.scratchDSN)
+}
+func (f *fakeProvider) Close() {}
+
+// The fake must keep satisfying the handlers' Provider interface.
+var _ Provider = (*fakeProvider)(nil)
 
 func newTestMux(t *testing.T, d *Deps) *server.Mux {
 	t.Helper()
@@ -76,8 +122,8 @@ func TestCreateMigrationHandler(t *testing.T) {
 
 	mux := newTestMux(t, d)
 	body, _ := json.Marshal(map[string]string{
-		"name":    "add_users",
-		"up_sql":  "CREATE TABLE users(id int);",
+		"name":     "add_users",
+		"up_sql":   "CREATE TABLE users(id int);",
 		"down_sql": "DROP TABLE users;",
 	})
 	res := mux.Dispatch(context.Background(), "POST", "/migrations", nil, nil, body)
