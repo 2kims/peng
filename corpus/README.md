@@ -120,7 +120,7 @@ Assertions:
 | `table_absent` | table name | it does not |
 | `query_int` | `{"sql_b64", "equals"}` | the single integer the query returns equals `equals` |
 | `bookkeeping_rows` | `[[version, name, checksum], …]` | `SELECT version, name, checksum FROM main.peng_migrations ORDER BY version` returns exactly these |
-| `database_absent` | `true` | the database file does not exist |
+| `database_absent` | `true` | the database file does not exist (a stat failing with not-exist or not-a-directory counts as absent) |
 | `file_exists` | path | the file exists |
 | `foreign_keys_on_next_connection` | `true` | a fresh connection opened with the normalized DSN has `PRAGMA foreign_keys = 1` |
 
