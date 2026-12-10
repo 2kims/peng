@@ -665,8 +665,7 @@ func TestSQLiteRejectsInMemoryDSN(t *testing.T) {
 	p := newProject(t)
 	p.db = ":memory:"
 	out := strings.ToLower(p.reject(t, "status", "--json"))
-	if !strings.Contains(out, "memory") || !(strings.Contains(out, "not supported") ||
-		strings.Contains(out, "file path") || strings.Contains(out, "unsupported")) {
+	if !strings.Contains(out, "memory") || !containsAny(out, "not supported", "file path", "unsupported") {
 		t.Fatalf("expected a diagnostic explaining in-memory SQLite is unsupported, got %q", out)
 	}
 }
@@ -797,7 +796,7 @@ func TestSQLiteAdoptRejectsBaseline(t *testing.T) {
 			out := strings.ToLower(p.reject(t, args...))
 			if !strings.Contains(out, "baseline") ||
 				(!strings.Contains(out, "sqlite") && !strings.Contains(out, "postgres")) ||
-				!(strings.Contains(out, "only") || strings.Contains(out, "not supported") || strings.Contains(out, "unsupported") || strings.Contains(out, "requires")) {
+				!containsAny(out, "only", "not supported", "unsupported", "requires") {
 				t.Fatalf("expected a clear dialect restriction for baseline adopt, got %q", out)
 			}
 			wantCount(t, db, "SELECT count(*) FROM sqlite_schema WHERE name = 'existing'", 1)
@@ -845,4 +844,14 @@ END;
 	wantCount(t, freshDB, "SELECT count(*) FROM audit", 0)
 	execSQL(t, freshDB, "INSERT INTO parent VALUES (5); INSERT INTO child VALUES (6, 5);")
 	wantCount(t, freshDB, "SELECT count(*) FROM audit WHERE child_id = 6", 1)
+}
+
+// containsAny reports whether s contains any of subs.
+func containsAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
 }
