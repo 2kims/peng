@@ -461,6 +461,33 @@ func TestUp_ForeignKeysOffAffinityChangeKeepsOrphanKey(t *testing.T) {
 	}
 }
 
+// A TEXT key in a DATE-typed column is reported as the stored text, not
+// as the time.Time the driver would scan it into.
+func TestUp_ForeignKeysOffDateColumnKeyIsStoredText(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema",
+		"CREATE TABLE days (d DATE PRIMARY KEY);\n"+
+			"CREATE TABLE events (id INTEGER PRIMARY KEY, d DATE REFERENCES days (d));\n"+
+			"INSERT INTO days VALUES ('2026-01-01');\n"+
+			"INSERT INTO events (d) VALUES ('2026-01-01');\n",
+		"SELECT 1;\n")
+	e.writeMigration(v2, "more_events",
+		ForeignKeysOffDirective+"\n"+
+			"INSERT INTO events (d) VALUES ('2026-03-03');\n",
+		"SELECT 1;\n")
+	p := e.singleConnProvider()
+	_, err := p.Up(testCtx(t))
+	if err == nil {
+		t.Fatal("Up accepted a migration that left an orphan date key")
+	}
+	if !strings.Contains(err.Error(), `events(d) = ("2026-03-03")`) {
+		t.Fatalf("error %q does not show the stored text key", err)
+	}
+	if strings.Contains(err.Error(), "UTC") {
+		t.Fatalf("error %q shows a converted time", err)
+	}
+}
+
 func TestEncodeFKValues(t *testing.T) {
 	for _, tc := range []struct {
 		vals []any

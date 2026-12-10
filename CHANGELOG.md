@@ -44,6 +44,10 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- SQLite: when a `-- peng:foreign_keys off` migration leaves an orphan in a
+  column declared `DATE`, `DATETIME` or `TIMESTAMP`, the error now shows the
+  stored value (`("2026-03-03")`) instead of the driver's time conversion
+  (`("2026-03-03 00:00:00 +0000 UTC")`).
 - `peng up --json` and `peng down --json` now exit 1 when a migration
   fails. The JSON on stdout is unchanged and still carries the error;
   before, the command exited 0.

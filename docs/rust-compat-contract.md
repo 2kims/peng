@@ -244,7 +244,9 @@ FK-off run:
 
 Violations come from `PRAGMA foreign_key_check`. A key is (child table, parent table, FK id, encoded values of the FK's child columns); rowids are not part of the key, so moving an orphan to another rowid is not new, while a second row with the same orphan value is. For WITHOUT ROWID child tables the rows are re-derived with a `NOT EXISTS` join against the parent (every non-NULL row when the parent table does not exist).
 
-Value encoding (the `values` field): `(v1, v2, …)` where each value is `NULL`; a decimal integer; a REAL in Go `strconv.FormatFloat(f, 'g', -1, 64)` form (`1e+06`, `0.5`); a BLOB as `x'<lower hex>'`; TEXT as the number it prints exactly as, when it is exactly the integer or finite-float form above (so `'42'` and `42` are the same key; `'042'`, `' 42'`, `'42.0'`, `'1e3'` are not), otherwise Go `strconv.Quote` of the text. Vectors of kind `fk_encode` pin it.
+Values are read with their stored type (selected as `+col`, so no driver
+converts a DATE-typed column's text into a time). Value encoding (the
+`values` field): `(v1, v2, …)` where each value is `NULL`; a decimal integer; a REAL in Go `strconv.FormatFloat(f, 'g', -1, 64)` form (`1e+06`, `0.5`); a BLOB as `x'<lower hex>'`; TEXT as the number it prints exactly as, when it is exactly the integer or finite-float form above (so `'42'` and `42` are the same key; `'042'`, `' 42'`, `'42.0'`, `'1e3'` are not), otherwise Go `strconv.Quote` of the text. Vectors of kind `fk_encode` pin it.
 
 ### 5.8 Lock
 

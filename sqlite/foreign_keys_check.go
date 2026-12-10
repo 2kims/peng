@@ -87,7 +87,7 @@ func foreignKeyViolations(ctx context.Context, tx *sql.Tx) (fkViolations, error)
 			withoutRowid[k][r.fkid] = true
 			continue
 		}
-		q := "SELECT " + fkQuoteIdents(def.from) + " FROM main." + fkQuoteIdent(r.table) + " WHERE rowid = ?"
+		q := "SELECT " + fkValueExprs("", def.from) + " FROM main." + fkQuoteIdent(r.table) + " WHERE rowid = ?"
 		vals := make([]any, len(def.from))
 		ptrs := make([]any, len(vals))
 		for i := range vals {
@@ -164,11 +164,8 @@ func danglingWithoutRowid(ctx context.Context, tx *sql.Tx, table, parent string,
 		}
 		where = append(where, "NOT EXISTS (SELECT 1 FROM main."+fkQuoteIdent(parent)+" AS p WHERE "+strings.Join(match, " AND ")+")")
 	}
-	cols := make([]string, len(def.from))
-	for i, c := range def.from {
-		cols[i] = "c." + fkQuoteIdent(c)
-	}
-	q := "SELECT " + strings.Join(cols, ", ") + " FROM main." + fkQuoteIdent(table) + " AS c WHERE " + strings.Join(where, " AND ")
+	cols := def.from
+	q := "SELECT " + fkValueExprs("c.", def.from) + " FROM main." + fkQuoteIdent(table) + " AS c WHERE " + strings.Join(where, " AND ")
 	rows, err := tx.QueryContext(ctx, q)
 	if err != nil {
 		return err
@@ -308,10 +305,15 @@ func describeViolations(ctx context.Context, tx *sql.Tx, added []fkViolationKey,
 
 func fkQuoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
-func fkQuoteIdents(ss []string) string {
-	q := make([]string, len(ss))
-	for i, s := range ss {
-		q[i] = fkQuoteIdent(s)
+// fkValueExprs selects foreign key columns as `+col`: the unary plus
+// returns the stored value unchanged but has no declared type, so the
+// driver does not turn TEXT in a DATE/DATETIME/TIMESTAMP column into a
+// time.Time. Violation keys and messages then show the stored text.
+func fkValueExprs(prefix string, cols []string) string {
+	q := make([]string, len(cols))
+	for i, c := range cols {
+		q[i] = "+" + prefix + fkQuoteIdent(c)
 	}
 	return strings.Join(q, ", ")
 }
+
