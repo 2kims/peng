@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -311,5 +312,202 @@ func TestForeignKeysDirective_Parsing(t *testing.T) {
 		if err != nil || off != c.off {
 			t.Errorf("%q: off = %v, err = %v; want %v", c.body, off, err, c.off)
 		}
+	}
+}
+
+// insertOrphans adds rows to a table outside peng with foreign keys
+// off, so the database already violates its foreign keys.
+func (e *testEnv) insertOrphans(stmts ...string) {
+	e.t.Helper()
+	conn, err := e.helperDB().Conn(context.Background())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer conn.Close()
+	all := append(append([]string{"PRAGMA foreign_keys = OFF"}, stmts...), "PRAGMA foreign_keys = ON")
+	for _, q := range all {
+		if _, err := conn.ExecContext(context.Background(), q); err != nil {
+			e.t.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
+// orphanSchema is authors and notes (no INTEGER PRIMARY KEY, so a
+// rebuild renumbers rowids), with one valid note.
+const orphanSchema = "CREATE TABLE authors (id INTEGER PRIMARY KEY);\n" +
+	"CREATE TABLE notes (author_id INTEGER REFERENCES authors (id), body TEXT NOT NULL);\n" +
+	"INSERT INTO authors (id) VALUES (1);\n" +
+	"INSERT INTO notes (author_id, body) VALUES (1, 'ok');\n"
+
+func TestUp_ForeignKeysOffRejectsSwappedOrphan(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema", orphanSchema, "SELECT 1;\n")
+	p := e.singleConnProvider()
+	if _, err := p.Up(testCtx(t)); err != nil {
+		t.Fatalf("Up v1: %v", err)
+	}
+	e.insertOrphans("INSERT INTO notes (author_id, body) VALUES (777, 'old orphan')")
+
+	// Same (notes, authors) pair, same number of violations, but a
+	// different dangling key: the database gained a violation.
+	e.writeMigration(v2, "swap_orphan",
+		ForeignKeysOffDirective+"\n"+
+			"DELETE FROM notes WHERE author_id = 777;\n"+
+			"INSERT INTO notes (author_id, body) VALUES (888, 'new orphan');\n",
+		"SELECT 1;\n")
+	applied, err := p.Up(testCtx(t))
+	if err == nil {
+		t.Fatal("Up succeeded although the migration replaced an orphan with a new one")
+	}
+	if want := "notes(author_id) = (888) → authors"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error %q does not name the new violation %q", err, want)
+	}
+	if strings.Contains(err.Error(), "777") {
+		t.Errorf("error %q reports the pre-existing orphan as new", err)
+	}
+	if len(applied) != 0 {
+		t.Fatalf("Up applied %+v", applied)
+	}
+	helper := e.helperDB()
+	if n := e.queryInt(helper, "SELECT COUNT(*) FROM peng_migrations WHERE version = '"+v2+"'"); n != 0 {
+		t.Fatal("the failed migration has a bookkeeping row")
+	}
+	if n := e.queryInt(helper, "SELECT COUNT(*) FROM notes WHERE author_id = 777"); n != 1 {
+		t.Fatal("the old orphan was not restored: the migration was not rolled back")
+	}
+	if n := e.queryInt(helper, "SELECT COUNT(*) FROM notes WHERE author_id = 888"); n != 0 {
+		t.Fatal("the new orphan survived the rollback")
+	}
+	if got := e.fkPragma(p.db); got != 1 {
+		t.Fatalf("PRAGMA foreign_keys after the failure = %d, want 1", got)
+	}
+}
+
+func TestUp_ForeignKeysOffRebuildWithOrphansPasses(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema", orphanSchema, "SELECT 1;\n")
+	p := e.singleConnProvider()
+	if _, err := p.Up(testCtx(t)); err != nil {
+		t.Fatalf("Up v1: %v", err)
+	}
+	e.insertOrphans(
+		"INSERT INTO notes (author_id, body) VALUES (777, 'orphan a')",
+		"INSERT INTO notes (author_id, body) VALUES (778, 'orphan b')",
+	)
+	helper := e.helperDB()
+	rowidsBefore := e.queryInt(helper, "SELECT group_concat(rowid) = '2,3' FROM (SELECT rowid FROM notes WHERE author_id > 1 ORDER BY author_id)")
+	if rowidsBefore != 1 {
+		t.Fatal("setup: unexpected orphan rowids")
+	}
+
+	// The rebuild copies the rows in reverse, so every rowid changes.
+	e.writeMigration(v2, "rebuild_notes",
+		ForeignKeysOffDirective+"\n"+
+			"CREATE TABLE notes_new (author_id INTEGER REFERENCES authors (id), body TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0);\n"+
+			"INSERT INTO notes_new (author_id, body) SELECT author_id, body FROM notes ORDER BY rowid DESC;\n"+
+			"DROP TABLE notes;\n"+
+			"ALTER TABLE notes_new RENAME TO notes;\n",
+		"SELECT 1;\n")
+	applied, err := p.Up(testCtx(t))
+	if err != nil {
+		t.Fatalf("Up of a rebuild carrying two pre-existing orphans: %v", err)
+	}
+	if len(applied) != 1 || applied[0].Version != v2 {
+		t.Fatalf("Up applied %+v, want v2", applied)
+	}
+	if n := e.queryInt(helper, "SELECT group_concat(rowid) = '2,3' FROM (SELECT rowid FROM notes WHERE author_id > 1 ORDER BY author_id)"); n != 0 {
+		t.Fatal("test setup: the rebuild did not renumber the orphans' rowids")
+	}
+	if n := e.queryInt(helper, "SELECT COUNT(*) FROM pragma_foreign_key_check"); n != 2 {
+		t.Fatalf("foreign_key_check rows = %d, want the 2 pre-existing orphans", n)
+	}
+	if n := e.queryInt(helper, "SELECT COUNT(*) FROM peng_migrations WHERE version = '"+v2+"'"); n != 1 {
+		t.Fatal("v2 not recorded")
+	}
+}
+
+// A second row with the same dangling key as a pre-existing orphan is
+// a new violation too: the key's count rose.
+func TestUp_ForeignKeysOffRejectsDuplicateOfExistingOrphan(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema", orphanSchema, "SELECT 1;\n")
+	p := e.singleConnProvider()
+	if _, err := p.Up(testCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	e.insertOrphans("INSERT INTO notes (author_id, body) VALUES (777, 'orphan')")
+	e.writeMigration(v2, "same_key",
+		ForeignKeysOffDirective+"\nINSERT INTO notes (author_id, body) VALUES (777, 'another');\n", "SELECT 1;\n")
+	if _, err := p.Up(testCtx(t)); err == nil || !strings.Contains(err.Error(), "notes(author_id) = (777) → authors") {
+		t.Fatalf("Up adding a second row with an existing dangling key: err = %v", err)
+	}
+}
+
+func TestUp_ForeignKeysOffErrorListsAtMostFiveViolations(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema",
+		"CREATE TABLE authors (id INTEGER PRIMARY KEY, org TEXT, UNIQUE (id, org));\n"+
+			"CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER, org TEXT, FOREIGN KEY (author_id, org) REFERENCES authors (id, org));\n",
+		"SELECT 1;\n")
+	var inserts strings.Builder
+	for i := 1; i <= 7; i++ {
+		inserts.WriteString("INSERT INTO books (author_id, org) VALUES (" + strconv.Itoa(100+i) + ", 'acme');\n")
+	}
+	e.writeMigration(v2, "many_orphans", ForeignKeysOffDirective+"\n"+inserts.String(), "SELECT 1;\n")
+	p := e.provider()
+	_, err := p.Up(testCtx(t))
+	if err == nil {
+		t.Fatal("Up succeeded with 7 new orphans")
+	}
+	msg := err.Error()
+	for _, want := range []string{
+		`books(author_id, org) = (101, "acme") → authors`,
+		`books(author_id, org) = (105, "acme") → authors`,
+		"and 2 more",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q does not contain %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "(106,") || strings.Contains(msg, "(107,") {
+		t.Errorf("error %q lists more than 5 violations", msg)
+	}
+}
+
+// WITHOUT ROWID tables report no rowid in foreign_key_check; their
+// violations are still keyed by content.
+func TestUp_ForeignKeysOffWithoutRowidTable(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema",
+		"CREATE TABLE authors (id INTEGER PRIMARY KEY);\n"+
+			"CREATE TABLE tags (author_id INTEGER NOT NULL REFERENCES authors, tag TEXT NOT NULL, PRIMARY KEY (author_id, tag)) WITHOUT ROWID;\n"+
+			"INSERT INTO authors (id) VALUES (1);\n"+
+			"INSERT INTO tags VALUES (1, 'ok');\n",
+		"SELECT 1;\n")
+	p := e.provider()
+	if _, err := p.Up(testCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	e.insertOrphans("INSERT INTO tags VALUES (777, 'orphan')")
+
+	e.writeMigration(v2, "rebuild_tags",
+		ForeignKeysOffDirective+"\n"+
+			"CREATE TABLE tags_new (author_id INTEGER NOT NULL REFERENCES authors, tag TEXT NOT NULL, note TEXT, PRIMARY KEY (author_id, tag)) WITHOUT ROWID;\n"+
+			"INSERT INTO tags_new (author_id, tag) SELECT author_id, tag FROM tags;\n"+
+			"DROP TABLE tags;\n"+
+			"ALTER TABLE tags_new RENAME TO tags;\n",
+		"SELECT 1;\n")
+	if _, err := p.Up(testCtx(t)); err != nil {
+		t.Fatalf("rebuild of a WITHOUT ROWID table carrying an orphan: %v", err)
+	}
+
+	e.writeMigration(v3, "swap_tag_orphan",
+		ForeignKeysOffDirective+"\nDELETE FROM tags WHERE author_id = 777;\nINSERT INTO tags (author_id, tag) VALUES (888, 'new');\n",
+		"SELECT 1;\n")
+	if _, err := p.Up(testCtx(t)); err == nil || !strings.Contains(err.Error(), "tags(author_id) = (888) → authors") {
+		t.Fatalf("swapped orphan in a WITHOUT ROWID table: err = %v", err)
+	}
+	if n := e.queryInt(e.helperDB(), "SELECT COUNT(*) FROM tags WHERE author_id = 777"); n != 1 {
+		t.Fatal("not rolled back")
 	}
 }
