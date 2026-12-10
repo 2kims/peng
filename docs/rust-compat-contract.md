@@ -71,6 +71,13 @@ Every object has `"schema": 1`, `"command"` (the command name) and
 
 Drift `kind` values: `checksum_changed`, `orphaned`, `out_of_order`.
 
+
+Text that comes from bytes (labels, SQL text in `what`, table and column
+names, FK values, OS paths) and is not valid UTF-8 is written as Go's
+`encoding/json` writes it: each byte that does not start a valid UTF-8
+sequence becomes one U+FFFD (`\xe2\x82x` → `\ufffd\ufffdx`), not one
+per maximal invalid subsequence. Rust code converts with
+`peng_core::go_lossy_utf8`.
 ## 3. Pure functions (also exposed as vector kinds, section 7)
 
 | Function | Input | Output |

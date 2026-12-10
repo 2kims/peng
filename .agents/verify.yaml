@@ -47,6 +47,7 @@ forbidden:
   - "rs/peng-core/src/error.rs"
   - "rs/peng-core/src/types.rs"
   - "rs/peng-core/src/faults.rs"
+  - "rs/peng-core/src/utf8.rs"
   - "rs/peng-sqlite/src/lib.rs"
   - "rs/peng-migrate/src/main.rs"
   - "rs/peng-conformance/src/lib.rs"

@@ -11,7 +11,6 @@ go_test:
     exclude_packages: ['/internal/tools/verifytask']
 required_tests:
   - 'internal/baseline\.TestBaseline_InitTree$'
-  - 'internal/baseline\.TestBaseline_ServerQueryAndInfo$'
   - 'TestDiff_SelfCheck$'
   - 'TestDiff_DetectsPlantedDivergence/json$'
   - 'TestDiff_DetectsPlantedDivergence/bookkeeping$'

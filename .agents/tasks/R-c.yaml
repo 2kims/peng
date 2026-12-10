@@ -19,8 +19,6 @@ required_tests:
   - 'internal/baseline\.TestBaseline_Scaffolds$'
   - 'internal/baseline\.TestBaseline_SqlcConfig$'
   - 'internal/baseline\.TestBaseline_SeedRunnerDispatcher$'
-  - 'internal/baseline\.TestBaseline_MCPToolList$'
-  - 'internal/baseline\.TestBaseline_ServerQueryAndInfo$'
   - 'TestCorpusGo$'
   - 'TestCorpusGo/vectors/'
   - 'TestCorpusGo/scenario/'

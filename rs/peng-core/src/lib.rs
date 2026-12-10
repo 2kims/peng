@@ -20,6 +20,8 @@
 
 mod error;
 pub mod faults;
+mod utf8;
+pub use utf8::go_lossy_utf8;
 mod types;
 
 mod checksum;
