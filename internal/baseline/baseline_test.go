@@ -171,8 +171,11 @@ func TestBaseline_Scaffolds(t *testing.T) {
 func TestBaseline_SqlcConfig(t *testing.T) {
 	dir := newProject(t)
 	mustPeng(t, dir, "init")
-	mustPeng(t, dir, "seed", "create", "--go", "demo_users")
+	// Create in name order: seeds sort by version, then name, so this
+	// keeps the order stable even when the two land in different
+	// seconds (different versions).
 	mustPeng(t, dir, "seed", "create", "--go", "demo_orgs")
+	mustPeng(t, dir, "seed", "create", "--go", "demo_users")
 	g := generator.New(filepath.Join(dir, ".peng", "seeds"), filepath.Join(dir, ".peng", "migrations"))
 	if err := g.WriteConfig(); err != nil {
 		t.Fatal(err)
@@ -190,8 +193,11 @@ func TestBaseline_SqlcConfig(t *testing.T) {
 func TestBaseline_SeedRunnerDispatcher(t *testing.T) {
 	dir := newProject(t)
 	mustPeng(t, dir, "init")
-	mustPeng(t, dir, "seed", "create", "--go", "demo_users")
+	// Create in name order: seeds sort by version, then name, so this
+	// keeps the order stable even when the two land in different
+	// seconds (different versions).
 	mustPeng(t, dir, "seed", "create", "--go", "demo_orgs")
+	mustPeng(t, dir, "seed", "create", "--go", "demo_users")
 	_, _ = runPeng(t, dir, nil, "build", "--skip-tidy")
 	data, err := os.ReadFile(filepath.Join(dir, ".peng", "cmd", "seed-runner", "main.go"))
 	if err != nil {
