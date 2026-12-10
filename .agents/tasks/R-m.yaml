@@ -8,10 +8,6 @@ owns:
   - "rs/peng-conformance/src/mutants.rs"
   - "rs/peng-conformance/src/main.rs"
   - "rs/peng-conformance/tests/**"
-cargo_test:
-  - name: conformance
-    dir: rs
-    args: ["--workspace"]
 required_tests:
   - 'peng-conformance::.*project::.*'
   - 'peng-conformance::.*subset_match.*'

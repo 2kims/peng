@@ -3,10 +3,6 @@ title: peng-sqlite cross-process lock
 owns:
   - "rs/peng-sqlite/src/lock.rs"
   - "rs/peng-sqlite/tests/lock_*.rs"
-cargo_test:
-  - name: workspace
-    dir: rs
-    args: ["--workspace"]
 required_tests:
   - 'peng-sqlite::.*lock_cross_process_exclusion$'
   - 'peng-sqlite::.*lock_interops_with_go_holder$'

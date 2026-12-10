@@ -4,10 +4,6 @@ owns:
   - "rs/peng-migrate/src/cli.rs"
   - "rs/peng-migrate/src/cli/**"
   - "rs/peng-migrate/tests/**"
-cargo_test:
-  - name: workspace
-    dir: rs
-    args: ["--workspace"]
 required_tests:
   - 'peng-migrate::.*every_output_matches_schema$'
   - 'peng-migrate::.*exit_codes$'

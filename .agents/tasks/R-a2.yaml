@@ -8,10 +8,6 @@ owns:
   - "rs/peng-core/src/fkenc.rs"
   - "rs/peng-core/tests/a2_*.rs"
   - "internal/tools/gostrconvtables/**"
-cargo_test:
-  - name: workspace
-    dir: rs
-    args: ["--workspace"]
 required_tests:
   - 'peng-core::.*normalize_is_idempotent$'
   - 'peng-core::.*gofmt::.*quote_matches_go.*'

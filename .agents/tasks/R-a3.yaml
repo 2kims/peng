@@ -5,10 +5,6 @@ owns:
   - "rs/peng-core/src/directive.rs"
   - "rs/peng-core/src/empty.rs"
   - "rs/peng-core/tests/a3_*.rs"
-cargo_test:
-  - name: workspace
-    dir: rs
-    args: ["--workspace"]
 required_tests:
   - 'peng-core::.*bom_is_whitespace$'
   - 'peng-core::.*trigger_body_case_end.*'

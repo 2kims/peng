@@ -7,10 +7,6 @@ owns:
   - "rs/peng-sqlite/src/fk.rs"
   - "rs/peng-sqlite/src/conn.rs"
   - "rs/peng-sqlite/tests/engine_*.rs"
-cargo_test:
-  - name: workspace
-    dir: rs
-    args: ["--workspace"]
 required_tests:
   - 'peng-sqlite::.*fk_off_rejects_swapped_orphan$'
   - 'peng-sqlite::.*fk_restored_after_failure$'

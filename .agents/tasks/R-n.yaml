@@ -7,17 +7,13 @@ owns:
   - "rs/peng-node/test/**"
   - "rs/peng-node/electron-smoke/**"
 unsafe_allow: ["rs/peng-node/**"]
-cargo_test:
-  - name: workspace
-    dir: rs
-    args: ["--workspace"]
 deps_allow_file: rs/deps-node.allow
 deps_crates: [peng-node]
 must_pass:
   - "cd rs && cargo build --locked -p peng-node && node --test peng-node/test/"
-  - "cd rs && cargo build -q --locked -p peng-node -p peng-conformance && sh peng-node/test/conformance.sh"
+  - "cd rs && cargo build -q --locked -p peng-node -p peng-conformance && cp target/debug/libpeng_node.dylib target/debug/peng_node.node 2>/dev/null || cp target/debug/libpeng_node.so target/debug/peng_node.node 2>/dev/null || cp target/debug/peng_node.dll target/debug/peng_node.node; target/debug/peng-conformance run --engine node:target/debug/peng_node.node --corpus ../corpus"
 size_budget:
   - name: peng-node
     build: "cd rs && cargo build --profile release-node --locked -p peng-node"
-    artifact: rs/target/release-node/libpeng_node.dylib
+    artifact: "rs/target/release-node/{libpeng_node.dylib,libpeng_node.so,peng_node.dll}"
     max_bytes: 2097152

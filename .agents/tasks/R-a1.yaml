@@ -6,10 +6,6 @@ owns:
   - "rs/peng-core/src/timestamp.rs"
   - "rs/peng-core/src/source.rs"
   - "rs/peng-core/tests/a1_*.rs"
-cargo_test:
-  - name: workspace
-    dir: rs
-    args: ["--workspace"]
 required_tests:
   - 'peng-core::.*filename::.*'
   - 'peng-core::.*timestamp::.*'

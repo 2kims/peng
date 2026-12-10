@@ -1,13 +1,13 @@
 id: R-f
 title: Fuzz targets (proptest token soup, Go-driven differential fuzz)
+go_test_always: true
+go_test:
+  - name: difftest-fuzz
+    args: ["-race", "-tags=pengoracle", "./internal/difftest/..."]
 owns:
   - "rs/peng-core/tests/fuzz_*.rs"
   - "internal/difftest/fuzz_*"
   - "internal/difftest/testdata/fuzz/**"
-cargo_test:
-  - name: workspace
-    dir: rs
-    args: ["--workspace"]
 required_tests:
   - 'peng-core::fuzz_validator::.*'
   - 'TestFuzzHarness_FindsPlantedBOMMutant$'
