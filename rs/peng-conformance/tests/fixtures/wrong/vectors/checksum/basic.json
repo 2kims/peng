@@ -1,0 +1,10 @@
+{
+  "kind": "checksum",
+  "cases": [
+    {"id": "right", "request": {"input_b64": "eA=="},
+     "expect": {"ok": true, "checksum": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}},
+    {"id": "wrong", "description": "The expected checksum is that of \"x\\n\", not \"x\".",
+     "request": {"input_b64": "eA=="},
+     "expect": {"ok": true, "checksum": "73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac"}}
+  ]
+}

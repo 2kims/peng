@@ -1,0 +1,9 @@
+{
+  "kind": "applied_at",
+  "cases": [
+    {"id": "space-separated", "request": {"input": "2026-01-02 03:04:05"},
+     "expect": {"ok": true, "value": "2026-01-02T03:04:05Z"}},
+    {"id": "garbage", "request": {"input": "yesterday"},
+     "expect": {"ok": false, "error": {"category": "bookkeeping"}}}
+  ]
+}

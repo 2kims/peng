@@ -1,0 +1,9 @@
+{
+  "kind": "dsn",
+  "cases": [
+    {"id": "relative-without-base-dir", "platform": "unix", "request": {"input": "sqlite:db/app.db"},
+     "expect": {"ok": true, "dsn": "file:$ROOT/db/app.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate"}},
+    {"id": "empty", "request": {"input": "  "},
+     "expect": {"ok": false, "error": {"category": "dsn_invalid", "message": "peng/sqlite: empty DSN"}}}
+  ]
+}

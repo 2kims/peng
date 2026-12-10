@@ -140,7 +140,9 @@ pub(crate) fn is_rfc3339(s: &str) -> bool {
 
 fn days_in_month(year: u32, month: u32) -> u32 {
     match month {
-        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            29
+        }
         2 => 28,
         4 | 6 | 9 | 11 => 30,
         _ => 31,
@@ -332,6 +334,50 @@ mod tests {
     }
 
     #[test]
+    fn digest_line_format_and_sorting() {
+        use crate::{CaseResult, canonical, digest_lines};
+        let case = |kind: &str, id: &str, outcome: &str, v: Value| CaseResult {
+            kind: kind.into(),
+            id: id.into(),
+            outcome: outcome.into(),
+            hash: canonical::digest(&Value::Array(vec![v])),
+            detail: "not in the digest".into(),
+        };
+        let a = case("validator", "b", "ok", json!({"ok": true, "id": "b"}));
+        let b = case(
+            "scenario",
+            "z",
+            "mismatch",
+            json!({"assert": "table_exists", "pass": false}),
+        );
+        let c = case("validator", "a-1", "internal", json!({"ok": false}));
+        let d = case("checksum", "x", "ok", json!({"ok": true}));
+        // The hash is SHA-256 of the canonical encoding of the result list.
+        assert_eq!(
+            d.hash,
+            canonical::digest(&serde_json::from_str::<Value>("[{\"ok\":true}]").unwrap())
+        );
+        assert_eq!(d.hash.len(), 64);
+        assert!(
+            d.hash
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
+        assert_eq!(a.digest_line(), format!("validator/b ok {}", a.hash));
+        let out = digest_lines(&[a.clone(), b.clone(), c.clone(), d.clone()]);
+        assert_eq!(
+            out,
+            format!(
+                "checksum/x ok {}\nscenario/z mismatch {}\nvalidator/a-1 internal {}\nvalidator/b ok {}\n",
+                d.hash, b.hash, c.hash, a.hash
+            )
+        );
+        // Sorting is byte-wise on whole lines, independent of input order.
+        assert_eq!(digest_lines(&[d, c, b, a]), out);
+        assert_eq!(digest_lines(&[]), "");
+    }
+
+    #[test]
     fn subset_match_rules() {
         let actual = json!({"ok": false, "applied": [{"version": "1", "name": "a"}],
                             "error": {"category": "sql", "version": "2"}, "reverted": null});
@@ -359,7 +405,10 @@ mod tests {
             Err("$.applied[0].name: got \"a\", want \"b\"".into())
         );
         assert_eq!(
-            subset_match(&json!({"error": {"category": "sql", "version": 2}}), &actual),
+            subset_match(
+                &json!({"error": {"category": "sql", "version": 2}}),
+                &actual
+            ),
             Err("$.error.version: got \"2\", want 2".into())
         );
         assert!(subset_match(&json!({"error": "sql"}), &actual).is_err());
