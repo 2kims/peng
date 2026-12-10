@@ -174,7 +174,9 @@ func command(ctx context.Context, args []string) result {
 	}
 	cmd := args[0]
 	if _, ok := commandFlags[cmd]; !ok {
-		return failure("", usageError("unknown command %q", cmd))
+		// command echoes the first argument even when it is not a
+		// known command (contract section 1).
+		return failure(cmd, usageError("unknown command %q", cmd))
 	}
 	flags, err := parseFlags(cmd, args[1:])
 	if err != nil {

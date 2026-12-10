@@ -198,14 +198,12 @@ func classifyBody(e *Error, cause error, msg, version, name, direction, file str
 		e.Category = CatBookkeeping
 		setSQLite(e, cause, false)
 	case strings.HasPrefix(msg, "begin tx: ") || strings.HasPrefix(msg, "commit: "): // migrate.go:309, 316
-		// The contract lists these causes (section 6) without a
-		// category; a failed BEGIN IMMEDIATE or COMMIT (a deferred
-		// foreign key) is the body's transaction failing: sql.
+		// A failed BEGIN IMMEDIATE or COMMIT (a deferred foreign key):
+		// sql (contract 5.5).
 		e.Category = CatSQL
 		sqlFields()
 	case strings.HasPrefix(msg, "foreign key check before migration: ") || strings.HasPrefix(msg, "foreign key check: "): // foreign_keys.go:96, 103
-		// Reading PRAGMA foreign_key_check inside the body's
-		// transaction failed; not listed by the contract: sql.
+		// The FK-off snapshots failed: sql (contract 5.5).
 		e.Category = CatSQL
 		sqlFields()
 	case strings.HasPrefix(msg, "disable foreign keys: ") || strings.HasPrefix(msg, "restore foreign keys: "): // foreign_keys.go:80, 85, 88, 90
@@ -431,10 +429,9 @@ func classifyTop(e *Error, err error, msg, file string) {
 	case match(reDSN): // dsn.go:56-150
 		e.Category = CatDSNInvalid
 	case match(reOpen): // dsn.go:179, 186, 192
-		// Opening the database failed (a directory in its place, no
-		// permission): the contract has no category for it; the DSN
-		// cannot be used.
-		e.Category = CatDSNInvalid
+		// Opening or setting up the connection failed (contract 5.9).
+		e.Category = CatBookkeeping
+		setSQLite(e, err, false)
 	default:
 		classifyFileLine(e, msg, file)
 	}

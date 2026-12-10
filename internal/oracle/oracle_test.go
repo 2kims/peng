@@ -277,7 +277,7 @@ func testExitCodes(t *testing.T) {
 		command string
 	}{
 		{nil, ""},
-		{[]string{"bogus"}, ""},
+		{[]string{"bogus"}, "bogus"},
 		{[]string{"up"}, "up"},
 		{[]string{"up", "--dsn", "x"}, "up"},
 		{[]string{"up", "--dsn", "x", "--dir"}, "up"},

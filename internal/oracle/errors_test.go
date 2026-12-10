@@ -260,8 +260,24 @@ func errorSiteCases() []siteCase {
 				"sqlite_code": "SQLITE_ERROR", "sqlite_message": "no such table: nope"}),
 		},
 		{
-			// COMMIT fails on a deferred foreign key: "commit: ..." is a
-			// cause of section 6 without a category; the oracle says sql.
+			// A bound parameter fails with the driver's text and no
+			// SQLite code (contract 5.5).
+			name: "sql-bound-parameter", category: CatSQL,
+			run: func(t *testing.T, p *project) (map[string]any, string) {
+				p.mig("1", "a", "CREATE TABLE a (x INTEGER);\nINSERT INTO a VALUES (?);\n", "SELECT 1;\n")
+				e, raw := cliErr("up")(t, p)
+				for _, k := range []string{"sqlite_code", "sqlite_message"} {
+					if _, ok := e[k]; ok {
+						t.Errorf("bound parameter error has %s: %s", k, raw)
+					}
+				}
+				return e, raw
+			},
+			fields: fixed(map[string]any{"version": "1", "name": "a", "direction": "up",
+				"message": "apply 1_a: exec up: missing argument with index 1"}),
+		},
+		{
+			// COMMIT fails on a deferred foreign key: sql (contract 5.5).
 			name: "sql-commit-deferred-fk", category: CatSQL,
 			run: up(func(p *project) {
 				p.mig("1", "a", "PRAGMA defer_foreign_keys = ON;\nCREATE TABLE p (id INTEGER PRIMARY KEY);\nCREATE TABLE c (pid INTEGER REFERENCES p(id));\nINSERT INTO c VALUES (9);\n", "SELECT 1;\n")
@@ -300,9 +316,8 @@ func errorSiteCases() []siteCase {
 		},
 		{
 			// Opening the database fails (here: SQLITE_NOTADB at the
-			// driver's ping). The contract has no category for open
-			// failures; the oracle says dsn_invalid.
-			name: "dsn-open-not-a-database", category: CatDSNInvalid,
+			// driver's ping): bookkeeping (contract 5.9).
+			name: "bookkeeping-open-not-a-database", category: CatBookkeeping,
 			run: func(t *testing.T, p *project) (map[string]any, string) {
 				ok(p)
 				if err := os.MkdirAll(filepath.Dir(p.dbPath()), 0o755); err != nil {
@@ -314,11 +329,12 @@ func errorSiteCases() []siteCase {
 				return cliErr("up")(t, p)
 			},
 			fields: func(p *project) map[string]any {
-				return map[string]any{"message": "peng/sqlite: open " + p.dbPath() + ": file is not a database (26)"}
+				return map[string]any{"sqlite_code": "SQLITE_NOTADB",
+					"message": "peng/sqlite: open " + p.dbPath() + ": file is not a database (26)"}
 			},
 		},
 		{
-			name: "dsn-open-directory", category: CatDSNInvalid,
+			name: "bookkeeping-open-directory", category: CatBookkeeping,
 			run: func(t *testing.T, p *project) (map[string]any, string) {
 				ok(p)
 				if err := os.MkdirAll(p.dbPath(), 0o755); err != nil {
