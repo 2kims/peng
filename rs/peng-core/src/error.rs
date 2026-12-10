@@ -81,12 +81,12 @@ impl Category {
     }
 
     /// Whether the contract requires byte-identical messages for this
-    /// category (contract 4.1, D-R5).
+    /// category (contract 4.1, D-R5). `migrations_dir` is not exact: its
+    /// message ends in the operating system's error text.
     pub const fn message_is_exact(self) -> bool {
         matches!(
             self,
-            Category::MigrationsDir
-                | Category::MigrationPair
+            Category::MigrationPair
                 | Category::OutOfOrder
                 | Category::EmptyMigration
                 | Category::Validation

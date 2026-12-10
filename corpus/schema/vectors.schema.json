@@ -3,23 +3,137 @@
   "$id": "https://github.com/2kims/peng/corpus/schema/vectors.schema.json",
   "title": "peng corpus vector file",
   "type": "object",
-  "required": ["kind", "cases"],
+  "required": [
+    "kind",
+    "cases"
+  ],
   "additionalProperties": false,
   "properties": {
-    "kind": {"enum": ["filename", "checksum", "applied_at", "empty", "validator", "directive", "dsn", "fk_encode", "collect"]},
+    "kind": {
+      "enum": [
+        "filename",
+        "checksum",
+        "applied_at",
+        "empty",
+        "validator",
+        "directive",
+        "dsn",
+        "fk_encode",
+        "collect"
+      ]
+    },
     "cases": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["id", "request", "expect"],
+        "required": [
+          "id",
+          "request",
+          "expect"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$"},
-          "description": {"type": "string"},
-          "platform": {"enum": ["any", "unix", "windows"]},
-          "request": {"type": "object"},
-          "expect": {"type": "object"}
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+          },
+          "description": {
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "any",
+              "unix",
+              "windows"
+            ]
+          },
+          "request": {
+            "type": "object"
+          },
+          "expect": {
+            "type": "object"
+          },
+          "setup": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "op"
+              ],
+              "oneOf": [
+                {
+                  "properties": {
+                    "op": {
+                      "const": "write"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "body_b64": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "body_b64"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "op": {
+                      "const": "mkdir"
+                    },
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "op": {
+                      "const": "symlink"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "target"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "properties": {
+                    "op": {
+                      "const": "chmod"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "pattern": "^[0-7]{3,4}$"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "mode"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
         }
       }
     }

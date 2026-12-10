@@ -51,6 +51,15 @@ line endings or on JSON's handling of invalid UTF-8.
   list.
 - `request`: the request of contract section 7 without `kind` and `id`
   (the runner adds both).
+- `setup` (optional): files the case needs, as a list of scenario steps
+  restricted to `write`, `mkdir`, `symlink` and `chmod`, with paths
+  relative to the **vector root**. Each kind's `vectors --stdio` process
+  runs with its working directory set to a fresh empty temporary directory,
+  the vector root; before sending the batch the runner performs every
+  case's setup there. By convention a case's files live under `<id>/`.
+  `setup` is never sent to the engine. Projection replaces the vector root
+  with `$ROOT` as it does the case root for scenarios. Cases with `symlink`
+  or `chmod` steps set `platform`.
 - `expect`: the expected response, compared after projection (below) by
   **subset match**: every key in `expect` must be present in the projected
   actual response with an equal value; objects recurse, arrays must have

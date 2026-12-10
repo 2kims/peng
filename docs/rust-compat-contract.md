@@ -123,13 +123,14 @@ error message text without any driver prefix or numeric suffix (for
 
 ### 4.1 Message fidelity (D-R5)
 
-`message` is the full error text. For categories `migrations_dir`,
-`migration_pair`, `out_of_order`, `empty_migration`, `validation`,
-`directive`, `missing_files`, `dsn_invalid` and `database_not_found`,
-both engines must produce **byte-identical** messages, including the
-wrapping prefixes of section 6. For `sql`, `fk_violation`, `lock`,
-`fk_toggle`, `bookkeeping` and `cancelled`, only the category and the
-extra fields are compared; the message is informational.
+`message` is the full error text. For categories `migration_pair`,
+`out_of_order`, `empty_migration`, `validation`, `directive`,
+`missing_files`, `dsn_invalid` and `database_not_found`, both engines must
+produce **byte-identical** messages, including the wrapping prefixes of
+section 6. For `migrations_dir` (whose message ends in the operating
+system's error text), `sql`, `fk_violation`, `lock`, `fk_toggle`,
+`bookkeeping` and `cancelled`, only the category and the extra fields are
+compared; the message is informational.
 
 ## 5. Behavior
 
@@ -168,7 +169,7 @@ CREATE TABLE IF NOT EXISTS main.peng_seeds (
 
 ### 5.2 Discovery and ordering
 
-- Files directly in `--dir` named `^(\d+)_([a-zA-Z0-9_]+)\.(up|down)\.sql$` (`\d` is ASCII 0-9; the version is greedy, so `1_2_a.up.sql` is version `1`, name `2_a`). Subdirectories and other names are ignored. A missing directory is an empty set, not an error. Any other error reading the directory: `read migrations dir <dir>: <os error>` (`migrations_dir`).
+- Files directly in `--dir` named `^(\d+)_([a-zA-Z0-9_]+)\.(up|down)\.sql$` (`\d` is ASCII 0-9; the version is greedy, so `1_2_a.up.sql` is version `1`, name `2_a`). Subdirectories and other names are ignored. A missing directory is an empty set, not an error. Any other error reading the directory: `read migrations dir <dir>: <os error>` (`migrations_dir`, `path` = `<dir>`).
 - Files pair by `<version>_<name>`. Pairs are checked in ascending (version, name) byte order; the first problem found is reported:
   - two pairs with the same version: `migrations <v>_<a> and <v>_<b> share version <v> (every migration needs its own version)` where `a < b` (`migration_pair`, `other_name` = b);
   - missing up: `migration <v>_<n> is missing its .up.sql file`;
