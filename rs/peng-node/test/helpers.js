@@ -39,9 +39,13 @@ function defer (t, fn) {
   stack.push(fn)
 }
 
-/** A fresh temporary directory (symlinks resolved, as DSNs resolve them). */
+/**
+ * A fresh temporary directory, resolved as DSNs resolve it: symlinks and,
+ * on Windows, 8.3 short names (`RUNNER~1`), which only the native realpath
+ * expands.
+ */
 function tmpdir (t) {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'peng-node-')))
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'peng-node-')))
   // Retries: Windows releases a file handle shortly after it is closed.
   if (t) defer(t, () => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   return d
