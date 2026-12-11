@@ -609,11 +609,14 @@ fn engine_interop_directory_as_database_cannot_open() {
             peng_sqlite::Category::Bookkeeping,
             "{op}: {e:?}"
         );
-        assert_eq!(
-            e.fields.sqlite_code.as_deref(),
-            Some("SQLITE_CANTOPEN"),
-            "{op}: {e:?}"
-        );
+        // Windows: SQLite's native VFS reports the extended code where
+        // Go's transpiled one does not (ledger windows-open-directory-code).
+        let want = if cfg!(windows) {
+            "SQLITE_CANTOPEN_ISDIR"
+        } else {
+            "SQLITE_CANTOPEN"
+        };
+        assert_eq!(e.fields.sqlite_code.as_deref(), Some(want), "{op}: {e:?}");
         assert_eq!(
             e.message,
             format!("{prefix}unable to open database file"),

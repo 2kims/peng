@@ -79,12 +79,31 @@ fn run_outside(name: &str, flags: Option<&str>, dir: &Path) -> String {
     cmd.args(["run", "--offline", "--quiet", "--"])
         .arg(dir)
         .current_dir(k)
+        // A fresh target directory per run: a cached one (CI restores
+        // target/) can hold artifacts another rustc built.
         .env(
             "CARGO_TARGET_DIR",
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(name),
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+                "{name}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos())
+            )),
         )
         .env_remove("LIBSQLITE3_FLAGS")
         .env_remove("RUSTUP_TOOLCHAIN");
+    // Nothing of the outer build may leak into the outside crate's.
+    for (k, _) in std::env::vars_os() {
+        let k = k.to_string_lossy();
+        if k.starts_with("CARGO_") && k != "CARGO_HOME" && k != "CARGO_TARGET_DIR"
+            || k.starts_with("RUSTC")
+            || k.starts_with("RUSTFLAGS")
+            || k == "RUSTDOCFLAGS"
+        {
+            cmd.env_remove(&*k);
+        }
+    }
     if let Some(f) = flags {
         cmd.env("LIBSQLITE3_FLAGS", f);
     }

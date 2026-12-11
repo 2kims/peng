@@ -206,3 +206,17 @@ func TestLedgerPlatforms(t *testing.T) {
 		t.Fatal("unknown platform accepted")
 	}
 }
+
+func TestLedgerOptionalNeverStale(t *testing.T) {
+	l, err := ParseLedger("t", []byte(`entries:
+  - {id: maybe, decision: D-R2, cases: "*", path: "*", go: "*", rust: "*", reason: r, optional: true}
+  - {id: must, decision: D-R2, cases: "*", path: "*", go: "*", rust: "*", reason: r}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := NewTracker(l).Stale()
+	if len(st) != 1 || st[0].ID != "must" {
+		t.Fatalf("stale = %v, want only must", st)
+	}
+}

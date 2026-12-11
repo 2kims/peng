@@ -37,6 +37,10 @@ type LedgerEntry struct {
 	// (linux, darwin, windows): elsewhere it neither matches nor counts
 	// as stale.
 	Platforms []string `yaml:"platforms,omitempty"`
+	// Optional entries are never reported stale: for differences that
+	// depend on the build machine rather than the OS (the C compiler that
+	// built each engine's SQLite).
+	Optional bool `yaml:"optional,omitempty"`
 }
 
 // applies reports whether the entry is in force on this platform.
@@ -158,7 +162,7 @@ func (t *Tracker) Stale() []LedgerEntry {
 	defer t.mu.Unlock()
 	var out []LedgerEntry
 	for _, e := range t.ledger.Entries {
-		if e.applies() && t.fired[e.ID] == 0 {
+		if e.applies() && !e.Optional && t.fired[e.ID] == 0 {
 			out = append(out, e)
 		}
 	}

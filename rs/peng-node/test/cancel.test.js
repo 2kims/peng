@@ -75,7 +75,16 @@ async function abortMidStatement (t, firstLine) {
   let r
   try {
     const pending = peng.up({ dsn, migrations: [simple('1'), slow] }, ac.signal)
-    await delay(400)
+    // Abort only once migration 1 has committed and the endless body is
+    // running: a fixed delay raced migration 1 on slow CI runners.
+    const deadline = Date.now() + 20000
+    for (;;) {
+      const st = await peng.status({ dsn, migrations: [simple('1'), slow] })
+      if (st.ok && st.migrations[0].applied) break
+      if (Date.now() > deadline) throw new Error('migration 1 never applied')
+      await delay(20)
+    }
+    await delay(200)
     ac.abort()
     r = await pending
   } finally {

@@ -12,6 +12,7 @@
 #     rust: "<value or pattern seen from Rust>"
 #     reason: "<one line>"
 #     platforms: [linux, darwin, windows]   # optional; default all
+#     optional: true                        # never reported stale
 entries:
   # SQLite compile options that come only from the C toolchain and the
   # transpiled Go driver (modernc builds SQLite through ccgo; Rust compiles
@@ -24,6 +25,7 @@ entries:
     go: "COMPILER=*"
     rust: "COMPILER=*"
     reason: "the C compiler that built SQLite (ccgo/clang for modernc, the platform compiler for Rust)"
+    optional: true   # same compiler name on some build machines
   - id: compile-options-mutex
     decision: D-R2
     cases: "version"
@@ -31,7 +33,7 @@ entries:
     go: "*"
     rust: "*"
     reason: "mutex implementation: modernc's transpiled build uses MUTEX_NOOP with its own locking; Rust uses the OS mutexes"
-    platforms: [darwin]
+    platforms: [darwin, windows]
   - id: compile-options-disable-intrinsic
     decision: D-R2
     cases: "version"
@@ -53,3 +55,19 @@ entries:
     go: "<absent>"
     rust: "OMIT_LOAD_EXTENSION"
     reason: "the Rust engine never loads SQLite extensions; load_extension() is not part of the contract and migrations must not rely on it"
+  - id: compile-options-atomic-intrinsics
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[ATOMIC_INTRINSICS]"
+    go: "*"
+    rust: "*"
+    reason: "whether the C compiler offers atomic intrinsics (MSVC does not); SQLite falls back to mutex-protected access with the same results"
+    optional: true   # same value on some build machines
+  - id: windows-open-directory-code
+    decision: D-R2
+    cases: "scenario/database_path_is_a_directory"
+    path: "*sqlite_code"
+    go: "SQLITE_CANTOPEN"
+    rust: "SQLITE_CANTOPEN_ISDIR"
+    reason: "opening a directory as the database: SQLite's native win32 VFS reports the extended code, modernc's transpiled VFS only the primary one; same category and behavior"
+    platforms: [windows]
