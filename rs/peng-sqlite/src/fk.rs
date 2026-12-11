@@ -373,3 +373,39 @@ fn text(v: ValueRef<'_>) -> String {
         ValueRef::Null => String::new(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(table: &str, values: &str) -> Key {
+        (table.to_owned(), 0, values.to_owned(), "p".to_owned())
+    }
+
+    // Go newViolations and describeViolations: a key counts when its row
+    // count rose, its "(N new rows)" is after[k] - before[k] and shown
+    // only when above 1, and "and N more" appears only past
+    // maxReportedViolations (5).
+    #[test]
+    fn new_rows_are_the_increase_and_reported_like_go() {
+        let before: Violations = [(key("c", "(1)"), 2), (key("c", "(2)"), 4)].into();
+        let after: Violations = [
+            (key("c", "(1)"), 5),
+            (key("c", "(2)"), 4),
+            (key("c", "(3)"), 1),
+        ]
+        .into();
+        let added = new_violations(&before, &after);
+        assert_eq!(added, vec![(key("c", "(1)"), 3), (key("c", "(3)"), 1)]);
+
+        let db = Connection::open_in_memory().expect("open");
+        let e = describe(&db, "1_x.up.sql", &added);
+        assert_eq!(
+            e.message,
+            "1_x.up.sql ran with foreign keys off and left new foreign key violation(s): \
+             c(?) = (1) → p (3 new rows); c(?) = (3) → p; the migration was rolled back"
+        );
+        let rows: Vec<u32> = e.fields.violations.iter().map(|v| v.new_rows).collect();
+        assert_eq!(rows, [3, 1]);
+    }
+}

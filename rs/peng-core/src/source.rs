@@ -760,6 +760,18 @@ mod tests {
         }
     }
 
+    // Paths Clean leaves unchanged keep a colon before the first
+    // separator as it is (postClean only runs on a rewritten path), and
+    // Join adds `.\` only before a bare `??` element. Expected values from
+    // a verbatim copy of the Windows filepathlite and filepath.join code
+    // run on darwin.
+    #[test]
+    fn unchanged_windows_paths_are_not_post_cleaned() {
+        assert_eq!(clean_windows("foo:bar"), "foo:bar");
+        assert_eq!(clean_windows("ab:c\\d"), "ab:c\\d");
+        assert_eq!(join_windows("\\", "??a"), "\\??a");
+    }
+
     #[test]
     fn labels_are_cleaned_by_join_label() {
         let sep = std::path::MAIN_SEPARATOR;

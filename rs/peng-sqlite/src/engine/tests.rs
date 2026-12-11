@@ -341,6 +341,11 @@ fn temp_table_cannot_shadow_bookkeeping() {
         .execute_batch("CREATE TEMP TABLE peng_migrations (version TEXT)")
         .unwrap();
     assert!(!store::migrations_table_exists(&c2.db).unwrap());
+    // Nor is the seeds table.
+    c2.db
+        .execute_batch("CREATE TABLE main.peng_seeds (x)")
+        .unwrap();
+    assert!(!store::migrations_table_exists(&c2.db).unwrap());
 }
 
 #[test]
@@ -769,6 +774,15 @@ fn exec_matches_the_go_driver() {
     );
     // Trailing comments, whitespace and empty statements are fine.
     run(b"CREATE TABLE a (x);;\n  -- done\n/* c */ ; \n").unwrap();
+    // Leading empty statements are skipped, not the end of the body.
+    run(b" ; ;CREATE TABLE after_empty (x);").unwrap();
+    assert_eq!(
+        query_i64(
+            &c.db,
+            "SELECT count(*) FROM sqlite_schema WHERE name = 'after_empty'"
+        ),
+        1
+    );
     // Rows are drained, so an error in a later row surfaces.
     let e = run(b"INSERT INTO a VALUES (1), (2); SELECT CASE WHEN x = 2 THEN abs(-9223372036854775807 - 1) END FROM a;")
         .unwrap_err();
@@ -815,6 +829,22 @@ fn exec_matches_the_go_driver() {
 
 #[test]
 fn result_code_names_like_go() {
+    // Every entry of Go's resultCodeNames (sqlite/errors.go), by name.
+    let go = include_str!("../../../../sqlite/errors.go");
+    let table = go
+        .split_once("var resultCodeNames = map[int]string{")
+        .and_then(|(_, rest)| rest.split_once("\n}"))
+        .expect("resultCodeNames in sqlite/errors.go")
+        .0;
+    let mut n = 0;
+    for line in table.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let (code, name) = line.split_once(':').expect("code: name");
+        let code: i32 = code.trim().parse().expect("code");
+        let name = name.trim().trim_end_matches(',').trim_matches('"');
+        assert_eq!(conn::result_code_name(code), name, "code {code}");
+        n += 1;
+    }
+    assert!(n > 100, "only {n} codes parsed");
     assert_eq!(conn::result_code_name(2067), "SQLITE_CONSTRAINT_UNIQUE");
     assert_eq!(conn::result_code_name(5), "SQLITE_BUSY");
     assert_eq!(conn::result_code_name(9226), "SQLITE_IOERR_CODEC");

@@ -999,6 +999,191 @@ mod tests {
         assert!(Os::Windows.is_sep(b'\\') && Os::Windows.is_sep(b'/'));
     }
 
+    // Go's IsAbs on Windows: a volume that starts with only one separator
+    // (`\??`) is not absolute unless a separator follows it. Expected
+    // values from a verbatim copy of internal/filepathlite's Windows code
+    // run on darwin.
+    #[test]
+    fn is_abs_single_separator_volume_on_windows() {
+        assert!(!is_abs(Os::Windows, br"\??"));
+        assert!(!is_abs(Os::Windows, br"\??\a"));
+        assert!(is_abs(Os::Windows, br"\??\a\"));
+    }
+
+    // Go's Windows join adds `.\` only after a lone `\` and before a `??`
+    // element; a longer element (`??a`) stays as it is. Expected values
+    // from a verbatim copy of path/filepath's Windows join run on darwin.
+    #[test]
+    fn join_root_local_device_guard_on_windows() {
+        for (elems, want) in [
+            (&[r"\", r"??"][..], r"\.\??"),
+            (&[r"\", r"??a"][..], r"\??a"),
+            (&[r"/", r"??a"][..], r"\.\??a"),
+        ] {
+            assert_eq!(
+                s(join(Os::Windows, &bytes_elems(elems))),
+                want,
+                "windows Join{elems:?}"
+            );
+        }
+    }
+
+    // Go's toNorm on inputs that never reach normBase: special cases and
+    // `..` elements. Expected values from a verbatim copy of
+    // path/filepath/symlink_windows.go's toNorm run on darwin with a
+    // normBase that always fails.
+    #[test]
+    fn to_norm_without_lookups_matches_go() {
+        for (input, want) in [
+            ("", ""),
+            ("c:", "C:"),
+            ("c:.", "C:."),
+            (r"c:\", r"C:\"),
+            ("..", ".."),
+            (r"..\..", r"..\.."),
+            (r"C:..\..", r"C:..\.."),
+            (r"\..", r"\.."),
+        ] {
+            assert_eq!(
+                to_norm(Os::Windows, input.as_bytes()).map(s).as_deref(),
+                Some(want),
+                "toNorm({input:?})"
+            );
+        }
+    }
+
+    /// A fresh directory with no symlinks in its own path, removed on drop.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(parent: &Path, tag: &str) -> Scratch {
+            use std::sync::atomic::{AtomicU32, Ordering};
+            static N: AtomicU32 = AtomicU32::new(0);
+            let name = format!(
+                "peng-core-gopath-{tag}-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::Relaxed)
+            );
+            let dir = parent.join(name);
+            std::fs::create_dir(&dir).expect("create scratch dir");
+            Scratch(std::fs::canonicalize(&dir).expect("canonicalize"))
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    // normBase returns the directory entry's own name.
+    #[test]
+    fn norm_base_names_the_entry() {
+        let dir = Scratch::new(&std::env::temp_dir(), "norm");
+        std::fs::write(dir.0.join("MixedCase.db"), b"").expect("write");
+        std::fs::write(dir.0.join("other.db"), b"").expect("write");
+        let path = from_path(&dir.0.join("MixedCase.db"));
+        assert_eq!(norm_base(&path).map(s).as_deref(), Some("MixedCase.db"));
+        assert_eq!(norm_base(&from_path(&dir.0.join("absent"))), None);
+        // A bare name is looked up in the current directory (the crate's
+        // own, under cargo test and nextest).
+        assert_eq!(
+            norm_base(b"Cargo.toml").map(s).as_deref(),
+            Some("Cargo.toml")
+        );
+    }
+
+    // Go's EvalSymlinks on Unix. Expected values from Go 1.26
+    // filepath.EvalSymlinks on darwin over the same tree (`B` is the
+    // tree's root).
+    #[cfg(unix)]
+    #[test]
+    fn walk_symlinks_matches_go_on_unix() {
+        use std::os::unix::fs::symlink;
+        let dir = Scratch::new(&std::env::temp_dir(), "walk");
+        let b = &dir.0;
+        std::fs::create_dir_all(b.join("a/sub")).expect("mkdir");
+        std::fs::write(b.join("f"), b"").expect("write");
+        symlink("a", b.join("rel")).expect("symlink");
+        std::fs::create_dir(b.join("links")).expect("mkdir");
+        // l0 -> l1 -> ... -> l255 -> ../a: 256 links from l0, 255 from l1.
+        for i in 0..256 {
+            let target = if i == 255 {
+                "../a".to_owned()
+            } else {
+                format!("l{}", i + 1)
+            };
+            symlink(target, b.join(format!("links/l{i}"))).expect("symlink");
+        }
+        let root = s(from_path(b));
+        for (suffix, want) in [
+            ("/a/", Some("B/a")),
+            ("/a/./..", Some("B")),
+            ("/a/sub/..", Some("B/a")),
+            ("/a/sub/../..", Some("B")),
+            ("/f/.", None),
+            ("/f/", None),
+            ("/f/..", None),
+            ("/rel", Some("B/a")),
+            ("/rel/sub", Some("B/a/sub")),
+            ("/links/l1", Some("B/a")),
+            ("/links/l0", None),
+        ] {
+            let input = format!("{root}{suffix}");
+            let want = want.map(|w| w.replacen('B', &root, 1));
+            assert_eq!(
+                walk_symlinks(Os::Unix, input.as_bytes()).map(s),
+                want,
+                "EvalSymlinks(B{suffix:?})"
+            );
+            assert_eq!(
+                eval_symlinks(Os::Unix, input.as_bytes()).map(s),
+                want,
+                "EvalSymlinks(B{suffix:?})"
+            );
+        }
+        // Only ".." elements: nothing is looked up.
+        for p in ["..", "../..", "../../.."] {
+            assert_eq!(
+                walk_symlinks(Os::Unix, p.as_bytes()).map(s).as_deref(),
+                Some(p),
+                "EvalSymlinks({p:?})"
+            );
+        }
+    }
+
+    // Go's walkSymlinks with Windows path rules, on a Unix filesystem:
+    // `//tmp/<name>` is a UNC volume to the Windows flavor and the
+    // directory /tmp/<name> to the OS, so links in it are looked up
+    // without a `\` ever joining two components. Expected values from a
+    // verbatim copy of path/filepath's walkSymlinks and Windows
+    // filepathlite (GOOS check set to windows) run on darwin over the same
+    // tree.
+    #[cfg(unix)]
+    #[test]
+    fn walk_symlinks_windows_volume_links() {
+        use std::os::unix::fs::symlink;
+        let dir = Scratch::new(Path::new("/tmp"), "win");
+        let name = s(from_path(dir.0.file_name().expect("name").as_ref()));
+        std::fs::create_dir(dir.0.join("sub")).expect("mkdir");
+        symlink(r"C:\", dir.0.join("d")).expect("symlink");
+        symlink("C:", dir.0.join("e")).expect("symlink");
+        symlink("sub", dir.0.join("r")).expect("symlink");
+        let unc = format!(r"\\tmp\{name}");
+        for (link, want) in [
+            ("d", r"C:\".to_owned()),
+            ("e", "C:.".to_owned()),
+            ("r", format!(r"{unc}\sub")),
+        ] {
+            let input = format!("//tmp/{name}/{link}");
+            assert_eq!(
+                walk_symlinks(Os::Windows, input.as_bytes()).map(s),
+                Some(want),
+                "walkSymlinks({input:?})"
+            );
+        }
+    }
+
     #[test]
     fn native_flavor_matches_the_platform() {
         assert_eq!(NATIVE == Os::Windows, std::path::MAIN_SEPARATOR == '\\');

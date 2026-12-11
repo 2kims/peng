@@ -22,7 +22,7 @@ them at run time (`PRAGMA compile_options`). A crate outside `rs/` that
 leaves them out fails at open with a message naming the variable
 (review B1).
 
-**Size budgets (D-R13): new limits accepted by the user on 2026-12-11.** The plan set 1.5 MB for
+**Needs your decision: size budgets (D-R13).** The plan set 1.5 MB for
 the CLI and 2.0 MB for the `.node`. Feature parity with modernc (D-R2)
 does not fit in those:
 
@@ -63,8 +63,8 @@ fails without the fix and a CHANGELOG entry:
   name case-sensitively. It also did not count rows when the parent was
   missing. Found by the review of R-b.
 
-The three earlier Go fixes went in separately (#6). These two stay in
-this PR: decided by the user on 2026-12-11.
+The three earlier Go fixes went in separately (#6). **Needs your
+decision:** keep these two in this PR, or split them out the same way.
 
 ## G3: go or no-go
 
@@ -136,39 +136,21 @@ Every list is new in this PR.
 
 - The per-task slow tiers passed, for example R-a4 with 16 of 16
   mutants caught.
-- **First nightly run** (`rust-nightly.yml` on this PR, at 0d4a0f2;
-  `cargo mutants` on `peng-core` and `peng-sqlite`, 1,754 mutants in
-  8 shards):
-  - 6 shards finished: 1,107 caught, 28 timed out, 48 unviable,
-    **131 missed**. The list is in `.agents/mutants-missed-nightly1.txt`.
-  - 2 shards were cancelled about 50 minutes in, with no log. A disk-space
-    step has since been added.
-  - The misses are mostly paths that only other crates' tests or Windows
-    exercise:
-    - `dsn/gopath.rs`, 49: symlink walking and `toNorm`;
-    - `peng-sqlite` `conn.rs` `code_name`, 31: one per extended result code;
-    - `ffi.rs`, 15: busy-wait arithmetic and offsets;
-    - `source.rs`, 11: the Windows path helpers;
-    - `gofmt.rs`, 7, and a few others.
-  - Fixed so far: the `error.rs` and `dsn.rs` misses (a targeted rerun
-    catches all 16 viable mutants).
-  - Task R-mt is writing tests for the rest. Mutants that cannot be
-    observed on Linux, or are equivalent, go to `rs/mutants.allow` with a
-    reason.
-- **Fuzz job** of the same run:
-  - It failed on proptest's fixed limit of 1,024 rejected cases, at 2M
-    cases. That was a test configuration problem, not a validator
-    finding. The limit now scales with the case count, and that seed
-    passes at 2M cases.
-  - Its later steps (30-minute Go-driven fuzz, 2,000 differential
-    sequences) did not run in CI. They were run locally on macOS x64 with
-    the same seed (202612111), and both passed:
-    - the differential: 2,000 release-build sequences in 83 minutes, the
-      ledger exact;
-    - the Go-driven fuzz: 20 minutes, 9.0 million executions, no
-      difference.
+- A full `cargo mutants` run of the zero-miss files (validator,
+  directive, DSN: 741 mutants) was still running locally when this was
+  written:
+  - 191 tested: 40 caught, 143 timed out, 8 unviable, **0 missed**.
+  - 76 of the timeouts are detections: the mutant had already failed
+    tests (for example 5 DSN tests on `dsn.rs:106`) before the 20 s
+    limit cut off the slower property tests.
+  - The other 67 are unresolved. Two orphaned test processes were
+    loading the machine, so tests that normally take milliseconds took
+    seconds. They will be retested with `--iterate` and a longer timeout.
+- The nightly workflow (`.github/workflows/rust-nightly.yml`) runs
+  `cargo mutants` on `peng-core` and `peng-sqlite`. It fails on any
+  missed mutant not in `rs/mutants.allow`.
 
-### After merge (accepted by the user on 2026-12-11)
+### Not met yet
 
 **Three consecutive clean nightly fuzz and mutation runs.** The
 workflow is in this PR, but scheduled workflows run only from the

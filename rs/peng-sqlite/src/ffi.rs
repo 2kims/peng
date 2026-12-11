@@ -285,4 +285,44 @@ mod busy_tests {
         long.cancel.cancel();
         assert!(!busy_wait(&long, 0));
     }
+
+    // sqliteDefaultBusyCallback past the table: prior is 228 + 100 *
+    // (count - 11), and the handler retries only while prior is below the
+    // timeout.
+    #[test]
+    fn busy_wait_past_the_table_follows_sqlite() {
+        let wait = |timeout_ms| BusyWait {
+            timeout_ms,
+            cancel: CancelToken::new(),
+        };
+        assert!(busy_wait(&wait(329), 12));
+        assert!(!busy_wait(&wait(328), 12));
+        assert!(busy_wait(&wait(429), 13));
+        assert!(!busy_wait(&wait(428), 13));
+    }
+
+    // The C callback returns 1 to retry and 0 to give up.
+    #[test]
+    fn busy_handler_reports_the_decision() {
+        let mut retry = BusyWait {
+            timeout_ms: 1_000,
+            cancel: CancelToken::new(),
+        };
+        let ctx = ptr::from_mut(&mut retry).cast::<c_void>();
+        assert_eq!(busy_handler(ctx, 0), 1);
+        retry.cancel.cancel();
+        let ctx = ptr::from_mut(&mut retry).cast::<c_void>();
+        assert_eq!(busy_handler(ctx, 0), 0);
+    }
+
+    // modernc reports an unnamed parameter (an empty name) by index.
+    #[test]
+    fn missing_argument_matches_modernc() {
+        assert_eq!(missing_argument(None), "missing argument with index 1");
+        assert_eq!(missing_argument(Some("")), "missing argument with index 1");
+        assert_eq!(
+            missing_argument(Some(":who")),
+            "missing named argument \"who\""
+        );
+    }
 }
