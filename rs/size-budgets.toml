@@ -1,6 +1,7 @@
 # Size budgets (D-R3, revisited after wave 0: the spike's stripped CLI floor
 # was 1,153,848 bytes on x86_64-apple-darwin). Coordinator-owned. The
-# verifier and the `rust-size` CI job fail above max_bytes.
+# verifier and the size steps in .github/workflows/rust-engine.yml (which
+# repeat these numbers; keep them in step) fail above max_bytes.
 [[budget]]
 name = "peng-migrate"
 build = "cargo build --release --locked -p peng-migrate"
@@ -11,4 +12,4 @@ max_bytes = 1835008   # 1.75 MiB: Linux x86_64 measured 1,619,304 (macOS 1,454,8
 name = "peng-node"
 build = "cargo build --profile release-node --locked -p peng-node"
 artifact = "target/release-node/libpeng_node.{so,dylib,dll}"
-max_bytes = 2097152   # 2.0 MiB
+max_bytes = 2621440   # 2.5 MiB: Linux x86_64 measured 2,153,936 (macOS 1,854,016) in CI

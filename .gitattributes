@@ -1,2 +1,4 @@
 # Corpus bytes are hashed in corpus/MANIFEST; never convert line endings.
 corpus/** -text
+# The Rust tests compare the contract's DDL block byte for byte.
+docs/rust-compat-contract.md text eol=lf

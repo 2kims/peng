@@ -5,7 +5,7 @@ package difftest
 // Every normalization the harness applies before comparing two sides
 // lives in this file (plan section 4, review C1): anything not removed
 // here is compared exactly. The coordinator owns this file once R-d
-// merges; corpus/MANIFEST records its hash.
+// merges; it is on the verifier's forbidden list.
 
 import (
 	"bytes"

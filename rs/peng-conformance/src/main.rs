@@ -4,7 +4,7 @@
 //! ```text
 //! peng-conformance run     --engine <spec> [--corpus <dir>] [--kinds k1,k2] [--filter s]
 //! peng-conformance digest  --engine <spec> [--corpus <dir>] [--kinds k1,k2]
-//! peng-conformance mutants --engine <spec> [--corpus <dir>] --faults f1,f2
+//! peng-conformance mutants --engine <spec> [--corpus <dir>] --faults f1,f2|all
 //! peng-conformance output-mutants --engine <spec> [--corpus <dir>]
 //! ```
 //!
@@ -68,7 +68,7 @@ const DEFAULT_TIMEOUT_MS: u64 = 120_000;
 const USAGE: &str = "usage:
   peng-conformance run     --engine <spec> [--corpus <dir>] [--kinds k1,k2] [--filter s]
   peng-conformance digest  --engine <spec> [--corpus <dir>] [--kinds k1,k2]
-  peng-conformance mutants --engine <spec> [--corpus <dir>] --faults f1,f2
+  peng-conformance mutants --engine <spec> [--corpus <dir>] --faults f1,f2|all
   peng-conformance output-mutants --engine <spec> [--corpus <dir>]
 engine specs: cmd:<program>, node:<addon path>";
 
@@ -240,6 +240,9 @@ fn selection(kinds: Option<&String>, filter: Option<String>) -> Result<Selection
 }
 
 fn parse_faults(s: &str) -> Result<Vec<Fault>, Usage> {
+    if s.trim() == "all" {
+        return Ok(Fault::ALL.to_vec());
+    }
     let mut out = Vec::new();
     for name in s.split(',').map(str::trim) {
         let f = Fault::parse(name).ok_or_else(|| Usage(format!("unknown fault {name:?}")))?;

@@ -63,6 +63,29 @@ jobs:
           # with go1.24 and refuses to lint code targeting go1.25.
           # v2.x matches our `.golangci.yml` `version: "2"` schema.
           version: v2.16
+      # The Rust engine's Go oracle, corpus runner and differential harness
+      # build only with these tags.
+      - name: golangci-lint (pengoracle, difftest_rust)
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.16
+          args: --build-tags pengoracle,difftest_rust
+      - name: go vet (pengoracle, difftest_rust)
+        run: go vet -tags=pengoracle,difftest_rust ./...
+      # The exported Go API must stay compatible with main.
+      - name: apidiff against main
+        if: github.event_name == 'pull_request'
+        run: |
+          go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261206190424-7640f1e0f9bf
+          git fetch -q --depth=1 origin "${{ github.base_ref }}"
+          git worktree add -q /tmp/base FETCH_HEAD
+          fail=0
+          for pkg in github.com/2kims/peng github.com/2kims/peng/pg github.com/2kims/peng/generator github.com/2kims/peng/sqlite; do
+            (cd /tmp/base && apidiff -w /tmp/api.txt "$pkg") || { echo "$pkg: new package"; continue; }
+            out=$(apidiff -incompatible /tmp/api.txt "$pkg")
+            if [ -n "$out" ]; then echo "$pkg:"; echo "$out"; fail=1; fi
+          done
+          exit $fail
 
   vuln:
     runs-on: ubuntu-latest

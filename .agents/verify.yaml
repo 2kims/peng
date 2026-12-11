@@ -54,6 +54,8 @@ forbidden:
   - "corpus/README.md"
   - "corpus/schema/**"
   - "corpus/divergences.yaml"
+  - "internal/difftest/normalize.go"
+  - "internal/difftest/ledger.go"
 
 must_pass:
   - "cd rs && cargo fmt --check"

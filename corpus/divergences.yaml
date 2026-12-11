@@ -11,6 +11,7 @@
 #     go: "<value or pattern seen from Go>"
 #     rust: "<value or pattern seen from Rust>"
 #     reason: "<one line>"
+#     platforms: [linux, darwin, windows]   # optional; default all
 entries:
   # SQLite compile options that come only from the C toolchain and the
   # transpiled Go driver (modernc builds SQLite through ccgo; Rust compiles
@@ -30,6 +31,7 @@ entries:
     go: "*"
     rust: "*"
     reason: "mutex implementation: modernc's transpiled build uses MUTEX_NOOP with its own locking; Rust uses the OS mutexes"
+    platforms: [darwin]
   - id: compile-options-disable-intrinsic
     decision: D-R2
     cases: "version"

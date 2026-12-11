@@ -77,8 +77,10 @@ The behavior is specified in
   ignores `_time_*`); other `_`-prefixed parameters are rejected instead
   of being passed to a driver.
 
-Platforms: Linux x64 and arm64 (glibc), macOS x64 and arm64, Windows x64
-and arm64.
+Platforms: Linux x64 and arm64 (glibc), macOS arm64 and x64, Windows x64
+and arm64. CI runs every suite on Linux x64 and arm64, macOS arm64 and
+Windows x64 and arm64; macOS x64 is tested locally, as GitHub has no
+Intel macOS runners left.
 
 ## How it is tested
 
@@ -103,5 +105,5 @@ Build and test locally:
 ```
 cd rs
 cargo nextest run --workspace
-cargo build --release -p peng-migrate     # 1.45–1.62 MB by platform, budget 1.75 MiB
+cargo build --release -p peng-migrate     # 1.45–1.67 MB by platform, budget 1.75 MiB
 ```

@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -174,5 +175,34 @@ func TestDiff_Glob(t *testing.T) {
 		if got := Glob(c.p, c.s); got != c.want {
 			t.Errorf("Glob(%q, %q) = %v, want %v", c.p, c.s, got, c.want)
 		}
+	}
+}
+
+func TestLedgerPlatforms(t *testing.T) {
+	other := "windows"
+	if runtime.GOOS == "windows" {
+		other = "linux"
+	}
+	l, err := ParseLedger("t", []byte(`entries:
+  - {id: here, decision: D-R2, cases: "*", path: "*", go: "*", rust: "*", reason: r, platforms: [`+runtime.GOOS+`]}
+  - {id: elsewhere, decision: D-R2, cases: "*", path: "*", go: "*", rust: "*", reason: r, platforms: [`+other+`]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTracker(l)
+	if un := tr.Unlisted([]Difference{{Case: "c", Path: "p", A: "a", B: "b"}}); len(un) != 0 {
+		t.Fatalf("unlisted %v", un)
+	}
+	if st := tr.Stale(); len(st) != 0 {
+		t.Fatalf("stale %v: an entry for another platform must not be stale", st)
+	}
+	if l.Entries[1].Matches(Difference{Case: "c", Path: "p", A: "a", B: "b"}) {
+		t.Fatal("an entry for another platform matched")
+	}
+	if _, err := ParseLedger("t", []byte(`entries:
+  - {id: x, decision: D-R2, cases: "*", path: "*", go: "*", rust: "*", reason: r, platforms: [plan9]}
+`)); err == nil {
+		t.Fatal("unknown platform accepted")
 	}
 }
