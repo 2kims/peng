@@ -279,7 +279,7 @@ Normalization (`normalize-dsn`):
 
 Parameters the Rust engine honours (D-R8): `_pragma=<name>(<value>)` applied on every connection as the statement `pragma <value>`, in the modernc driver's order: values whose trimmed, lower-cased text starts with `busy_timeout` first, then the rest sorted by their trimmed, lower-cased text (not DSN order); `_txlock=deferred|immediate|exclusive` (any case; empty means a plain deferred `BEGIN`, as the Go driver does) selects the BEGIN mode; keys starting with `_time_` are accepted and ignored; any other key starting with `_` (including the Go driver's `_timezone`, `_inttotime`, `_texttotime`) fails as `dsn_invalid` in the Rust engine, and so does a `_pragma` value that is not `name(arg)` (for example `foreign_keys=1`, which the Go driver would run verbatim). (The Go engine passes parameters to its driver; the corpus only uses the supported ones.)
 
-Opening: up/down create the directory (0755) and the file; status/drift open read-only and, if the file does not exist, report every migration pending (drift: no issues) without creating anything.
+Opening: up/down create the directory (0755) and the file; status/drift open the existing file read-write without creating it (as Go's `mode=rw` read pool: a hot journal left by a crashed writer is rolled back, and the DSN `_pragma`s run as on any connection), never write bookkeeping, and, if the file does not exist, report every migration pending (drift: no issues) without creating anything.
 
 Errors while opening or setting up the connection (creating the database
 directory, `sqlite3_open_v2`, a `_pragma` that fails): category
