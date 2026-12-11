@@ -221,6 +221,33 @@ The nightly then found mutants of the new public functions that only
 `peng-sqlite` exercised (a138dbf adds `peng-core` tests), and one
 equivalent mutant (allowed). All 38 checks pass at a138dbf.
 
+A second review pass, which also reported bugs that predate the PR,
+found six more, all fixed:
+
+- A cancelled operation reported the version, name, direction and SQLite
+  fields of the error it replaced. Go reports only the category and the
+  message (contract 4).
+- `validate --file` on an unreadable file was a usage error (exit 2). Go
+  reports `migrations_dir` with `path` (exit 1). The CLI and the Node shim
+  now match Go.
+- `embed_migrations!` needs `peng-core` as a direct dependency. This is now
+  documented.
+- **Validator, Go and Rust (pre-existing):**
+  - Unicode case folding let `caſe` open a CASE inside a trigger body, so a
+    later `COMMIT` went unchecked. On `up` it ended peng's transaction and
+    left a failed migration recorded as applied.
+  - Structure keywords now fold ASCII-only, as SQLite does (R-v2).
+  - There are 13 new vectors, and Go and Rust agree on all 188 validator
+    cases.
+- **FK-off check, Go and Rust (pre-existing in Go):**
+  - A child table with its own `rowid` column was read by that column
+    instead of the real rowid, which failed the migration. The check now
+    uses the first of `rowid`, `_rowid_` and `oid` the table leaves free.
+  - In Rust, table and column names that are not UTF-8 were mangled. They
+    are now kept as bytes, through a small byte-level query wrapper in
+    `ffi.rs` (R-fk2).
+  - There are two new corpus scenarios.
+
 ### After merge (accepted by the user on 2026-12-11)
 
 **Three consecutive clean nightly fuzz and mutation runs.** The
