@@ -142,11 +142,11 @@ fn settle(m: &Migrator, mut e: Error) -> Error {
         .as_ref()
         .is_some_and(crate::CancelToken::is_cancelled);
     if cancelled && e.category != Category::Lock {
-        // Contract 4: the SQLite fields belong to sql and bookkeeping
-        // errors only.
+        // Contract 4: `cancelled` has no extra fields (Go's oracle reports
+        // only the category and the message), so the version, name,
+        // direction, file and SQLite fields of the error it replaces go.
         e.category = Category::Cancelled;
-        e.fields.sqlite_code = None;
-        e.fields.sqlite_message = None;
+        e.fields = Box::default();
     }
     e
 }

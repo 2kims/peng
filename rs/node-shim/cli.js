@@ -126,7 +126,9 @@ async function main () {
       try {
         body = fs.readFileSync(flags.file)
       } catch (e) {
-        fail('validate', `read ${flags.file}: ${e.message}`, 2)
+        // As Go's oracle and peng-migrate: the operation failed (exit 1).
+        print({ schema: 1, command: 'validate', ok: false, error: { category: 'migrations_dir', message: `read ${flags.file}: ${e.message}`, path: flags.file } })
+        return 1
       }
       result = addon.validate(flags.label, body)
       break

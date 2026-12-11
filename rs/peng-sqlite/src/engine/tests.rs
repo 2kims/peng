@@ -642,11 +642,13 @@ WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) 
             Some("SQLITE_INTERRUPT"),
             "{e:?}"
         );
+        assert_eq!(e.fields.version.as_deref(), Some("1"), "{e:?}");
         let settled = super::settle(&m, e);
         assert_eq!(settled.category, Category::Cancelled);
-        // Contract 4: no SQLite fields outside sql and bookkeeping.
-        assert_eq!(settled.fields.sqlite_code, None, "{settled:?}");
-        assert_eq!(settled.fields.sqlite_message, None, "{settled:?}");
+        // Contract 4: `cancelled` has no extra fields, though the body
+        // error it replaces had version, name, direction and SQLite fields.
+        assert_eq!(*settled.fields, peng_core::Fields::default(), "{settled:?}");
+        assert!(settled.message.starts_with("exec up: "), "{settled:?}");
         assert_eq!(fk_on(&c), 1, "fk_off={fk_off}");
         let h = helper(&m);
         assert_eq!(

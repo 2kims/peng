@@ -83,11 +83,12 @@ fn every_output_matches_schema() {
         run(&["down", "--dsn", "", "--dir", "m"]),
         run(&["status", "--dsn", "", "--dir", "m"]),
         run(&["drift", "--dsn", "", "--dir", "m"]),
+        // A failed operation: the file cannot be read.
+        run(&["validate", "--label", "x", "--file", "does-not-exist.sql"]),
         // Usage errors.
         run(&[]),
         run(&["bogus"]),
         run(&["up"]),
-        run(&["validate", "--label", "x", "--file", "does-not-exist.sql"]),
         run(&["vectors"]),
     ];
     // Each envelope names its command.
@@ -431,6 +432,16 @@ fn exit_codes() {
     );
     assert_eq!(t.exit, 1, "{}", t.stdout);
     assert_eq!(t.json["command"], "validate");
+    // An unreadable file fails the operation as in Go's oracle
+    // (`migrations_dir`, `path`, exit 1); it is not a usage error.
+    let missing = run_in(
+        &["validate", "--label", "x", "--file", "does-not-exist.sql"],
+        r,
+        &[],
+    );
+    assert_eq!(missing.exit, 1, "{}", missing.stdout);
+    assert_eq!(missing.json["error"]["category"], "migrations_dir");
+    assert_eq!(missing.json["error"]["path"], "does-not-exist.sql");
 
     // Whatever the engine returns, the exit status agrees with `ok`.
     for o in [
@@ -537,13 +548,22 @@ fn usage_errors_exit_2() {
         assert_usage(&o, cmd);
     }
 
-    // An unreadable --file is a usage error of `validate`.
+    // An unreadable --file is not a usage error: as in Go's oracle, the
+    // operation fails (`migrations_dir` with `path`, exit 1; contract 1
+    // keeps exit 2 for unknown commands and flags and missing flags).
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("missing.sql");
-    let o = run(&["validate", "--label", "l", "--file", path_str(&missing)]);
-    assert_usage(&o, "validate");
-    let o = run(&["validate", "--label", "l", "--file", path_str(dir.path())]);
-    assert_usage(&o, "validate");
+    for file in [path_str(&missing), path_str(dir.path())] {
+        let o = run(&["validate", "--label", "l", "--file", file]);
+        assert_eq!(o.exit, 1, "{}", o.stdout);
+        assert_eq!(o.json["ok"], false);
+        assert_eq!(
+            o.json["error"]["category"], "migrations_dir",
+            "{}",
+            o.stdout
+        );
+        assert_eq!(o.json["error"]["path"], file);
+    }
 }
 
 #[test]

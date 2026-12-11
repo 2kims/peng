@@ -141,3 +141,13 @@ test('a migration id a directory could not hold is refused before any migration 
     assert.deepEqual(r.applied, [])
   }
 })
+
+test('the shim reports an unreadable validate --file as Go does', async t => {
+  const missing = path.join(tmpdir(t), 'missing.sql')
+  const r = await shim(['validate', '--label', 'l', '--file', missing])
+  assert.equal(r.code, 1, r.stdout)
+  const out = JSON.parse(r.stdout)
+  assert.equal(out.ok, false)
+  assert.equal(out.error.category, 'migrations_dir')
+  assert.equal(out.error.path, missing)
+})

@@ -41,6 +41,18 @@ Compiled-in migrations:
 let m = Migrator::new("sqlite:app.db", peng_embed::embed_migrations!("migrations"), Options::default())?;
 ```
 
+The macro expands to `peng_core` types, so the crate that calls it depends on `peng-core` as
+well as `peng-embed` and `peng-sqlite`:
+
+```toml
+[dependencies]
+peng-core = { path = "rs/peng-core" }
+peng-embed = { path = "rs/peng-embed" }
+peng-sqlite = { path = "rs/peng-sqlite" }
+```
+
+Without `peng-core`, the call fails to compile with ``use of undeclared crate `peng_core` ``.
+
 ### SQLite build flags
 
 peng-sqlite needs SQLite built the way the Go engine's driver (modernc.org/sqlite) builds it, with

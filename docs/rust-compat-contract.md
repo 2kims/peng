@@ -55,7 +55,7 @@ Every object has `"schema": 1`, `"command"` (the command name) and
 | `down` | `reverted`: `{version, name}` or `null` |
 | `status` | `migrations`: array, see below |
 | `drift` | `issues`: array of `{kind, version, name, detail}`; `count`: integer. Drift found is still `ok: true` |
-| `validate` | none; `ok` says whether the file passes |
+| `validate` | none; `ok` says whether the file passes. A `--file` that cannot be read fails the operation (`migrations_dir`, `path` = the file, exit 1), as in the Go engine's CLI; it is not a usage error |
 | `normalize-dsn` | `dsn`: the normalized DSN string |
 | `version` | `engine` (`"go"` or `"rust"`), `engine_version`, `sqlite_version`, `compile_options` (array of strings, as `PRAGMA compile_options` returns them) |
 

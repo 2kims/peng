@@ -244,11 +244,18 @@ fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Valu
         "drift" => peng_report::drift(&migrator(flags, cancel)?.and_then(|m| m.drift())),
         "validate" => {
             let file = flags.required("file");
-            let body = std::fs::read(file).map_err(|e| Usage(format!("read {file}: {e}")))?;
-            peng_report::validate(&peng_core::validate_migration_sql(
-                flags.required("label"),
-                &body,
-            ))
+            // As Go's oracle: an unreadable file is the operation failing
+            // (`migrations_dir` with `path`, exit 1), not a usage error.
+            let r = std::fs::read(file)
+                .map_err(|e| {
+                    peng_core::Error::new(
+                        peng_core::Category::MigrationsDir,
+                        format!("read {file}: {e}"),
+                    )
+                    .with(|f| f.path = Some(file.to_owned()))
+                })
+                .and_then(|body| peng_core::validate_migration_sql(flags.required("label"), &body));
+            peng_report::validate(&r)
         }
         "normalize-dsn" => {
             let base = flags.get("base-dir").map(PathBuf::from);
