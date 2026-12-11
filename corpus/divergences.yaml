@@ -11,4 +11,43 @@
 #     go: "<value or pattern seen from Go>"
 #     rust: "<value or pattern seen from Rust>"
 #     reason: "<one line>"
-entries: []
+entries:
+  # SQLite compile options that come only from the C toolchain and the
+  # transpiled Go driver (modernc builds SQLite through ccgo; Rust compiles
+  # the same amalgamation with the platform C compiler). None changes SQL
+  # behavior; every other compile-option difference still fails.
+  - id: compile-options-compiler
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[COMPILER]"
+    go: "COMPILER=*"
+    rust: "COMPILER=*"
+    reason: "the C compiler that built SQLite (ccgo/clang for modernc, the platform compiler for Rust)"
+  - id: compile-options-mutex
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[MUTEX_*]"
+    go: "*"
+    rust: "*"
+    reason: "mutex implementation: modernc's transpiled build uses MUTEX_NOOP with its own locking; Rust uses the OS mutexes"
+  - id: compile-options-disable-intrinsic
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[DISABLE_INTRINSIC]"
+    go: "DISABLE_INTRINSIC"
+    rust: "<absent>"
+    reason: "the transpiled build cannot use compiler intrinsics; arithmetic results are the same"
+  - id: compile-options-have-isnan
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[HAVE_ISNAN]"
+    go: "<absent>"
+    rust: "HAVE_ISNAN"
+    reason: "libc isnan() is used instead of SQLite's own NaN test; results are the same"
+  - id: compile-options-omit-load-extension
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[OMIT_LOAD_EXTENSION]"
+    go: "<absent>"
+    rust: "OMIT_LOAD_EXTENSION"
+    reason: "the Rust engine never loads SQLite extensions; load_extension() is not part of the contract and migrations must not rely on it"
