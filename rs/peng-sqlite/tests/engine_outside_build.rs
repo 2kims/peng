@@ -92,7 +92,12 @@ fn run_outside(name: &str, flags: Option<&str>, dir: &Path) -> String {
             )),
         )
         .env_remove("LIBSQLITE3_FLAGS")
-        .env_remove("RUSTUP_TOOLCHAIN");
+        // Pin the workspace toolchain for every rustc cargo starts: cargo
+        // runs rustc for registry crates inside the registry, where no
+        // rust-toolchain.toml applies, so rustup would pick its default
+        // toolchain for those (another rustc on CI runners) and
+        // rust-toolchain.toml only for the path crates.
+        .env("RUSTUP_TOOLCHAIN", toolchain_channel());
     // Nothing of the outer build may leak into the outside crate's.
     for (k, _) in std::env::vars_os() {
         let k = k.to_string_lossy();
@@ -171,4 +176,15 @@ fn engine_outside_build_checks_compile_options() {
     let db = rusqlite::Connection::open(with_flags.path().join("app.db")).unwrap();
     let x: f64 = db.query_row("SELECT x FROM t", [], |r| r.get(0)).unwrap();
     assert!((x - 4.0).abs() < f64::EPSILON, "{x}");
+}
+
+/// The channel rs/rust-toolchain.toml pins.
+fn toolchain_channel() -> String {
+    let t = std::fs::read_to_string(rs_dir().join("rust-toolchain.toml")).unwrap();
+    t.lines()
+        .find_map(|l| {
+            let v = l.trim().strip_prefix("channel")?.trim().strip_prefix('=')?;
+            Some(v.trim().trim_matches('"').to_owned())
+        })
+        .expect("channel in rust-toolchain.toml")
 }
