@@ -58,6 +58,14 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
+      # The first run lost two shards about 50 minutes in, with no log
+      # (likely a full disk): free the preinstalled SDKs this job does not
+      # use, and record the space before and after.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
@@ -83,6 +91,9 @@ jobs:
           rc=0
           cargo mutants --in-place --package peng-core --package peng-sqlite --shard ${{ matrix.shard }}/8 || rc=$?
           case $rc in 0|2|3) ;; *) exit $rc ;; esac
+      - name: Disk space after the run
+        if: always()
+        run: df -h /
       - name: Missed mutants are listed in rs/mutants.allow
         if: always()
         working-directory: rs
