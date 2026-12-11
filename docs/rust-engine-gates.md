@@ -22,7 +22,7 @@ them at run time (`PRAGMA compile_options`). A crate outside `rs/` that
 leaves them out fails at open with a message naming the variable
 (review B1).
 
-**Needs your decision: size budgets (D-R13).** The plan set 1.5 MB for
+**Size budgets (D-R13): new limits accepted by the user on 2026-12-11.** The plan set 1.5 MB for
 the CLI and 2.0 MB for the `.node`. Feature parity with modernc (D-R2)
 does not fit in those:
 
