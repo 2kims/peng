@@ -12,12 +12,29 @@ struct Env {
     dir: PathBuf,
 }
 
+/// `canonicalize` without Windows' verbatim prefix (`\\?\C:\x` becomes
+/// `C:\x`, `\\?\UNC\s\x` becomes `\\s\x`), as `lock.rs` does: a DSN built
+/// from a verbatim path does not parse. The identity on Unix.
+fn real_path(p: &Path) -> PathBuf {
+    let p = p.canonicalize().unwrap();
+    let Some(rest) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) else {
+        return p;
+    };
+    if let Some(unc) = rest.strip_prefix(r"UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if rest.as_bytes().get(1) == Some(&b':') {
+        return PathBuf::from(rest);
+    }
+    p
+}
+
 impl Env {
     fn new() -> Env {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
+        let root = real_path(tmp.path());
         Env {
-            db: root.join("db/app.db"),
+            db: root.join("db").join("app.db"),
             dir: root.join("m"),
             _tmp: tmp,
         }

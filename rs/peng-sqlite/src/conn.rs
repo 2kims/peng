@@ -7,7 +7,9 @@
 //! mode. Errors from SQLite carry the extended result code's name and
 //! `sqlite3_errmsg` (contract 4).
 
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use peng_core::{Category, Error, Fields, TxLock};
 use rusqlite::{Connection, OpenFlags};
@@ -106,6 +108,7 @@ impl Conn {
 /// do in Go, so a busy database or a pragma that writes (`journal_mode`)
 /// behaves the same in both engines.
 pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
+    check_sqlite_build()?;
     let path = &m.db.path;
     let mut flags = OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     if create {
@@ -188,6 +191,138 @@ pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
         )
     })?;
     Ok(Some(conn))
+}
+
+/// `PRAGMA compile_options` of the SQLite peng requires: the Go engine's
+/// (modernc.org/sqlite), which the bundled SQLite matches when it is built
+/// with `LIBSQLITE3_FLAGS` from `rs/.cargo/config.toml` (D-R2), without
+/// the entries in [`IGNORED_COMPILE_OPTIONS`].
+pub(crate) const REQUIRED_COMPILE_OPTIONS: &[&str] = &[
+    "DEFAULT_AUTOVACUUM",
+    "DEFAULT_CACHE_SIZE=-2000",
+    "DEFAULT_FILE_FORMAT=4",
+    "DEFAULT_JOURNAL_SIZE_LIMIT=-1",
+    "DEFAULT_MEMSTATUS=0",
+    "DEFAULT_MMAP_SIZE=0",
+    "DEFAULT_PAGE_SIZE=4096",
+    "DEFAULT_PCACHE_INITSZ=20",
+    "DEFAULT_RECURSIVE_TRIGGERS",
+    "DEFAULT_SECTOR_SIZE=4096",
+    "DEFAULT_SYNCHRONOUS=2",
+    "DEFAULT_WAL_AUTOCHECKPOINT=1000",
+    "DEFAULT_WAL_SYNCHRONOUS=2",
+    "DEFAULT_WORKER_THREADS=0",
+    "DIRECT_OVERFLOW_READ",
+    "ENABLE_COLUMN_METADATA",
+    "ENABLE_DBPAGE_VTAB",
+    "ENABLE_DBSTAT_VTAB",
+    "ENABLE_FTS5",
+    "ENABLE_GEOPOLY",
+    "ENABLE_MATH_FUNCTIONS",
+    "ENABLE_MEMORY_MANAGEMENT",
+    "ENABLE_OFFSET_SQL_FUNC",
+    "ENABLE_PREUPDATE_HOOK",
+    "ENABLE_RBU",
+    "ENABLE_RTREE",
+    "ENABLE_SESSION",
+    "ENABLE_SNAPSHOT",
+    "ENABLE_STAT4",
+    "ENABLE_UNLOCK_NOTIFY",
+    "LIKE_DOESNT_MATCH_BLOBS",
+    "MALLOC_SOFT_LIMIT=1024",
+    "MAX_ATTACHED=10",
+    "MAX_COLUMN=2000",
+    "MAX_COMPOUND_SELECT=500",
+    "MAX_DEFAULT_PAGE_SIZE=8192",
+    "MAX_EXPR_DEPTH=1000",
+    "MAX_FUNCTION_ARG=1000",
+    "MAX_LENGTH=1000000000",
+    "MAX_LIKE_PATTERN_LENGTH=50000",
+    "MAX_MMAP_SIZE=0x7fff0000",
+    "MAX_PAGE_COUNT=0xfffffffe",
+    "MAX_PAGE_SIZE=65536",
+    "MAX_SCHEMA=10000000",
+    "MAX_SQL_LENGTH=1000000000",
+    "MAX_TRIGGER_DEPTH=1000",
+    "MAX_VARIABLE_NUMBER=32766",
+    "MAX_VDBE_OP=250000000",
+    "MAX_WORKER_THREADS=8",
+    "SOUNDEX",
+    "SYSTEM_MALLOC",
+    "TEMP_STORE=1",
+    "THREADSAFE=1",
+];
+
+/// The option names `rs/sqlite-options.allow` ignores (`ignore NAME`):
+/// build artefacts with no SQL-visible effect. An option is compared
+/// without them by its name, the text before any `=`.
+pub(crate) const IGNORED_COMPILE_OPTIONS: &[&str] = &[
+    "COMPILER",
+    "DISABLE_INTRINSIC",
+    "MUTEX_NOOP",
+    "MUTEX_PTHREADS",
+    "MUTEX_W32",
+    "HAVE_ISNAN",
+    "ATOMIC_INTRINSICS",
+    "OMIT_LOAD_EXTENSION",
+];
+
+/// The error for a SQLite whose `compile_options` are not the required
+/// set; `None` when they are. A crate built outside `rs/` gets
+/// libsqlite3-sys's default flags unless it sets `LIBSQLITE3_FLAGS`, and
+/// then SQL that works in the Go engine (`sqrt()`, ...) fails.
+pub(crate) fn compile_options_mismatch(actual: &[String]) -> Option<String> {
+    let name = |o: &str| o.split('=').next().unwrap_or_default().to_owned();
+    let have: BTreeSet<&str> = actual
+        .iter()
+        .map(String::as_str)
+        .filter(|o| !IGNORED_COMPILE_OPTIONS.contains(&name(o).as_str()))
+        .collect();
+    let want: BTreeSet<&str> = REQUIRED_COMPILE_OPTIONS.iter().copied().collect();
+    let missing: Vec<&str> = want.difference(&have).copied().collect();
+    let unexpected: Vec<&str> = have.difference(&want).copied().collect();
+    let mut parts = Vec::new();
+    if !missing.is_empty() {
+        parts.push(format!("missing {}", missing.join(" ")));
+    }
+    if !unexpected.is_empty() {
+        parts.push(format!("unexpected {}", unexpected.join(" ")));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "peng/sqlite: SQLite was built with different compile options than peng requires ({}); set LIBSQLITE3_FLAGS as described in docs/rust-engine.md",
+        parts.join(", ")
+    ))
+}
+
+/// Fails (category `bookkeeping`) unless the linked SQLite was built with
+/// the required compile options. They are fixed for the process, so the
+/// answer is computed once.
+pub(crate) fn check_sqlite_build() -> Result<(), Error> {
+    static MISMATCH: OnceLock<Option<String>> = OnceLock::new();
+    let mismatch = match MISMATCH.get() {
+        Some(m) => m,
+        None => {
+            let options = linked_compile_options().map_err(|e| {
+                sqlite_error(Category::Bookkeeping, "peng/sqlite: check SQLite build", &e)
+            })?;
+            MISMATCH.get_or_init(|| compile_options_mismatch(&options))
+        }
+    };
+    match mismatch {
+        None => Ok(()),
+        Some(m) => Err(Error::new(Category::Bookkeeping, m.clone())),
+    }
+}
+
+/// `PRAGMA compile_options` of the linked SQLite.
+pub(crate) fn linked_compile_options() -> Result<Vec<String>, rusqlite::Error> {
+    let c = Connection::open_in_memory()?;
+    let mut st = c.prepare("PRAGMA compile_options")?;
+    let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+    rows.collect()
 }
 
 #[cfg(unix)]

@@ -923,3 +923,88 @@ fn fk_off_without_rowid_missing_parent_implicit_key() {
     assert_eq!(query_i64(&c.db, "SELECT count(*) FROM w2"), 0);
     assert_eq!(fk_on(&c), 1);
 }
+
+/// The embedded ignore list is `rs/sqlite-options.allow`'s, and the SQLite
+/// this workspace builds (with `rs/.cargo/config.toml`'s flags) has exactly
+/// the required compile options.
+#[test]
+fn compile_options_match_the_allow_file() {
+    let allow = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../sqlite-options.allow"),
+    )
+    .unwrap();
+    let mut ignored = std::collections::BTreeSet::new();
+    for line in allow.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if line.is_empty() {
+            continue;
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        // Only `ignore NAME` exists today; another kind of entry needs a
+        // change to the check, so it fails here first.
+        assert!(
+            words.len() == 2 && words[0] == "ignore",
+            "unknown entry {line:?}"
+        );
+        ignored.insert(words[1]);
+    }
+    let embedded: std::collections::BTreeSet<&str> =
+        conn::IGNORED_COMPILE_OPTIONS.iter().copied().collect();
+    assert_eq!(embedded, ignored);
+    assert_eq!(
+        conn::IGNORED_COMPILE_OPTIONS.len(),
+        embedded.len(),
+        "duplicate"
+    );
+
+    let linked = conn::linked_compile_options().unwrap();
+    assert_eq!(conn::compile_options_mismatch(&linked), None, "{linked:?}");
+    conn::check_sqlite_build().unwrap();
+}
+
+/// A build with other flags names what is missing and what is unexpected;
+/// ignored entries (any value) do not count.
+#[test]
+fn compile_options_mismatch_names_the_differences() {
+    let mut opts: Vec<String> = conn::REQUIRED_COMPILE_OPTIONS
+        .iter()
+        .filter(|o| !matches!(**o, "ENABLE_MATH_FUNCTIONS" | "ENABLE_GEOPOLY"))
+        .map(|o| (*o).to_owned())
+        .collect();
+    opts.extend(
+        [
+            "DEFAULT_FOREIGN_KEYS",
+            "COMPILER=gcc-14",
+            "MUTEX_W32",
+            "ENABLE_LOAD_EXTENSION",
+        ]
+        .map(str::to_owned),
+    );
+    assert_eq!(
+        conn::compile_options_mismatch(&opts).unwrap(),
+        "peng/sqlite: SQLite was built with different compile options than peng requires (missing ENABLE_GEOPOLY ENABLE_MATH_FUNCTIONS, unexpected DEFAULT_FOREIGN_KEYS ENABLE_LOAD_EXTENSION); set LIBSQLITE3_FLAGS as described in docs/rust-engine.md"
+    );
+    let only_missing: Vec<String> = conn::REQUIRED_COMPILE_OPTIONS[1..]
+        .iter()
+        .map(|o| (*o).to_owned())
+        .collect();
+    assert!(
+        conn::compile_options_mismatch(&only_missing)
+            .unwrap()
+            .contains(&format!(
+                "(missing {}); set",
+                conn::REQUIRED_COMPILE_OPTIONS[0]
+            ))
+    );
+    let mut changed_value: Vec<String> = conn::REQUIRED_COMPILE_OPTIONS
+        .iter()
+        .map(|o| (*o).to_owned())
+        .collect();
+    changed_value.retain(|o| o != "MAX_ATTACHED=10");
+    changed_value.push("MAX_ATTACHED=125".to_owned());
+    assert!(
+        conn::compile_options_mismatch(&changed_value)
+            .unwrap()
+            .contains("(missing MAX_ATTACHED=10, unexpected MAX_ATTACHED=125)")
+    );
+}

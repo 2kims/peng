@@ -69,11 +69,25 @@ func check(err error) {
 }
 "#;
 
+/// `canonicalize` without Windows' verbatim prefix (`\\?\C:\x` becomes
+/// `C:\x`, `\\?\UNC\s\x` becomes `\\s\x`), as `lock.rs` does: a DSN built
+/// from a verbatim path does not parse. The identity on Unix.
+fn real_path(p: &Path) -> PathBuf {
+    let p = p.canonicalize().unwrap();
+    let Some(rest) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) else {
+        return p;
+    };
+    if let Some(unc) = rest.strip_prefix(r"UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if rest.as_bytes().get(1) == Some(&b':') {
+        return PathBuf::from(rest);
+    }
+    p
+}
+
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap()
+    real_path(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
 }
 
 /// Builds the Go driver once per test binary.
@@ -358,7 +372,7 @@ type Seen = (
 /// while another connection does `other`, with `params` added to the DSN.
 fn status_both(start: Start, other: Other, params: &str) -> (Seen, Seen) {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = real_path(tmp.path());
     let dir = root.join("m");
     write_all(&dir, 2);
     let base = root.join("base/app.db");
@@ -526,7 +540,7 @@ fn engine_interop_status_on_busy_and_wal_databases() {
 #[test]
 fn engine_interop_status_recovers_a_hot_journal() {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = real_path(tmp.path());
     let dir = root.join("m");
     write_all(&dir, 2);
     let base = root.join("base/app.db");
@@ -580,7 +594,7 @@ fn engine_interop_status_recovers_a_hot_journal() {
 #[test]
 fn engine_interop_directory_as_database_cannot_open() {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = real_path(tmp.path());
     let dir = root.join("m");
     write_all(&dir, 1);
     let db = root.join("dir.db");
