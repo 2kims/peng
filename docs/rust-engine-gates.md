@@ -194,6 +194,33 @@ Every list is new in this PR.
   - Go-driven differential fuzz for 30 minutes, 5.15 million executions;
   - 2,000 differential sequences, release build.
 
+### Final review
+
+A whole-PR review on 2026-12-11 found two bugs (f8d2ddb):
+
+- **DSN paths that are not UTF-8:**
+  - On Unix, Rust opened and locked a lossily renamed path where Go uses
+    the raw bytes. So on the same DSN, the engines could migrate
+    different files without excluding each other.
+  - The engine now opens, creates and locks the path by its bytes.
+    Reports replace bad bytes as Go does (contract 5.9).
+  - A Linux run of the new test fails without the fix.
+- **In-memory and hand-built embedded migration ids:**
+  - These sources accepted ids like `v2`, which no file name can hold.
+    Once recorded, such an id sorts above every numeric version and blocks
+    later migrations in both engines.
+  - They are now rejected (`migration_pair`) before any migration runs
+    (contract 5.2).
+
+A second review of the fixes found two more, also fixed:
+
+- lock and open messages converted bad bytes Rust's way;
+- Windows did not convert paths as Go does.
+
+The nightly then found mutants of the new public functions that only
+`peng-sqlite` exercised (a138dbf adds `peng-core` tests), and one
+equivalent mutant (allowed). All 38 checks pass at a138dbf.
+
 ### After merge (accepted by the user on 2026-12-11)
 
 **Three consecutive clean nightly fuzz and mutation runs.** The
