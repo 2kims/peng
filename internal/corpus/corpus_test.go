@@ -98,6 +98,32 @@ func TestCorpusGo(t *testing.T) {
 	}
 }
 
+// TestCorpusGo_WindowsProjection runs the vector kinds with the Windows
+// projection on every platform (Runner.GOOS "windows": rule 3 turns
+// every backslash in results and in expectations into a slash). Any
+// case whose expectation holds escaped text (Go %q escapes, the C:\
+// label) must still pass, as it must on a real Windows runner.
+func TestCorpusGo_WindowsProjection(t *testing.T) {
+	c := loadCorpus(t)
+	r := &Runner{Engine: oracle(t), GOOS: "windows", TempDir: t.TempDir()}
+	sel, err := ParseKinds(strings.Join(VectorKinds, ","))
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, _, err := r.Run(context.Background(), c, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) == 0 {
+		t.Fatal("no case ran")
+	}
+	for _, res := range results {
+		if res.Outcome != OutcomeOK {
+			t.Errorf("%s: %s\n  %s", res.Name(), res.Outcome, strings.Join(res.Failures, "\n  "))
+		}
+	}
+}
+
 // TestCorpusGo_DetectsWrongExpectation proves the runner can fail: a
 // copy of one vector and one scenario with a wrong expectation (and an
 // engine response with category internal) must not pass, while the

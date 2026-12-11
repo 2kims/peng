@@ -970,7 +970,10 @@ fn check_expect(
         None if ok == &Value::Bool(true) => 0,
         None => 1,
     };
-    crate::subset_match(&Value::Object(e), projected)?;
+    crate::subset_match(
+        &crate::project::project_expect(&Value::Object(e)),
+        projected,
+    )?;
     if i64::from(res.exit) != want_exit {
         return Err(format!("exit status {}, want {want_exit}", res.exit));
     }

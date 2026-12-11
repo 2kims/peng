@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -130,9 +131,15 @@ func errorSiteCases() []siteCase {
 			name: "migrations-dir-unreadable", category: CatMigrationsDir,
 			run: func(t *testing.T, p *project) (map[string]any, string) {
 				p.write("notes.txt", "x")
-				return run(t, "status", "--dsn", testDSN, "--base-dir", p.root, "--dir", filepath.Join(p.dir, "notes.txt")).errObj(), ""
+				return run(t, "status", "--dsn", testDSN, "--base-dir", p.root, "--dir", unreadableDir(t, filepath.Join(p.dir, "notes.txt"))).errObj(), ""
 			},
-			fields: func(p *project) map[string]any { return map[string]any{"path": filepath.Join(p.dir, "notes.txt")} },
+			fields: func(p *project) map[string]any {
+				// unreadableDir logs only through a *testing.T; the path is the same.
+				if runtime.GOOS == "windows" {
+					return map[string]any{"path": filepath.Join(p.dir, "notes.txt") + "\x00"}
+				}
+				return map[string]any{"path": filepath.Join(p.dir, "notes.txt")}
+			},
 		},
 		{
 			name: "migrations-dir-file", category: CatMigrationsDir,

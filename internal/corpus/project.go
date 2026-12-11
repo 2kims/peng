@@ -106,6 +106,38 @@ func projectString(s string, roots []string, windows bool) string {
 	return s
 }
 
+// ProjectExpect applies the Windows half of projection rule 3 to an
+// expectation: with windows, every backslash in every string value (not
+// in keys, as for results) becomes a slash. Expectations hold no roots
+// and no applied_at timestamps to replace. Both sides of a match are then
+// projected the same way, so escaped text in exact messages (Go %q
+// escapes such as \" or \x00) and deliberate backslash labels (C:\proj)
+// still match on Windows. Without windows the value is returned as is.
+// The input is not modified.
+func ProjectExpect(v any, windows bool) any {
+	if !windows {
+		return v
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		m := make(map[string]any, len(x))
+		for k, e := range x {
+			m[k] = ProjectExpect(e, true)
+		}
+		return m
+	case []any:
+		a := make([]any, len(x))
+		for i, e := range x {
+			a[i] = ProjectExpect(e, true)
+		}
+		return a
+	case string:
+		return strings.ReplaceAll(x, `\`, "/")
+	default:
+		return v
+	}
+}
+
 // SubsetMatch reports whether actual matches expect by the subset rule
 // of corpus/README.md: every key of an expected object must be present
 // in the actual object with a matching value (objects recurse), arrays

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -393,6 +394,32 @@ func testLockTimeout(t *testing.T) {
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 
+// jsonString is s as a JSON string literal (paths on Windows hold
+// backslashes, which must be escaped inside a request line).
+func jsonString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+// unreadableDir returns a --dir (or collect dir) that collect cannot
+// read, given a regular file: the file itself on Unix (ReadDir fails
+// with "not a directory"). On Windows ReadDir of a regular file fails
+// with ERROR_PATH_NOT_FOUND, which matches fs.ErrNotExist, and collect
+// treats a missing dir as "no migrations"; there the file name with a
+// NUL byte appended stands in, which Go rejects (EINVAL) on every
+// platform before the OS is asked.
+func unreadableDir(t *testing.T, file string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Log("windows: a regular file reads as a missing migrations dir; using a name with a NUL byte instead")
+		return file + "\x00"
+	}
+	return file
+}
+
 // flushCounter counts Flush calls.
 type flushCounter struct {
 	bytes.Buffer
@@ -407,6 +434,7 @@ func testStdioBatch(t *testing.T) {
 	// collect's dir is relative to the working directory.
 	t.Chdir(p.root)
 	rel := "m"
+	l2dir := unreadableDir(t, filepath.Join(rel, "1_a.up.sql"))
 	reqs := []string{
 		`{"id":"f1","kind":"filename","input":"1_2_a.up.sql"}`,
 		`{"id":"f2","kind":"filename","input":"1_a.sql"}`,
@@ -423,11 +451,11 @@ func testStdioBatch(t *testing.T) {
 		`{"id":"d1","kind":"directive","label":"m/1_a.up.sql","input_b64":"` + b64("\n-- peng:foreign_keys off\nSELECT 1;") + `"}`,
 		`{"id":"d2","kind":"directive","label":"m/1_a.up.sql","input_b64":"` + b64("SELECT 1;\n-- peng:foreign_keys off\n") + `"}`,
 		`{"id":"d3","kind":"directive","label":"m/1_a.up.sql","input_b64":"` + b64("-- PENG:foreign_keys maybe\n") + `"}`,
-		`{"id":"n1","kind":"dsn","input":"sqlite:db/x.db","base_dir":"` + p.root + `"}`,
+		`{"id":"n1","kind":"dsn","input":"sqlite:db/x.db","base_dir":` + jsonString(p.root) + `}`,
 		`{"id":"n2","kind":"dsn","input":"sqlite::memory:"}`,
 		`{"id":"k1","kind":"fk_encode","values":[{"type":"null"},{"type":"integer","value":"-42"},{"type":"real","value":"1000000"},{"type":"real","value":"-Inf"},{"type":"text","value_b64":"` + b64("42") + `"},{"type":"text","value_b64":"` + b64("042") + `"},{"type":"blob","value_b64":"` + b64("\x00\xff") + `"}]}`,
-		`{"id":"l1","kind":"collect","dir":"` + rel + `"}`,
-		`{"id":"l2","kind":"collect","dir":"` + filepath.Join(rel, "1_a.up.sql") + `"}`,
+		`{"id":"l1","kind":"collect","dir":` + jsonString(rel) + `}`,
+		`{"id":"l2","kind":"collect","dir":` + jsonString(l2dir) + `}`,
 		`{"id":"u1","kind":"nope"}`,
 		`{"id":"u2","kind":"checksum","input_b64":"not base64!"}`,
 		`{"id":7,"kind":"checksum"}`,
@@ -521,7 +549,7 @@ func testStdioBatch(t *testing.T) {
 		"up_label": filepath.Join(rel, "1_a.up.sql"), "down_label": filepath.Join(rel, "1_a.down.sql"),
 		"up_sha256": sqlite.OracleChecksum("CREATE TABLE a (x INTEGER);\n"), "down_sha256": sqlite.OracleChecksum("DROP TABLE a;\n"),
 	}}})
-	checkErrObj(t, errOf("l2"), CatMigrationsDir, map[string]any{"path": filepath.Join(rel, "1_a.up.sql")}, "l2")
+	checkErrObj(t, errOf("l2"), CatMigrationsDir, map[string]any{"path": l2dir}, "l2")
 	for _, id := range []string{"u1", "u2", "#7"} {
 		checkErrObj(t, errOf(id), CatUsage, nil, id)
 	}

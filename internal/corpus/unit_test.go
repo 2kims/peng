@@ -133,6 +133,67 @@ func TestProject(t *testing.T) {
 	}
 }
 
+// TestProjectExpect_WindowsEscapes simulates the Windows projection on
+// any-platform cases whose expected text holds backslashes that are not
+// path separators: Go %q escapes in an exact message
+// (directive/unknown-double-quoted), in an FK key (fk_encode/text-nul),
+// and the deliberate C:\ label of validator/label-4. Projecting the
+// result alone (rule 3) breaks them; projecting the expectation the same
+// way makes them match again.
+func TestProjectExpect_WindowsEscapes(t *testing.T) {
+	cases := []struct{ name, expect, response string }{
+		{
+			"percent-q message",
+			`{"ok": false, "error": {"category": "directive", "file": "m/1_a.up.sql", "line": 1,
+				"message": "m/1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"}}`,
+			// What Go prints on Windows: the label has a backslash too.
+			`{"schema": 1, "command": "vectors", "ok": false, "id": "unknown-double-quoted", "error": {"category": "directive",
+				"file": "m\\1_a.up.sql", "line": 1,
+				"message": "m\\1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"}}`,
+		},
+		{
+			"percent-q fk key",
+			`{"ok": true, "encoded": "(\"\\x00\")"}`,
+			`{"ok": true, "id": "text-nul", "encoded": "(\"\\x00\")"}`,
+		},
+		{
+			"C: label",
+			`{"ok": false, "error": {"category": "validation", "file": "C:\\proj\\m\\1_a.up.sql", "line": 2, "what": "COMMIT",
+				"message": "C:\\proj\\m\\1_a.up.sql:2: COMMIT is not allowed in a migration: x"}}`,
+			`{"ok": false, "id": "label-4", "error": {"category": "validation", "file": "C:\\proj\\m\\1_a.up.sql", "line": 2, "what": "COMMIT",
+				"message": "C:\\proj\\m\\1_a.up.sql:2: COMMIT is not allowed in a migration: x"}}`,
+		},
+		{
+			"root and escape in one string",
+			`{"ok": false, "error": {"category": "dsn_invalid", "message": "open $ROOT/db/a.db: \"\\t\""}}`,
+			`{"ok": false, "error": {"category": "dsn_invalid", "message": "open C:\\Temp\\case\\db\\a.db: \"\\t\""}}`,
+		},
+	}
+	roots := []string{`C:\Temp\case`}
+	for _, c := range cases {
+		expect := mustDecode(t, c.expect)
+		actual := Project(mustDecode(t, c.response), roots, true)
+		if err := SubsetMatch(expect, actual); err == nil {
+			t.Errorf("%s: the raw expectation matched the Windows projection; the case no longer shows the bug", c.name)
+		}
+		if err := SubsetMatch(ProjectExpect(expect, true), actual); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		// Elsewhere expectations are untouched and match the plain projection.
+		if got := ProjectExpect(expect, false); !Equal(got, expect) {
+			t.Errorf("%s: ProjectExpect without windows changed %s", c.name, show(got))
+		}
+	}
+	// Keys keep their backslashes, as in results; the input is not modified.
+	in := mustDecode(t, `{"k\\ey": ["a\\b", 1, null, true]}`)
+	if got := ProjectExpect(in, true); !Equal(got, mustDecode(t, `{"k\\ey": ["a/b", 1, null, true]}`)) {
+		t.Fatalf("ProjectExpect: %s", show(got))
+	}
+	if !Equal(in, mustDecode(t, `{"k\\ey": ["a\\b", 1, null, true]}`)) {
+		t.Fatal("ProjectExpect modified its input")
+	}
+}
+
 func TestSubsetMatch(t *testing.T) {
 	actual := mustDecode(t, `{"ok": false, "applied": [{"version": "1", "name": "a"}], "error": {"category": "sql", "line": 2, "x": null}}`)
 	for _, ok := range []string{

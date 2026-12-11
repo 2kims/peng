@@ -86,6 +86,34 @@ fn replace_roots(s: &str, roots: &[&str], windows: bool) -> String {
     out
 }
 
+/// Applies the Windows half of rule 3 to an expectation, on Windows only:
+/// see [`project_expect_with`].
+pub(crate) fn project_expect(expect: &Value) -> Value {
+    project_expect_with(expect, WINDOWS)
+}
+
+/// With `windows`, every backslash in every string value of `expect` (not
+/// in keys, as for results) becomes a slash; otherwise `expect` is
+/// returned as is. Expectations hold no roots or timestamps to replace.
+/// Both sides of a match are then projected the same way, so escaped text
+/// in exact messages (Go `%q` escapes such as `\"` or `\x00`) and
+/// deliberate backslash labels (`C:\proj`) still match on Windows.
+pub(crate) fn project_expect_with(expect: &Value, windows: bool) -> Value {
+    if !windows {
+        return expect.clone();
+    }
+    match expect {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, v)| (k.clone(), project_expect_with(v, true)))
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(|v| project_expect_with(v, true)).collect()),
+        Value::String(s) => Value::String(s.replace('\\', "/")),
+        other => other.clone(),
+    }
+}
+
 /// Whether `s` parses as RFC 3339 the way Go's
 /// `time.Parse(time.RFC3339, s)` accepts it: `YYYY-MM-DDTHH:MM:SS`, an
 /// optional fraction (`.` or `,` and digits), then `Z` or `±HH:MM`; with
@@ -324,6 +352,65 @@ mod tests {
         let want = if WINDOWS { on_windows } else { elsewhere };
         assert_eq!(project(&input, &win_root), want);
         assert_eq!(WINDOWS, std::env::consts::OS == "windows");
+    }
+
+    /// Simulates the Windows projection on any-platform cases whose
+    /// expected text holds backslashes that are not path separators: a Go
+    /// `%q` escape in an exact message (directive/unknown-double-quoted),
+    /// in an FK key (fk_encode/text-nul), and the `C:\` label of
+    /// validator/label-4. Projecting only the result breaks them;
+    /// projecting the expectation too makes them match.
+    #[test]
+    fn windows_rule_applies_to_expectations() {
+        let win_root = vec!["C:\\Temp\\case".to_owned()];
+        let cases = [
+            (
+                json!({"ok": false, "error": {"category": "directive", "file": "m/1_a.up.sql", "line": 1,
+                       "message": "m/1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"}}),
+                json!({"schema": 1, "command": "vectors", "ok": false, "id": "unknown-double-quoted",
+                       "error": {"category": "directive", "file": "m\\1_a.up.sql", "line": 1,
+                       "message": "m\\1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"}}),
+            ),
+            (
+                json!({"ok": true, "encoded": "(\"\\x00\")"}),
+                json!({"ok": true, "id": "text-nul", "encoded": "(\"\\x00\")"}),
+            ),
+            (
+                json!({"ok": false, "error": {"category": "validation", "file": "C:\\proj\\m\\1_a.up.sql", "line": 2,
+                       "what": "COMMIT", "message": "C:\\proj\\m\\1_a.up.sql:2: COMMIT is not allowed in a migration: x"}}),
+                json!({"ok": false, "id": "label-4", "error": {"category": "validation", "file": "C:\\proj\\m\\1_a.up.sql",
+                       "line": 2, "what": "COMMIT", "message": "C:\\proj\\m\\1_a.up.sql:2: COMMIT is not allowed in a migration: x"}}),
+            ),
+            (
+                json!({"ok": false, "error": {"category": "dsn_invalid", "message": "open $ROOT/db/a.db: \"\\t\""}}),
+                json!({"ok": false, "error": {"category": "dsn_invalid", "message": "open C:\\Temp\\case\\db\\a.db: \"\\t\""}}),
+            ),
+        ];
+        for (expect, response) in &cases {
+            let actual = project_with(response, &win_root, true);
+            assert!(
+                subset_match(expect, &actual).is_err(),
+                "the raw expectation matched: {expect}"
+            );
+            assert_eq!(
+                subset_match(&project_expect_with(expect, true), &actual),
+                Ok(())
+            );
+            assert_eq!(&project_expect_with(expect, false), expect);
+        }
+        // Keys keep their backslashes, as in results.
+        assert_eq!(
+            project_expect_with(&json!({"k\\ey": ["a\\b", 1, null, true]}), true),
+            json!({"k\\ey": ["a/b", 1, null, true]})
+        );
+        // `project_expect` applies the rule exactly on Windows.
+        let e = json!({"m": "a\\b"});
+        let want = if WINDOWS {
+            json!({"m": "a/b"})
+        } else {
+            e.clone()
+        };
+        assert_eq!(project_expect(&e), want);
     }
 
     #[test]

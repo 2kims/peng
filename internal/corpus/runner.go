@@ -228,7 +228,7 @@ func (r *Runner) RunVectors(ctx context.Context, c *Corpus, kind string) (result
 		if _, ok := vc.Expect["ok"]; !ok {
 			res.fail("expect has no \"ok\" (corpus/README.md, runner rules)")
 		}
-		if err := SubsetMatch(vc.Expect, projected); err != nil {
+		if err := SubsetMatch(ProjectExpect(vc.Expect, r.windows()), projected); err != nil {
 			res.fail("%v (actual %s)", err, show(projected))
 		}
 		res.finish(internal)

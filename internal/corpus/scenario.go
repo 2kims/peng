@@ -72,7 +72,7 @@ func (r *Runner) RunScenario(ctx context.Context, sc Scenario) (res CaseResult) 
 			}
 			projected := Project(out.JSON, s.roots, r.windows())
 			res.Results = append(res.Results, projected)
-			for _, f := range checkEngineStep(op, st["expect"].(map[string]any), out, projected) {
+			for _, f := range checkEngineStep(op, ProjectExpect(st["expect"], r.windows()).(map[string]any), out, projected) {
 				res.fail("%s: %s", step, f)
 			}
 		case "concurrent_up":

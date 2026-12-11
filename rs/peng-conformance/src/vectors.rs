@@ -239,7 +239,7 @@ fn run_kind(
         let matched = if c.expect.get("ok").is_none() {
             Err("expect has no \"ok\" (a case cannot pass without expectations)".to_owned())
         } else {
-            subset_match(&c.expect, &projected)
+            subset_match(&crate::project::project_expect(&c.expect), &projected)
         };
         if let Err(e) = matched {
             if !detail.is_empty() {
