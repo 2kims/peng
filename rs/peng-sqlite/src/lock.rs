@@ -165,12 +165,15 @@ fn mkdir_all(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
     if let Some(parent) = dir.parent() {
         mkdir_all(parent)?;
     }
-    let mut b = std::fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let b = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut b = std::fs::DirBuilder::new();
         b.mode(0o755);
-    }
+        b
+    };
+    #[cfg(not(unix))]
+    let b = std::fs::DirBuilder::new();
     b.create(dir).or_else(|e| {
         if std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
             Ok(())

@@ -41,6 +41,25 @@ Compiled-in migrations:
 let m = Migrator::new("sqlite:app.db", peng_embed::embed_migrations!("migrations"), Options::default())?;
 ```
 
+### SQLite build flags
+
+peng-sqlite needs SQLite built the way the Go engine's driver (modernc.org/sqlite) builds it, with
+math functions, `LIKE` that does not match BLOBs, no default foreign keys, and so on. Within
+`rs/` the flags come from `rs/.cargo/config.toml`. Cargo reads that file only for builds started
+under `rs/`, so a crate of your own that depends on `peng-sqlite` or `peng-embed` must set the
+same variable in its own `.cargo/config.toml`:
+
+```toml
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_DEFAULT_FOREIGN_KEYS -USQLITE_ENABLE_API_ARMOR -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_USE_URI -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_ENABLE_DBPAGE_VTAB -DSQLITE_ENABLE_GEOPOLY -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_MEMORY_MANAGEMENT -DSQLITE_ENABLE_OFFSET_SQL_FUNC -DSQLITE_ENABLE_PREUPDATE_HOOK -DSQLITE_ENABLE_RBU -DSQLITE_ENABLE_SESSION -DSQLITE_ENABLE_SNAPSHOT -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_LIKE_DOESNT_MATCH_BLOBS"
+```
+
+Without the flags, every operation fails before it touches the database, with category
+`bookkeeping` and the message `peng/sqlite: SQLite was built with different compile options than
+peng requires (missing …, unexpected …); set LIBSQLITE3_FLAGS as described in
+docs/rust-engine.md`. Setting or changing the variable rebuilds SQLite on the next build
+(libsqlite3-sys reruns when `LIBSQLITE3_FLAGS` changes), so no `cargo clean` is needed.
+
 Command line:
 
 ```

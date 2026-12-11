@@ -235,6 +235,9 @@ impl Migrator {
         source: impl MigrationSource + 'static,
         options: Options,
     ) -> Result<Migrator, Error> {
+        // A SQLite built without peng's flags (a crate outside rs/ that did
+        // not set LIBSQLITE3_FLAGS) fails here, before any file is touched.
+        crate::conn::check_sqlite_build()?;
         let normalized_dsn = peng_core::normalize_dsn(dsn, options.base_dir.as_deref())?;
         let db = peng_core::parse_normalized_dsn(&normalized_dsn)?;
         Ok(Migrator {
