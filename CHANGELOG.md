@@ -54,6 +54,12 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- SQLite foreign-keys-off checks on a child table that declares its own
+  column named `rowid`: peng looked the violating row up by that column
+  instead of the real rowid, found nothing, and failed the migration
+  with `sql: no rows in result set`. It now reads the row by whichever
+  of `rowid`, `_rowid_` or `oid` the table leaves free; a table that
+  declares all three fails with an error that says so.
 - SQLite foreign-keys-off checks on `WITHOUT ROWID` tables: a parent
   named in a different case (`REFERENCES P` for table `p`) made every
   row look orphaned, and a foreign key to the implicit primary key of a

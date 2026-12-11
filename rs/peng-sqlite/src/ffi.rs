@@ -140,6 +140,146 @@ impl Drop for Stmt {
     }
 }
 
+/// A parameter of [`query_bytes`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Param<'a> {
+    /// Bound as TEXT, bytes as they are (not necessarily UTF-8).
+    Text(&'a [u8]),
+    Integer(i64),
+}
+
+/// A column value [`query_bytes`] returns, with TEXT kept as bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Column {
+    Null,
+    Integer(i64),
+    Real(f64),
+    Text(Vec<u8>),
+    Blob(Vec<u8>),
+}
+
+/// Runs one statement given as bytes (rusqlite only prepares `&str`, and
+/// identifiers SQLite returns need not be UTF-8, contract 5.7), with
+/// `params` bound in order, and returns every row. Text after the first
+/// statement is ignored. Errors are SQLite's code and message.
+pub(crate) fn query_bytes(
+    db: &Connection,
+    sql: &[u8],
+    params: &[Param<'_>],
+) -> Result<Vec<Vec<Column>>, ExecFailure> {
+    let len = c_int::try_from(sql.len()).map_err(|_| ExecFailure::Sqlite {
+        code: sys::SQLITE_TOOBIG,
+        message: "string or blob too big".to_owned(),
+    })?;
+    // SAFETY: as in `exec_bytes`: the handle of the open connection `db`,
+    // borrowed for the whole call and used on this thread only.
+    let h = unsafe { db.handle() };
+    let mut raw: *mut sys::sqlite3_stmt = ptr::null_mut();
+    // SAFETY: `sql` is valid for `len` bytes for the whole call (SQLite
+    // reads no further, so no NUL is needed); `raw` is a valid out-pointer
+    // and the tail is not wanted.
+    let rc = unsafe {
+        sys::sqlite3_prepare_v2(
+            h,
+            sql.as_ptr().cast::<c_char>(),
+            len,
+            &mut raw,
+            ptr::null_mut(),
+        )
+    };
+    // The guard finalizes the statement on every path (NULL is a no-op).
+    let stmt = Stmt(raw);
+    if rc != sys::SQLITE_OK {
+        return Err(last_error(h, rc));
+    }
+    if stmt.0.is_null() {
+        return Ok(Vec::new());
+    }
+    for (i, p) in params.iter().enumerate() {
+        let idx = c_int::try_from(i + 1).unwrap_or(c_int::MAX);
+        let rc = match *p {
+            Param::Text(b) => {
+                let n = c_int::try_from(b.len()).unwrap_or(c_int::MAX);
+                // SAFETY: `stmt.0` is a live statement; `b` is valid for
+                // `n` bytes (`n` is its length, which fits) and
+                // SQLITE_TRANSIENT makes SQLite copy it before returning.
+                unsafe {
+                    sys::sqlite3_bind_text(
+                        stmt.0,
+                        idx,
+                        b.as_ptr().cast::<c_char>(),
+                        n,
+                        sys::SQLITE_TRANSIENT(),
+                    )
+                }
+            }
+            // SAFETY: `stmt.0` is a live statement.
+            Param::Integer(v) => unsafe { sys::sqlite3_bind_int64(stmt.0, idx, v) },
+        };
+        if rc != sys::SQLITE_OK {
+            return Err(last_error(h, rc));
+        }
+    }
+    // SAFETY: `stmt.0` is a live statement.
+    let ncols = unsafe { sys::sqlite3_column_count(stmt.0) };
+    let mut rows = Vec::new();
+    loop {
+        // SAFETY: `stmt.0` is a live statement prepared on `h`.
+        let rc = unsafe { sys::sqlite3_step(stmt.0) };
+        match rc & 0xff {
+            sys::SQLITE_ROW => rows.push((0..ncols).map(|i| column(&stmt, i)).collect()),
+            sys::SQLITE_DONE => return Ok(rows),
+            _ => return Err(last_error(h, rc)),
+        }
+    }
+}
+
+/// Column `i` of the current row of `stmt`, copied.
+fn column(stmt: &Stmt, i: c_int) -> Column {
+    // SAFETY: `stmt.0` is a live statement positioned on a row (the last
+    // step returned SQLITE_ROW) and `i` is below its column count. The
+    // pointer `sqlite3_column_text`/`_blob` returns stays valid until the
+    // next step or finalize, and is read for `sqlite3_column_bytes` bytes
+    // (called after it, as SQLite requires) and copied at once; it may be
+    // NULL only when that length is 0.
+    unsafe {
+        match sys::sqlite3_column_type(stmt.0, i) {
+            sys::SQLITE_INTEGER => Column::Integer(sys::sqlite3_column_int64(stmt.0, i)),
+            sys::SQLITE_FLOAT => Column::Real(sys::sqlite3_column_double(stmt.0, i)),
+            sys::SQLITE_TEXT => {
+                let p = sys::sqlite3_column_text(stmt.0, i);
+                Column::Text(copy_bytes(
+                    p.cast::<u8>(),
+                    sys::sqlite3_column_bytes(stmt.0, i),
+                ))
+            }
+            sys::SQLITE_BLOB => {
+                let p = sys::sqlite3_column_blob(stmt.0, i);
+                Column::Blob(copy_bytes(
+                    p.cast::<u8>(),
+                    sys::sqlite3_column_bytes(stmt.0, i),
+                ))
+            }
+            _ => Column::Null,
+        }
+    }
+}
+
+/// Copies `n` bytes at `p`; empty when `p` is NULL or `n` is not positive.
+///
+/// # Safety
+///
+/// `p` is NULL or valid for reads of `n` bytes.
+unsafe fn copy_bytes(p: *const u8, n: c_int) -> Vec<u8> {
+    match usize::try_from(n) {
+        Ok(n) if n > 0 && !p.is_null() => {
+            // SAFETY: the caller guarantees `p` is valid for `n` bytes.
+            unsafe { std::slice::from_raw_parts(p, n) }.to_vec()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// modernc's error for an unbound parameter (`conn.go`, `bind`).
 fn missing_argument(name: Option<&str>) -> String {
     match name {
@@ -324,5 +464,94 @@ mod busy_tests {
             missing_argument(Some(":who")),
             "missing named argument \"who\""
         );
+    }
+}
+
+#[cfg(test)]
+mod query_tests {
+    use super::*;
+
+    // A non-UTF-8 identifier in the SQL text, text parameters bound as
+    // their bytes, every column type returned as stored.
+    #[test]
+    fn query_bytes_keeps_bytes() {
+        let db = Connection::open_in_memory().unwrap();
+        exec_bytes(
+            &db,
+            b"CREATE TABLE \"t\xff\" (\"c\xfe\" TEXT, n, r, b);\n\
+              INSERT INTO \"t\xff\" VALUES (CAST(x'61ff' AS TEXT), 7, 0.5, x'00ff');\n\
+              INSERT INTO \"t\xff\" VALUES ('', NULL, NULL, x'');",
+            &|| false,
+        )
+        .unwrap();
+        let rows = query_bytes(
+            &db,
+            b"SELECT \"c\xfe\", n, r, b FROM main.\"t\xff\" WHERE rowid = ?",
+            &[Param::Integer(1)],
+        )
+        .unwrap();
+        assert_eq!(
+            rows,
+            [vec![
+                Column::Text(b"a\xff".to_vec()),
+                Column::Integer(7),
+                Column::Real(0.5),
+                Column::Blob(vec![0, 0xff]),
+            ]]
+        );
+        let rows = query_bytes(
+            &db,
+            b"SELECT \"c\xfe\", n, b FROM main.\"t\xff\" WHERE rowid = 2",
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            rows,
+            [vec![
+                Column::Text(Vec::new()),
+                Column::Null,
+                Column::Blob(Vec::new())
+            ]]
+        );
+        let rows = query_bytes(
+            &db,
+            b"SELECT name, ? FROM pragma_table_info(?)",
+            &[Param::Text(b"x\xfd"), Param::Text(b"t\xff")],
+        )
+        .unwrap();
+        assert_eq!(
+            rows,
+            [
+                vec![
+                    Column::Text(b"c\xfe".to_vec()),
+                    Column::Text(b"x\xfd".to_vec())
+                ],
+                vec![Column::Text(b"n".to_vec()), Column::Text(b"x\xfd".to_vec())],
+                vec![Column::Text(b"r".to_vec()), Column::Text(b"x\xfd".to_vec())],
+                vec![Column::Text(b"b".to_vec()), Column::Text(b"x\xfd".to_vec())],
+            ]
+        );
+    }
+
+    // Prepare and step failures report SQLite's code and message; an
+    // empty statement returns no rows.
+    #[test]
+    fn query_bytes_errors_are_sqlites() {
+        let db = Connection::open_in_memory().unwrap();
+        assert_eq!(
+            query_bytes(&db, b"SELECT * FROM \"nope\xff\"", &[]),
+            Err(ExecFailure::Sqlite {
+                code: sys::SQLITE_ERROR,
+                message: "no such table: nope\u{FFFD}".to_owned(),
+            })
+        );
+        assert_eq!(
+            query_bytes(&db, b"SELECT abs(-9223372036854775808)", &[]),
+            Err(ExecFailure::Sqlite {
+                code: sys::SQLITE_ERROR,
+                message: "integer overflow".to_owned(),
+            })
+        );
+        assert_eq!(query_bytes(&db, b"  -- nothing", &[]), Ok(Vec::new()));
     }
 }

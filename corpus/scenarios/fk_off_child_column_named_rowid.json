@@ -1,0 +1,100 @@
+{
+  "id": "fk_off_child_column_named_rowid",
+  "description": "a child table declaring a column named rowid: the FK-off snapshot reads violating rows by _rowid_, so pre-existing orphans pass and new ones are reported",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHBhciAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSk7CkNSRUFURSBUQUJMRSBjIChyb3dpZCBURVhULCBwIFJFRkVSRU5DRVMgcGFyIChpZCkpOwpJTlNFUlQgSU5UTyBwYXIgKGlkKSBWQUxVRVMgKDEpOwpJTlNFUlQgSU5UTyBjIChyb3dpZCwgcCkgVkFMVUVTICgnZmlyc3QnLCAxKTsK",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gYyAocm93aWQsIHApIFZBTFVFUyAoJ29ycGhhbicsIDc3Nyk7ClBSQUdNQSBmb3JlaWduX2tleXMgPSBPTjsK"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSBtYXJrZXIgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_marker.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_marker.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "marker",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_exists": "marker"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCklOU0VSVCBJTlRPIGMgKHJvd2lkLCBwKSBWQUxVRVMgKCduZXcnLCA4ODgpOwo=",
+      "op": "write",
+      "path": "m/20260101000003_new_orphan.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000003_new_orphan.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/20260101000003_new_orphan.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "p",
+              "new_rows": 1,
+              "parent": "par",
+              "table": "c",
+              "values": "(888)"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gYyBXSEVSRSBwID0gODg4"
+      }
+    },
+    {
+      "foreign_keys_on_next_connection": true,
+      "op": "assert"
+    }
+  ]
+}

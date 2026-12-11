@@ -1,0 +1,60 @@
+{
+  "id": "fk_off_child_declares_all_rowid_names",
+  "description": "a child table declaring rowid, _rowid_ and oid leaves no name for its rowid: an FK-off snapshot with an orphan in it fails as sql and rolls back",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHBhciAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSk7CkNSRUFURSBUQUJMRSBjIChyb3dpZCBURVhULCBfcm93aWRfIFRFWFQsIE9JRCBURVhULCBwIFJFRkVSRU5DRVMgcGFyIChpZCkpOwo=",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gYyAocCkgVkFMVUVTICg3NzcpOwpQUkFHTUEgZm9yZWlnbl9rZXlzID0gT047Cg=="
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSBtYXJrZXIgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_marker.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_marker.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "sql"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "marker"
+    },
+    {
+      "foreign_keys_on_next_connection": true,
+      "op": "assert"
+    }
+  ]
+}

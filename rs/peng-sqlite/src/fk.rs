@@ -9,12 +9,17 @@ use peng_core::{Category, Error, FkValue, Violation};
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 
-use crate::conn::{Conn, sqlite_error};
+use crate::conn::{Conn, ExecFailure, exec_error, sqlite_error};
+use crate::ffi::{self, Column, Param};
+
+/// A table or column name: bytes, as Go keeps them in a string (contract
+/// 5.5, 5.7); converted for reports only.
+type Name = Vec<u8>;
 
 /// A violation by content: (child table, FK id, encoded values, parent).
 /// Rowids are not part of it. The field order is the report's sort order
-/// (Go sorts by table, FK id, then values).
-type Key = (String, i64, String, String);
+/// (Go sorts by table bytes, FK id, then values).
+type Key = (Name, i64, String, Name);
 
 /// How many child rows have each key.
 type Violations = BTreeMap<Key, u32>;
@@ -22,9 +27,9 @@ type Violations = BTreeMap<Key, u32>;
 /// One foreign key of a child table.
 #[derive(Debug, Default, Clone)]
 struct FkDef {
-    from: Vec<String>,
-    /// Parent columns; `""` when the key targets the parent's primary key.
-    to: Vec<String>,
+    from: Vec<Name>,
+    /// Parent columns; empty when the key targets the parent's primary key.
+    to: Vec<Name>,
 }
 
 /// How many violations an error lists.
@@ -106,6 +111,8 @@ fn set_foreign_keys(db: &Connection, on: bool) -> Result<(), Error> {
 
 /// Every row `PRAGMA foreign_key_check` reports, keyed by content. Rows
 /// of WITHOUT ROWID tables (no rowid) are re-derived per foreign key.
+/// Names stay bytes in every lookup (Go strings); only reports convert
+/// them.
 fn snapshot(db: &Connection) -> Result<Violations, Error> {
     let sql = |p: &str, e: &rusqlite::Error| sqlite_error(Category::Sql, p, e);
     let mut reported = Vec::new();
@@ -116,31 +123,34 @@ fn snapshot(db: &Connection) -> Result<Violations, Error> {
         let mut rows = st.query([]).map_err(|e| sql("", &e))?;
         while let Some(r) = rows.next().map_err(|e| sql("", &e))? {
             let get = |i| r.get_ref(i).map_err(|e| sql("", &e));
-            let table = text(get(0)?);
+            let table = name(get(0)?);
             let rowid = match get(1)? {
                 ValueRef::Integer(i) => Some(i),
                 _ => None,
             };
-            let parent = text(get(2)?);
+            let parent = name(get(2)?);
             let fkid = r.get::<_, i64>(3).map_err(|e| sql("", &e))?;
             reported.push((table, rowid, parent, fkid));
         }
     }
 
+    let failed = |p: String, f: ExecFailure| exec_error(Category::Sql, &p, f);
     let mut out = Violations::new();
-    let mut defs: BTreeMap<String, BTreeMap<i64, FkDef>> = BTreeMap::new();
-    let mut without_rowid: BTreeSet<(String, String, i64)> = BTreeSet::new();
+    let mut defs: BTreeMap<Name, BTreeMap<i64, FkDef>> = BTreeMap::new();
+    let mut rowid_names: BTreeMap<Name, Option<String>> = BTreeMap::new();
+    let mut without_rowid: BTreeSet<(Name, Name, i64)> = BTreeSet::new();
     for (table, rowid, parent, fkid) in reported {
+        let shown = lossy(&table);
         if !defs.contains_key(&table) {
             let d = foreign_key_defs(db, &table)
-                .map_err(|e| sql(&format!("foreign keys of {table}"), &e))?;
+                .map_err(|f| failed(format!("foreign keys of {shown}"), f))?;
             defs.insert(table.clone(), d);
         }
         let Some(def) = defs.get(&table).and_then(|d| d.get(&fkid)) else {
             return Err(Error::new(
                 Category::Sql,
                 format!(
-                    "foreign_key_check reported foreign key {fkid} of {table}, which pragma_foreign_key_list does not list"
+                    "foreign_key_check reported foreign key {fkid} of {shown}, which pragma_foreign_key_list does not list"
                 ),
             ));
         };
@@ -148,14 +158,34 @@ fn snapshot(db: &Connection) -> Result<Violations, Error> {
             without_rowid.insert((table, parent, fkid));
             continue;
         };
-        let q = format!(
-            "SELECT {} FROM main.{} WHERE rowid = ?",
-            value_exprs("", &def.from),
-            quote_ident(&table)
-        );
-        let values = db
-            .query_row(&q, [rowid], |r| read_values(r, def.from.len()))
-            .map_err(|e| sql(&format!("read {table} rowid {rowid}"), &e))?;
+        if !rowid_names.contains_key(&table) {
+            let n = rowid_column_name(db, &table)
+                .map_err(|f| failed(format!("columns of {shown}"), f))?;
+            rowid_names.insert(table.clone(), n);
+        }
+        let Some(Some(by)) = rowid_names.get(&table) else {
+            return Err(Error::new(
+                Category::Sql,
+                format!(
+                    "read {shown} rowid {rowid}: the table declares columns named rowid, _rowid_ and oid, so its rowid cannot be selected"
+                ),
+            ));
+        };
+        let mut q = b"SELECT ".to_vec();
+        q.extend(value_exprs(b"", &def.from));
+        q.extend_from_slice(b" FROM main.");
+        q.extend(quote_ident(&table));
+        q.extend_from_slice(format!(" WHERE {by} = ?").as_bytes());
+        let read = |f| failed(format!("read {shown} rowid {rowid}"), f);
+        let rows = ffi::query_bytes(db, &q, &[Param::Integer(rowid)]).map_err(read)?;
+        let Some(row) = rows.first() else {
+            // Go's database/sql error for a row that is not there.
+            return Err(Error::new(
+                Category::Sql,
+                format!("read {shown} rowid {rowid}: sql: no rows in result set"),
+            ));
+        };
+        let values = fk_values(row);
         add(&mut out, table, parent, fkid, &values);
     }
 
@@ -166,13 +196,30 @@ fn snapshot(db: &Connection) -> Result<Violations, Error> {
             .cloned()
             .unwrap_or_default();
         dangling_without_rowid(db, &table, &parent, fkid, &def, &mut out)
-            .map_err(|e| e.wrap(format!("foreign key {fkid} of {table}")))?;
+            .map_err(|e| e.wrap(format!("foreign key {fkid} of {}", lossy(&table))))?;
     }
     Ok(out)
 }
 
+/// Picks the first of rowid, _rowid_ and oid that a table does not declare
+/// as a column (Go `rowidNameQuery`, contract 5.7): a declared column
+/// hides the alias of the same name, matched case-insensitively (ASCII);
+/// `pragma_table_xinfo` lists hidden and generated columns too.
+const ROWID_NAME_QUERY: &[u8] = b"SELECT n FROM (SELECT 1 AS o, 'rowid' AS n UNION ALL SELECT 2, '_rowid_' UNION ALL SELECT 3, 'oid') \
+WHERE NOT EXISTS (SELECT 1 FROM pragma_table_xinfo(?, 'main') WHERE name = n COLLATE NOCASE) ORDER BY o LIMIT 1";
+
+/// The name `table`'s rowid can be selected by; `None` when the table
+/// declares all three.
+fn rowid_column_name(db: &Connection, table: &[u8]) -> Result<Option<String>, ExecFailure> {
+    let rows = ffi::query_bytes(db, ROWID_NAME_QUERY, &[Param::Text(table)])?;
+    Ok(rows.first().and_then(|r| match r.first() {
+        Some(Column::Text(n)) => Some(lossy(n)),
+        _ => None,
+    }))
+}
+
 /// Counts one violating row.
-fn add(out: &mut Violations, table: String, parent: String, fkid: i64, values: &[FkValue]) {
+fn add(out: &mut Violations, table: Name, parent: Name, fkid: i64, values: &[FkValue]) {
     let key = if faults::active(Fault::FkCompareCounts) {
         (table, 0, String::new(), parent)
     } else {
@@ -182,16 +229,21 @@ fn add(out: &mut Violations, table: String, parent: String, fkid: i64, values: &
 }
 
 /// The foreign keys of `table` by id, columns in key order.
-fn foreign_key_defs(db: &Connection, table: &str) -> rusqlite::Result<BTreeMap<i64, FkDef>> {
-    let mut st =
-        db.prepare("SELECT id, \"from\", \"to\" FROM pragma_foreign_key_list(?) ORDER BY id, seq")?;
-    let mut rows = st.query([table])?;
+fn foreign_key_defs(db: &Connection, table: &[u8]) -> Result<BTreeMap<i64, FkDef>, ExecFailure> {
+    let rows = ffi::query_bytes(
+        db,
+        b"SELECT id, \"from\", \"to\" FROM pragma_foreign_key_list(?) ORDER BY id, seq",
+        &[Param::Text(table)],
+    )?;
     let mut out: BTreeMap<i64, FkDef> = BTreeMap::new();
-    while let Some(r) = rows.next()? {
-        let id: i64 = r.get(0)?;
+    for r in rows {
+        let id = match r.first() {
+            Some(Column::Integer(i)) => *i,
+            _ => 0,
+        };
         let d = out.entry(id).or_default();
-        d.from.push(text(r.get_ref(1)?));
-        d.to.push(text(r.get_ref(2)?));
+        d.from.push(r.get(1).map(column_name).unwrap_or_default());
+        d.to.push(r.get(2).map(column_name).unwrap_or_default());
     }
     Ok(out)
 }
@@ -201,38 +253,38 @@ fn foreign_key_defs(db: &Connection, table: &str) -> rusqlite::Result<BTreeMap<i
 /// table does not exist.
 fn dangling_without_rowid(
     db: &Connection,
-    table: &str,
-    parent: &str,
+    table: &[u8],
+    parent: &[u8],
     fkid: i64,
     def: &FkDef,
     out: &mut Violations,
 ) -> Result<(), Error> {
-    let sql = |e: &rusqlite::Error| sqlite_error(Category::Sql, "", e);
-    let mut conds: Vec<String> = def
+    let sql = |f: ExecFailure| exec_error(Category::Sql, "", f);
+    let mut conds: Vec<Vec<u8>> = def
         .from
         .iter()
-        .map(|c| format!("c.{} IS NOT NULL", quote_ident(c)))
+        .map(|c| [b"c.".as_slice(), &quote_ident(c), b" IS NOT NULL"].concat())
         .collect();
     // SQLite resolves the REFERENCES name case-insensitively (ASCII), so
     // "REFERENCES P" names table p.
-    let parent_exists: i64 = db
-        .query_row(
-            "SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE",
-            [parent],
-            |r| r.get(0),
-        )
-        .map_err(|e| sql(&e))?;
+    let parent_exists = ffi::query_bytes(
+        db,
+        b"SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE",
+        &[Param::Text(parent)],
+    )
+    .map_err(sql)?;
     // A missing parent has no primary key to resolve: every non-NULL row
     // is a violation (contract 5.7).
-    if parent_exists > 0 {
+    if matches!(parent_exists.first().and_then(|r| r.first()), Some(Column::Integer(n)) if *n > 0) {
         let mut to = def.to.clone();
-        if to.iter().any(String::is_empty) {
-            let pk = primary_key_columns(db, parent).map_err(|e| sql(&e))?;
+        if to.iter().any(Vec::is_empty) {
+            let pk = primary_key_columns(db, parent).map_err(sql)?;
             if pk.len() != def.from.len() {
                 return Err(Error::new(
                     Category::Sql,
                     format!(
-                        "parent {parent} has {} primary key column(s), the foreign key has {}",
+                        "parent {} has {} primary key column(s), the foreign key has {}",
+                        lossy(parent),
                         pk.len(),
                         def.from.len()
                     ),
@@ -240,41 +292,48 @@ fn dangling_without_rowid(
             }
             to = pk;
         }
-        let matches: Vec<String> = def
+        let matches: Vec<Vec<u8>> = def
             .from
             .iter()
             .zip(&to)
-            .map(|(c, p)| format!("p.{} = c.{}", quote_ident(p), quote_ident(c)))
+            .map(|(c, p)| [b"p.".as_slice(), &quote_ident(p), b" = c.", &quote_ident(c)].concat())
             .collect();
-        conds.push(format!(
-            "NOT EXISTS (SELECT 1 FROM main.{} AS p WHERE {})",
-            quote_ident(parent),
-            matches.join(" AND ")
-        ));
+        conds.push(
+            [
+                b"NOT EXISTS (SELECT 1 FROM main.".as_slice(),
+                &quote_ident(parent),
+                b" AS p WHERE ",
+                &matches.join(b" AND ".as_slice()),
+                b")",
+            ]
+            .concat(),
+        );
     }
-    let q = format!(
-        "SELECT {} FROM main.{} AS c WHERE {}",
-        value_exprs("c.", &def.from),
-        quote_ident(table),
-        conds.join(" AND ")
-    );
-    let mut st = db.prepare(&q).map_err(|e| sql(&e))?;
-    let mut rows = st.query([]).map_err(|e| sql(&e))?;
-    while let Some(r) = rows.next().map_err(|e| sql(&e))? {
-        let values = read_values(r, def.from.len()).map_err(|e| sql(&e))?;
-        add(out, table.to_owned(), parent.to_owned(), fkid, &values);
+    let q = [
+        b"SELECT ".as_slice(),
+        &value_exprs(b"c.", &def.from),
+        b" FROM main.",
+        &quote_ident(table),
+        b" AS c WHERE ",
+        &conds.join(b" AND ".as_slice()),
+    ]
+    .concat();
+    for row in ffi::query_bytes(db, &q, &[]).map_err(sql)? {
+        add(out, table.to_vec(), parent.to_vec(), fkid, &fk_values(&row));
     }
     Ok(())
 }
 
-fn primary_key_columns(db: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
-    let mut st = db.prepare("SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk")?;
-    let mut rows = st.query([table])?;
-    let mut out = Vec::new();
-    while let Some(r) = rows.next()? {
-        out.push(text(r.get_ref(0)?));
-    }
-    Ok(out)
+fn primary_key_columns(db: &Connection, table: &[u8]) -> Result<Vec<Name>, ExecFailure> {
+    let rows = ffi::query_bytes(
+        db,
+        b"SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk",
+        &[Param::Text(table)],
+    )?;
+    Ok(rows
+        .iter()
+        .map(|r| r.first().map(column_name).unwrap_or_default())
+        .collect())
 }
 
 /// Keys whose count rose, in report order, with how many more rows each
@@ -293,29 +352,39 @@ fn new_violations(before: &Violations, after: &Violations) -> Vec<(Key, u32)> {
 /// at most [`MAX_REPORTED`] listed as `table(columns) = values → parent`,
 /// `(N new rows)` when more than one, then `and N more`.
 fn describe(db: &Connection, label: &str, added: &[(Key, u32)]) -> Error {
-    let mut defs: BTreeMap<&str, BTreeMap<i64, FkDef>> = BTreeMap::new();
+    let mut defs: BTreeMap<&[u8], BTreeMap<i64, FkDef>> = BTreeMap::new();
     let mut parts = Vec::new();
     let mut violations = Vec::new();
     for ((table, fkid, values, parent), new_rows) in added.iter().take(MAX_REPORTED) {
-        if !defs.contains_key(table.as_str())
+        if !defs.contains_key(table.as_slice())
             && let Ok(d) = foreign_key_defs(db, table)
         {
             defs.insert(table, d);
         }
         let columns = defs
-            .get(table.as_str())
+            .get(table.as_slice())
             .and_then(|d| d.get(fkid))
-            .map_or_else(|| "?".to_owned(), |d| d.from.join(", "));
+            .map_or_else(
+                || "?".to_owned(),
+                |d| {
+                    d.from
+                        .iter()
+                        .map(|c| lossy(c))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                },
+            );
+        let (table, parent) = (lossy(table), lossy(parent));
         let mut s = format!("{table}({columns}) = {values} → {parent}");
         if *new_rows > 1 {
             s.push_str(&format!(" ({new_rows} new rows)"));
         }
         parts.push(s);
         violations.push(Violation {
-            table: table.clone(),
+            table,
             columns,
             values: values.clone(),
-            parent: parent.clone(),
+            parent,
             new_rows: *new_rows,
         });
     }
@@ -339,39 +408,61 @@ fn describe(db: &Connection, label: &str, added: &[(Key, u32)]) -> Error {
 
 /// The FK columns as `+col` (contract 5.7): the stored value, with no
 /// declared type.
-fn value_exprs(prefix: &str, cols: &[String]) -> String {
+fn value_exprs(prefix: &[u8], cols: &[Name]) -> Vec<u8> {
     cols.iter()
-        .map(|c| format!("+{prefix}{}", quote_ident(c)))
+        .map(|c| [b"+".as_slice(), prefix, &quote_ident(c)].concat())
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(b", ".as_slice())
 }
 
-fn quote_ident(s: &str) -> String {
-    format!("\"{}\"", s.replace('"', "\"\""))
+fn quote_ident(s: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len() + 2);
+    out.push(b'"');
+    for &b in s {
+        if b == b'"' {
+            out.push(b'"');
+        }
+        out.push(b);
+    }
+    out.push(b'"');
+    out
 }
 
-fn read_values(r: &rusqlite::Row<'_>, n: usize) -> rusqlite::Result<Vec<FkValue>> {
-    (0..n)
-        .map(|i| {
-            Ok(match r.get_ref(i)? {
-                ValueRef::Null => FkValue::Null,
-                ValueRef::Integer(v) => FkValue::Integer(v),
-                ValueRef::Real(v) => FkValue::Real(v),
-                ValueRef::Text(b) => FkValue::Text(b.to_vec()),
-                ValueRef::Blob(b) => FkValue::Blob(b.to_vec()),
-            })
+fn fk_values(row: &[Column]) -> Vec<FkValue> {
+    row.iter()
+        .map(|c| match c {
+            Column::Null => FkValue::Null,
+            Column::Integer(v) => FkValue::Integer(*v),
+            Column::Real(v) => FkValue::Real(*v),
+            Column::Text(b) => FkValue::Text(b.clone()),
+            Column::Blob(b) => FkValue::Blob(b.clone()),
         })
         .collect()
 }
 
-/// A name SQLite returned, as text.
-fn text(v: ValueRef<'_>) -> String {
+/// A name SQLite returned, as its bytes (Go `Scan` into a string).
+fn name(v: ValueRef<'_>) -> Name {
     match v {
-        ValueRef::Text(b) | ValueRef::Blob(b) => peng_core::go_lossy_utf8(b),
-        ValueRef::Integer(i) => i.to_string(),
-        ValueRef::Real(f) => peng_core::go_format_float_g(f),
-        ValueRef::Null => String::new(),
+        ValueRef::Text(b) | ValueRef::Blob(b) => b.to_vec(),
+        ValueRef::Integer(i) => i.to_string().into_bytes(),
+        ValueRef::Real(f) => peng_core::go_format_float_g(f).into_bytes(),
+        ValueRef::Null => Vec::new(),
     }
+}
+
+/// [`name`] for a [`ffi::query_bytes`] column.
+fn column_name(c: &Column) -> Name {
+    match c {
+        Column::Text(b) | Column::Blob(b) => b.clone(),
+        Column::Integer(i) => i.to_string().into_bytes(),
+        Column::Real(f) => peng_core::go_format_float_g(*f).into_bytes(),
+        Column::Null => Vec::new(),
+    }
+}
+
+/// A name as reports show it (contract 2).
+fn lossy(b: &[u8]) -> String {
+    peng_core::go_lossy_utf8(b)
 }
 
 #[cfg(test)]
@@ -379,7 +470,7 @@ mod tests {
     use super::*;
 
     fn key(table: &str, values: &str) -> Key {
-        (table.to_owned(), 0, values.to_owned(), "p".to_owned())
+        (table.into(), 0, values.to_owned(), b"p".to_vec())
     }
 
     // Go newViolations and describeViolations: a key counts when its row
