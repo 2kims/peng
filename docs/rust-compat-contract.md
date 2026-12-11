@@ -205,7 +205,7 @@ Take the lock, open/create, DDL, list applied. Nothing applied: `ok: true`, `rev
 ### 5.5 Running one body (up or down)
 
 Pre-flight, before any connection is used, in this order:
-1. Empty check: every line (split on `\n`) is blank or starts with `--` after trimming whitespace: `<file> is empty — add SQL or \`SELECT 1;\` for a deliberate no-op` (`empty_migration`). A file with only a block comment or only a BOM is not empty.
+1. Empty check: every line (split on `\n`) is blank or starts with `--` after trimming white space with Go `strings.TrimSpace` (Unicode white space, including `\v`, `\f`, U+0085 and U+00A0): `<file> is empty — add SQL or \`SELECT 1;\` for a deliberate no-op` (`empty_migration`). A file with only a block comment or only a BOM is not empty.
 2. Validator (5.6).
 3. Directive (5.7).
 

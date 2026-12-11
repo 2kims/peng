@@ -1,5 +1,21 @@
 # Ambiguities found while writing the suite from the contract
 
+## Status (feat/rust-engine, after the R2 review)
+
+Both engines pass all 392 tests. Each entry below was settled one of three ways:
+
+- **The contract now says it.** These were revised after this file was written:
+  - 7: an empty `--dsn` reaches the engine (`dsn_invalid`); an empty `--dir`/`--file` is a usage error (section 1).
+  - 24: the empty check trims with Go `strings.TrimSpace` (5.5).
+  - 26: `commit: …` is `sql` (5.5).
+  - 30 and 34: the `defer_foreign_keys` WHAT is the remaining tokens concatenated (5.6).
+  - 33 and 36: the directive is Go's RE2 regexp, and `off` ends the scan (5.7).
+  - 40: `_pragma` order is busy_timeout first, then sorted by value (5.9).
+  - 45: every other `_` key is rejected by both engines (5.9).
+- **The suite's reading is what Go does.** Every "Tested: A/B" entry passes against the Go engine, which is the reference.
+- **Not tested here, covered elsewhere.** The corpus vectors and scenarios pin the exact behavior, and the differential harness (`internal/difftest`) compares the engines byte for byte on generated sequences. This covers 9, 14, 15, 20, 22, 23, 28, 32, 37, 42 and 44.
+
+
 Each entry: the contract section, the readings, and what the suite tests.
 "Not tested" means no test depends on the choice.
 
@@ -61,7 +77,7 @@ Each entry: the contract section, the readings, and what the suite tests.
 33. **Case of the directive value.** The line match is case-insensitive. Is `OFF` the value `off`, and is `ON` the value `on`? **Tested:** yes for both (`OFF` enables FK-off, `ON` is a no-op). Reading B would make them "unknown value" errors.
 34. **`-- peng:foreign_keys=off`.** Following the grammar literally (word boundary, optional whitespace, a value of non-space characters), the value is `=off`, which gives `unknown value "=off"`. Reading B: `=` is a separator, so the value is `off`. **Tested:** A.
 35. **The line number in directive errors when blank lines are skipped.** Reading A: the physical 1-based line. Reading B: the count of non-blank lines. **Tested:** A (for example line 4 for `SELECT 1;\n\n\n-- peng:foreign_keys off`).
-36. **A later `-- peng:foreign_keys on` line** after the first line. Is it an error (it is "a later match") or ignored? **Not tested.** Also **not tested**: a later line with an unknown value (is that a first-line error or an unknown-value error?). A later `off` after a first-line `off` or `on` is tested to be the first-line error.
+36. **A later `-- peng:foreign_keys on` line** after the first line. Settled by the contract (5.7): `off` ends the scan, so nothing after a first-line `off` is examined (tested: a later `off` after a first-line `off` applies with FK-off); after `on`, scanning continues and a later match is the first-line error. A later line with an unknown value is **not tested** here; the directive vectors pin it.
 37. **"Sorted by table, FK id, then encoded values".** Is that a string comparison of the encoded values, or comparison by the values themselves? **Tested:** only with single-digit integers, where the two agree.
 
 ## 5.8 Lock
