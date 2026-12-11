@@ -1038,3 +1038,22 @@ fn compile_options_mismatch_names_the_differences() {
             .contains("(missing MAX_ATTACHED=10, unexpected MAX_ATTACHED=125)")
     );
 }
+
+// The foreign-key restore detaches the connection from cancellation, so a
+// cancel cannot interrupt it, and attaches it again afterwards.
+#[test]
+fn detach_cancel_unregisters_the_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = migrator(dir.path(), Vec::new());
+    let token = CancelToken::new();
+    m.options.cancel = Some(token.clone());
+    let registered = |t: &CancelToken| t.inner.interrupts.lock().unwrap().len();
+    let mut c = conn::open(&m, true).unwrap().unwrap();
+    assert_eq!(registered(&token), 1);
+    c.detach_cancel();
+    assert_eq!(registered(&token), 0);
+    c.attach_cancel();
+    assert_eq!(registered(&token), 1);
+    drop(c);
+    assert_eq!(registered(&token), 0);
+}

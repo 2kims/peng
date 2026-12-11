@@ -46,3 +46,9 @@ peng-sqlite/src/ffi.rs:82:32: replace - with + in exec_bytes  # equivalent: the 
 peng-sqlite/src/ffi.rs:82:32: replace - with / in exec_bytes  # same
 peng-sqlite/src/ffi.rs:86:21: replace <= with > in exec_bytes  # equivalent: SQLite returns a NULL statement only when no statement is left (tail at the NUL), so break and continue both end the loop
 peng-sqlite/src/ffi.rs:240:22: replace > with >= in busy_wait  # equivalent: at prior + delay == timeout the clamp sets delay to the same value
+
+# Shard 6 of the second nightly run (2026-12-11), reviewed by the coordinator.
+peng-sqlite/src/conn.rs:113:48: replace | with ^ in open  # equivalent: SQLITE_OPEN_URI and SQLITE_OPEN_NO_MUTEX have disjoint bits
+peng-sqlite/src/conn.rs:123:52: replace | with ^ in open  # equivalent: SQLITE_OPEN_READ_WRITE and SQLITE_OPEN_CREATE have disjoint bits
+peng-sqlite/src/conn.rs:179:20: replace > with >= in open  # equivalent: with timeout 0 the handler gives up on its first call (ffi busy_wait), as SQLite does with no handler
+peng-sqlite/src/conn.rs:339:5: replace create_dir -> std::io::Result<()> with Ok(())  # cfg(not(unix)): not compiled on Linux; the engine tests open <dir>/db/app.db, which needs it, on Windows CI

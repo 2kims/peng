@@ -315,6 +315,58 @@ mod tests {
         assert_eq!(engine_info().unwrap().sqlite_version, "3.54.1");
     }
 
+    // Each guard unregisters its own connection, and only that one, so a
+    // closed connection is never interrupted by a later cancel.
+    #[test]
+    fn interrupt_guard_unregisters_only_its_connection() {
+        let token = CancelToken::new();
+        let a = rusqlite::Connection::open_in_memory().unwrap();
+        let b = rusqlite::Connection::open_in_memory().unwrap();
+        let ids = |t: &CancelToken| -> Vec<u64> {
+            t.inner
+                .interrupts
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(id, _)| *id)
+                .collect()
+        };
+        let ga = token.register(a.get_interrupt_handle());
+        let gb = token.register(b.get_interrupt_handle());
+        let (ia, ib) = (ga.id, gb.id);
+        assert_ne!(ia, ib);
+        assert_eq!(ids(&token), vec![ia, ib]);
+        drop(ga);
+        assert_eq!(ids(&token), vec![ib]);
+        drop(gb);
+        assert!(ids(&token).is_empty());
+    }
+
+    // The accessor returns the DSN as `normalize_dsn` gives it (contract 5.9).
+    #[test]
+    fn normalized_dsn_is_the_normalized_form() {
+        #[derive(Debug)]
+        struct NoSource;
+        impl MigrationSource for NoSource {
+            fn load(&self) -> Result<Vec<peng_core::Migration>, Error> {
+                Ok(Vec::new())
+            }
+            fn describe(&self) -> String {
+                String::new()
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let dsn = format!(
+            "sqlite:{}/app.db?_pragma=cache_size(-10)",
+            dir.path().display()
+        );
+        let m = Migrator::new(&dsn, NoSource, Options::default()).unwrap();
+        let want = peng_core::normalize_dsn(&dsn, None).unwrap();
+        assert!(want.starts_with("file:"), "{want}");
+        assert!(want.contains("cache_size"), "{want}");
+        assert_eq!(m.normalized_dsn(), want);
+    }
+
     #[test]
     fn cancel_token_clones_share_state() {
         let a = CancelToken::new();
