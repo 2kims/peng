@@ -136,19 +136,33 @@ Every list is new in this PR.
 
 - The per-task slow tiers passed, for example R-a4 with 16 of 16
   mutants caught.
-- A full `cargo mutants` run of the zero-miss files (validator,
-  directive, DSN: 741 mutants) was still running locally when this was
-  written:
-  - 191 tested: 40 caught, 143 timed out, 8 unviable, **0 missed**.
-  - 76 of the timeouts are detections: the mutant had already failed
-    tests (for example 5 DSN tests on `dsn.rs:106`) before the 20 s
-    limit cut off the slower property tests.
-  - The other 67 are unresolved. Two orphaned test processes were
-    loading the machine, so tests that normally take milliseconds took
-    seconds. They will be retested with `--iterate` and a longer timeout.
-- The nightly workflow (`.github/workflows/rust-nightly.yml`) runs
-  `cargo mutants` on `peng-core` and `peng-sqlite`. It fails on any
-  missed mutant not in `rs/mutants.allow`.
+- **First nightly run** (`rust-nightly.yml` on this PR, at 0d4a0f2;
+  `cargo mutants` on `peng-core` and `peng-sqlite`, 1,754 mutants in
+  8 shards):
+  - 6 shards finished: 1,107 caught, 28 timed out, 48 unviable,
+    **131 missed**. The list is in `.agents/mutants-missed-nightly1.txt`.
+  - 2 shards were cancelled about 50 minutes in, with no log. A disk-space
+    step has since been added.
+  - The misses are mostly paths that only other crates' tests or Windows
+    exercise:
+    - `dsn/gopath.rs`, 49: symlink walking and `toNorm`;
+    - `peng-sqlite` `conn.rs` `code_name`, 31: one per extended result code;
+    - `ffi.rs`, 15: busy-wait arithmetic and offsets;
+    - `source.rs`, 11: the Windows path helpers;
+    - `gofmt.rs`, 7, and a few others.
+  - Fixed so far: the `error.rs` and `dsn.rs` misses (a targeted rerun
+    catches all 16 viable mutants).
+  - Task R-mt is writing tests for the rest. Mutants that cannot be
+    observed on Linux, or are equivalent, go to `rs/mutants.allow` with a
+    reason.
+- **Fuzz job** of the same run:
+  - It failed on proptest's fixed limit of 1,024 rejected cases, at 2M
+    cases. That was a test configuration problem, not a validator
+    finding. The limit now scales with the case count, and that seed
+    passes at 2M cases.
+  - Its later steps (30-minute Go-driven fuzz, 2,000 differential
+    sequences) did not run in CI. They were run locally with the same seed
+    (see below).
 
 ### Not met yet
 
