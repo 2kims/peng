@@ -224,7 +224,8 @@ func compareStep(i int, sa, sb *StepResult, a, b *Trace, add func(int, string, s
 		add(i, op, surface)(path, av, bv)
 	}
 	compareInvariants(sa.Invariants, sb.Invariants, emitInv)
-	if sa.Snap != nil && sb.Snap != nil {
+	// A snapshot on only one side is a difference, as for the final state.
+	if sa.Snap != nil || sb.Snap != nil {
 		compareSnapshots(sa.Snap, sb.Snap, a.Roots, b.Roots, func(surface string) func(string, string, string) {
 			return add(i, op, surface)
 		})
@@ -275,8 +276,10 @@ func compareSnapshots(a, b *Snapshot, ra, rb Roots, add func(surface string) fun
 	if a.Exists != b.Exists {
 		files("database.exists", fmt.Sprint(a.Exists), fmt.Sprint(b.Exists))
 	}
-	if a.ReadError != b.ReadError {
-		add(SurfaceHeader)("database.read", ra.Replace(a.ReadError), rb.Replace(b.ReadError))
+	// Each side's message holds its own root: compare them with the
+	// roots replaced, or two identical failures would differ.
+	if ea, eb := ra.Replace(a.ReadError), rb.Replace(b.ReadError); ea != eb {
+		add(SurfaceHeader)("database.read", ea, eb)
 	}
 	fa, fb := map[string]string{}, map[string]string{}
 	for k, v := range a.Files {
