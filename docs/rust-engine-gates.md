@@ -1,0 +1,178 @@
+# Rust engine: gate reports (G0–G3)
+
+These are the gates of `docs/rust-engine-plan-WIP.md` section 6, for the
+single PR that adds `rs/`. CI numbers below come from the PR's CI run on
+commit 90c861b. The local runs were on macOS x86_64, at the commit each
+item names.
+
+## G0: spike (rusqlite release, budgets)
+
+`sh rs/spike/run.sh` reproduces this table; local output below.
+
+| | Go (modernc v1.64.0) | Rust (rusqlite =0.43.0, libsqlite3-sys =0.40.0 bundled) |
+|---|---|---|
+| SQLite version | 3.54.1 | 3.54.1 |
+| Compile options | same set, apart from the 8 build-specific entries in `rs/sqlite-options.allow` | same |
+| Minimal binary, stripped (z, LTO) | — | 1,153,848 bytes |
+| Sidecar lock interop | Go holds, Rust tries: busy | Rust holds, Go tries: busy |
+
+The flags that bring rusqlite's SQLite to modernc's options are in
+`rs/.cargo/config.toml` (`LIBSQLITE3_FLAGS`). The engine also checks
+them at run time (`PRAGMA compile_options`). A crate outside `rs/` that
+leaves them out fails at open with a message naming the variable
+(review B1).
+
+**Needs your decision: size budgets (D-R13).** The plan set 1.5 MB for
+the CLI and 2.0 MB for the `.node`. Feature parity with modernc (D-R2)
+does not fit in those:
+
+| Artifact | Budget now | Measured in CI |
+|---|---|---|
+| `peng-migrate` (CLI) | 1,835,008 (1.75 MiB) | Linux x64 1,679,216 |
+| `peng-node` | 2,621,440 (2.5 MiB) | Linux x64 2,170,192; Linux arm64 2,127,024; macOS arm64 1,745,008; Windows x64 1,974,784; Windows arm64 1,964,544 |
+
+Locally (macOS x64): the CLI is 1,484,120 bytes and the add-on 1,870,472 bytes.
+
+## G1: contract
+
+The contract is `docs/rust-compat-contract.md`. D-R4 to D-R8 were
+decided on 2026-12-10 and are unchanged. Since then the contract has been
+clarified, never reversed, wherever the blind suite or a review found
+wording that Go's behavior did not match. Each clarification states
+what Go does. The list is in `rs/acceptance/AMBIGUITIES.md` ("Status").
+The main ones:
+
+- `_pragma` order;
+- the bytes-not-text rule for bodies;
+- error categories after `begin`, `commit` and cancellation;
+- the RE2 semantics of the directive;
+- `TrimSpace` in the empty check;
+- the Windows backslash projection;
+- usage rules for empty flag values;
+- the read-write open of status and drift.
+
+## G2: Go changes
+
+The plan routes every Go change through this gate. This PR changes the
+Go engine twice. Both are bugs the port found, and each has a test that
+fails without the fix and a CHANGELOG entry:
+
+- `d3cb5f7`: FK-off violation keys in DATE-typed columns showed the
+  driver's time conversion instead of the stored text.
+- `eb63690`: the WITHOUT ROWID FK-off check resolved the parent table's
+  name case-sensitively. It also did not count rows when the parent was
+  missing. Found by the review of R-b.
+
+The three earlier Go fixes went in separately (#6). **Needs your
+decision:** keep these two in this PR, or split them out the same way.
+
+## G3: go or no-go
+
+### Suites, per OS and artifact (CI at 90c861b)
+
+| Suite | Linux x64 | Linux arm64 | macOS arm64 | Windows x64 | Windows arm64 |
+|---|---|---|---|---|---|
+| Rust workspace (nextest) | 269/269 | 269/269 | 269/269 | 269/269 | 269/269 |
+| Node add-on tests | 30/30 | 30/30 | 30/30 | 30/30 | 30/30 |
+| Corpus through the Node shim | pass | pass | pass | pass | pass |
+| Corpus, Go and Rust runners agree | 615 cases | — | 615 | 542 (Unix-only cases skipped) | — |
+| Differential, debug and release | pass | — | pass | pass after 7952369 (see below) | — |
+| Blind suite (`rs/acceptance`) | 392/392 | — | — | — | — |
+| Go unit and integration, lint, vuln, apidiff | pass | — | — | — | — |
+
+- **macOS x64:** GitHub has no Intel macOS runners left, so it was
+  tested locally only. That covers every suite above, plus the Electron
+  smoke test.
+- **Electron smoke** (`rs/peng-node/electron-smoke`): passes on Electron
+  45.7.0 (Node 24.23, darwin-x64). The bundle applied 3 migrations,
+  SQLite was 3.54.1, the integrity and quick checks passed, drift was
+  clean, and a second `up` applied nothing.
+
+### Canaries: every gate fails on its planted defect
+
+- **18 of 18 planted faults caught** (`peng-conformance mutants --faults all`).
+  - 615 cases ran for the baseline, with none failing.
+  - Each fault fails at least one case (CI acceptance job).
+- **Output mutants:** 7 of 7 caught (`output-mutants`).
+- **Verifier canaries:** 9 of 9 (`verifytask --task R-b`).
+
+### Divergence ledger (`corpus/divergences.yaml`)
+
+All 6 entries are compile-option reports from `version`. Each is
+decision D-R2: the same SQLite, built by a different compiler.
+
+| Entry | Platforms | Note |
+|---|---|---|
+| compile-options-compiler | all | optional: same compiler name on some machines |
+| compile-options-mutex | darwin, windows | |
+| compile-options-disable-intrinsic | all | |
+| compile-options-have-isnan | all | |
+| compile-options-omit-load-extension | all | |
+| compile-options-atomic-intrinsics | all | optional: MSVC only |
+
+There is one known behavior difference on Windows, recorded in contract
+5.9. Opening a directory as the database gives
+`SQLITE_CANTOPEN_ISDIR` from Rust (the win32 VFS) and `SQLITE_CANTOPEN`
+from Go. The category and message are the same.
+
+### Allow-list diffs against main
+
+Every list is new in this PR.
+
+| File | Entries |
+|---|---|
+| `rs/deps.allow` | 37 |
+| `rs/deps-node.allow` | 53 |
+| `rs/deps-conformance.allow` | 38 |
+| `rs/sqlite-options.allow` | 8 |
+| `rs/mutants.allow` | 0 (no accepted survivors) |
+| apidiff | no allow file; CI runs apidiff against main with `-incompatible`, and it reports nothing |
+
+### Mutation testing
+
+- The per-task slow tiers passed, for example R-a4 with 16 of 16
+  mutants caught.
+- A full `cargo mutants` run of the zero-miss files (validator,
+  directive, DSN: 741 mutants) was in progress locally while this was
+  written. So far it has **0 missed** (the rest were caught, timed out,
+  or unviable).
+- The nightly workflow (`.github/workflows/rust-nightly.yml`) runs
+  `cargo mutants` on `peng-core` and `peng-sqlite`. It fails on any
+  missed mutant not in `rs/mutants.allow`.
+
+### Not met yet
+
+**Three consecutive clean nightly fuzz and mutation runs.** The
+workflow is in this PR, but scheduled workflows run only from the
+default branch. So the first night can only be after merge. Each night:
+
+- 2M token-soup cases with a new seed;
+- 30 minutes of Go-driven differential fuzzing;
+- 2,000 generated differential sequences;
+- `cargo mutants`.
+
+### R2 review findings
+
+| Finding | Resolution |
+|---|---|
+| B1 crates outside `rs/` get default SQLite flags | Fixed: run-time compile-options check at open and in `Migrator::new`; outside-crate test; docs |
+| B2 macos-13/14 runners unavailable | Fixed: `macos-latest`; macOS x64 is tested locally (above) |
+| B3 add-on over budget | Budget raised to 2.5 MiB; see G0 (needs your decision) |
+| B4 stale mutex ledger entry on Linux | Fixed: ledger `platforms`, plus `optional` entries |
+| B5 Windows backslash projection corrupts escapes | Fixed: the projection applies to expectations too, in both runners; tests |
+| B6 Rust tests fail on Windows | Fixed: `\\?\` paths, contract kept LF, toolchain pinned in the outside-build test |
+| S1 tagged Go not vetted or linted | Fixed: CI lints and vets with `pengoracle,difftest_rust` |
+| S2 no Windows DSN cases | Fixed: `TestGoVsRust_NormalizeDSNPaths` compares the engines on drive, UNC, `\\?\`, rooted and drive-relative forms. It found the 8.3 short-name difference, fixed in 7952369 |
+| S3 apidiff not in CI | Fixed |
+| S4 sed fault scrape | Fixed: `--faults all` |
+| N1, N2, N3, N5 | Fixed |
+| N4 spike ignores options that the differential compares | Accepted: the spike measures, and the differential is the gate |
+| N6 `duration_ms` checked only by the schema | Accepted: timings cannot be compared across engines |
+
+The other reviews were all fixed or ruled on in their task reports:
+
+- Codex on R-a3 and R-n;
+- Claude on R-b, because Codex's filter refused the engine diff.
+
+Both differences R-d found are settled. The compile options are in the
+ledger. The hot journal was fixed by the read-write open.
