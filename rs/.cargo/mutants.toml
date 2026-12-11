@@ -3,3 +3,5 @@ timeout_multiplier = 3.0
 exclude_globs = ["spike/**", "peng-conformance/**", "**/tests/**"]
 # The fault-injection hooks are test seams, not behavior.
 exclude_re = ["faults::active", "impl Debug"]
+test_tool = "nextest"
+additional_cargo_test_args = ["--profile", "mutants"]
