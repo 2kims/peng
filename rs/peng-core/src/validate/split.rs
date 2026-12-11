@@ -1,6 +1,6 @@
 //! Statement splitting (Go `splitStatements`, `sqlite/validate.go`).
 
-use super::fold::upper_is;
+use super::fold::ascii_upper_is;
 use super::lex::{Kind, Tok};
 
 /// Splits `toks` at top-level semicolons. Inside a `CREATE [TEMP|TEMPORARY]
@@ -8,7 +8,8 @@ use super::lex::{Kind, Tok};
 /// matching `END` belong to the body; `CASE … END` nests, and only an `END`
 /// where a body statement would start, outside any `CASE`, closes the body.
 /// Empty statements are dropped; the splitting semicolons are not part of
-/// any statement.
+/// any statement. These keywords compare ASCII-only, as SQLite's tokenizer
+/// recognises them (see [`super::fold`]).
 pub(super) fn split_statements<'t, 'a>(toks: &'t [Tok<'a>]) -> Vec<&'t [Tok<'a>]> {
     let mut out = Vec::new();
     let mut start = 0; // first token of the current statement
@@ -42,14 +43,14 @@ pub(super) fn split_statements<'t, 'a>(toks: &'t [Tok<'a>]) -> Vec<&'t [Tok<'a>]
         if !is_keyword(toks, i) {
             continue;
         }
-        if upper_is(t.text, "CASE") {
+        if ascii_upper_is(t.text, "CASE") {
             depth += 1;
-        } else if upper_is(t.text, "BEGIN") {
+        } else if ascii_upper_is(t.text, "BEGIN") {
             if !in_body && depth == 0 {
                 in_body = true;
                 stmt_start = true;
             }
-        } else if upper_is(t.text, "END") {
+        } else if ascii_upper_is(t.text, "END") {
             if in_body && at_start && depth == 0 {
                 // The body's END stands where a statement would start; an
                 // END anywhere else in the body is a CASE's END or a column
@@ -76,7 +77,7 @@ pub(super) fn split_statements<'t, 'a>(toks: &'t [Tok<'a>]) -> Vec<&'t [Tok<'a>]
 /// match if a shorter one already did. Checking the exact heads is the same
 /// and costs O(1) per token.
 fn is_create_trigger(st: &[Tok<'_>]) -> bool {
-    let word = |t: &Tok<'_>, kw: &str| t.kind == Kind::Word && upper_is(t.text, kw);
+    let word = |t: &Tok<'_>, kw: &str| t.kind == Kind::Word && ascii_upper_is(t.text, kw);
     match st {
         [create, trigger] => word(create, "CREATE") && word(trigger, "TRIGGER"),
         [create, temp, trigger] => {
@@ -262,14 +263,23 @@ mod tests {
             split("CREATE TRIGGER BEGIN a; END; b"),
             ["CREATE TRIGGER BEGIN a ; END", "b"]
         );
-        // Non-ASCII spellings Go upper-cases to the keywords.
+        // Non-ASCII spellings Unicode case mapping upper-cases to the
+        // keywords are identifiers, as in SQLite.
         assert_eq!(
             split("create trıgger t begın a; end; b"),
-            ["create trıgger t begın a ; end", "b"]
+            ["create trıgger t begın a", "end", "b"]
+        );
+        assert_eq!(
+            split("create trigger t begın a; end; b"),
+            ["create trigger t begın a", "end", "b"]
         );
         assert_eq!(
             split("CREATE TRIGGER t BEGIN SELECT caſe end; END; b"),
             ["CREATE TRIGGER t BEGIN SELECT caſe end ; END", "b"]
+        );
+        assert_eq!(
+            split("CREATE TRIGGER t BEGIN SELECT 1 AS caſe; END; b"),
+            ["CREATE TRIGGER t BEGIN SELECT 1 AS caſe ; END", "b"]
         );
     }
 
@@ -284,6 +294,8 @@ mod tests {
         assert!(check("CREATE TEMP TRIGGER"));
         assert!(check("CREATE TEMPORARY TRIGGER"));
         assert!(check("CREATE temp trigger"));
+        assert!(!check("CREATE TRıGGER"));
+        assert!(!check("CREATE TEMP trıgger"));
         // Longer prefixes were already decided at the head.
         assert!(!check("CREATE TRIGGER x"));
         assert!(!check("CREATE TEMP TRIGGER x"));

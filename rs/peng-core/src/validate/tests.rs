@@ -669,8 +669,9 @@ fn non_ascii_keywords_follow_go_case_mapping() {
     // Invalid UTF-8 in a word never matches.
     accepted(b"COMMIT\xff; \xffCOMMIT; COMM\xc4IT; PRAGMA foreign_keys\xff = 0");
     // A trigger head and body keywords in non-ASCII spellings Go
-    // upper-cases.
-    accepted("create trıgger t begın select 1; commıt; end".as_bytes());
+    // upper-cases are identifiers, as in SQLite: no trigger, no body, no
+    // CASE (structure_keywords_fold_ascii_only).
+    assert!(message("create trıgger t begın select 1; commıt; end").contains(":1: COMMIT"));
     assert!(message("create trigger t begin select caſe end; end; commit").contains(":1: COMMIT"));
 }
 
@@ -767,4 +768,55 @@ fn line_numbers_count_newlines_only() {
     assert!(message("SELECT x'\n\n';\nCOMMIT").starts_with("m.up.sql:2: "));
     // Multi-line statement: the line of the first token.
     assert!(message("\n\nCOMMIT\n\nTRANSACTION").starts_with("m.up.sql:3: "));
+}
+
+/// Go `TestValidateMigrationSQL_StructureKeywordsFoldASCIIOnly`: SQLite's
+/// tokenizer recognises keywords in ASCII only, so `caſe`, `begın` and
+/// `trıgger` are identifiers to it and must not decide where a trigger body
+/// begins or ends. Transaction control keeps Go's Unicode case mapping.
+#[test]
+fn structure_keywords_fold_ascii_only() {
+    let rejected: &[(&str, &str)] = &[
+        (
+            "CREATE TABLE x(a); CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT 1 AS caſe; END; COMMIT;",
+            "m.up.sql:1: COMMIT",
+        ),
+        (
+            "CREATE TRIGGER tr AFTER INSERT ON x BEGIN\n  SELECT caſe FROM x;\nEND;\nBEGIN;\n",
+            "m.up.sql:4: BEGIN",
+        ),
+        (
+            "CREATE TRIGGER tr AFTER INSERT ON x WHEN caſe BEGIN SELECT 1; END;\nCOMMIT;",
+            "m.up.sql:2: COMMIT",
+        ),
+        (
+            "CREATE TRIGGER tr AFTER INSERT ON x begın SELECT 1;\nEND;",
+            "m.up.sql:2: END",
+        ),
+        (
+            "create trıgger t begin select 1;\ncommit;\nend;",
+            "m.up.sql:2: COMMIT",
+        ),
+        (
+            "CREATE TEMP TRıGGER t BEGIN SELECT 1;\nROLLBACK;\nEND;",
+            "m.up.sql:2: ROLLBACK",
+        ),
+        ("SELECT 1 AS caſe;\ncommıt;", "m.up.sql:2: COMMIT"),
+        ("SELECT 1;\nbegın;", "m.up.sql:2: BEGIN"),
+    ];
+    for (sql, want) in rejected {
+        let msg = message(sql);
+        assert!(
+            msg.starts_with(&format!("{want} is not allowed in a migration: ")),
+            "{sql:?}: {msg}"
+        );
+    }
+    accepted(
+        "CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT 1; endı; END;\nSELECT 2;".as_bytes(),
+    );
+    accepted(
+        "CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT CASE caſe WHEN 1 THEN 2 END; END;\nSELECT 2;"
+            .as_bytes(),
+    );
+    accepted("CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT begın; END;\nSELECT 2;".as_bytes());
 }

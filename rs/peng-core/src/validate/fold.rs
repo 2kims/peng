@@ -1,5 +1,22 @@
-//! Go's `strings.ToUpper` and `strings.ToLower`, as far as comparing their
-//! result with an ASCII word needs.
+//! Keyword comparisons: ASCII-only where the result decides structure, Go's
+//! `strings.ToUpper`/`ToLower` where it only decides whether to reject.
+//!
+//! [`ascii_upper_is`] folds ASCII letters only, as SQLite's tokenizer does
+//! when it recognises a keyword. The statement splitter uses it for every
+//! word that decides where a statement or trigger body begins or ends:
+//! `CREATE [TEMP|TEMPORARY] TRIGGER`, `CASE`, `BEGIN` and `END` (Go
+//! `upperASCII`). To SQLite `caſe` is an identifier; taking it for `CASE`
+//! would open a CASE SQLite does not see, the body's `END` would close only
+//! that, and every later statement, `COMMIT` included, would hide in the
+//! body unchecked.
+//!
+//! [`upper_is`] and [`lower_is`] are Go's `strings.ToUpper` and
+//! `strings.ToLower`, as far as comparing their result with an ASCII word
+//! needs, for the checks on a statement already split: its first word
+//! (transaction control, VACUUM, ATTACH, DETACH, PRAGMA) and PRAGMA names
+//! and values. There Unicode mapping only rejects more: a word that is a
+//! keyword only under it is an identifier to SQLite, so the statement is
+//! not the transaction control or PRAGMA it is rejected as.
 //!
 //! Go maps each rune with `unicode.ToUpper`/`ToLower` (simple case
 //! mapping, Unicode 15.0.0 in Go 1.26) and turns every invalid UTF-8 byte
@@ -9,6 +26,13 @@
 //! (U+017F) to `S`; `ToLower` maps `İ` (U+0130) to `i` and the Kelvin sign
 //! `K` (U+212A) to `k`. So `commıt` is a `COMMIT` and `PRAGMA foreİgn_keys`
 //! names `foreign_keys`, in Go and here.
+
+/// Go `upperASCII(word) == upper`, for an ASCII `upper`: ASCII letters
+/// compare case-insensitively, every other byte only with itself (so never
+/// with `upper`).
+pub(crate) fn ascii_upper_is(word: &[u8], upper: &str) -> bool {
+    word.eq_ignore_ascii_case(upper.as_bytes())
+}
 
 /// Go's `strings.ToUpper(word) == upper`, for an ASCII `upper`.
 pub(crate) fn upper_is(word: &[u8], upper: &str) -> bool {
@@ -95,6 +119,20 @@ mod tests {
         assert!(!upper_is("ß".as_bytes(), "SS"));
         assert!(!upper_is("é".as_bytes(), "E"));
         assert!(!lower_is("É".as_bytes(), "e"));
+    }
+
+    #[test]
+    fn ascii_upper_is_ascii_only() {
+        assert!(ascii_upper_is(b"case", "CASE"));
+        assert!(ascii_upper_is(b"CaSe", "CASE"));
+        assert!(ascii_upper_is(b"", ""));
+        assert!(!ascii_upper_is(b"cases", "CASE"));
+        assert!(!ascii_upper_is(b"cas", "CASE"));
+        // Unicode simple case mapping would give CASE, BEGIN, TRIGGER.
+        assert!(!ascii_upper_is("caſe".as_bytes(), "CASE"));
+        assert!(!ascii_upper_is("begın".as_bytes(), "BEGIN"));
+        assert!(!ascii_upper_is("trıgger".as_bytes(), "TRIGGER"));
+        assert!(!ascii_upper_is(b"CASE\xff", "CASE"));
     }
 
     #[test]

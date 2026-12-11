@@ -60,6 +60,10 @@ func checkStatement(file, what string, st []sqlToken) error {
 		return nil
 	}
 	first := st[0]
+	// Unicode case mapping (commıt is a COMMIT), unlike SQLite: it only
+	// rejects more, since a word that is a keyword only under Unicode
+	// mapping is an identifier to SQLite, and a statement starting with
+	// it cannot be transaction control.
 	kw := strings.ToUpper(first.text)
 	kind := what
 	fail := func(t sqlToken, what, why string) error {
@@ -145,6 +149,14 @@ func pragmaValueText(st []sqlToken, idx int) string {
 // splitStatements splits tokens at top-level semicolons. Inside a
 // CREATE TRIGGER statement, semicolons between the body's BEGIN and
 // its matching END belong to the body.
+//
+// The words that decide structure (CREATE [TEMP|TEMPORARY] TRIGGER,
+// CASE, BEGIN, END) are compared with ASCII-only case folding, as
+// SQLite's tokenizer recognises keywords: to SQLite "caſe" (U+017F) is
+// an identifier, and taking it for CASE would let the body's END close
+// only that CASE and hide every later statement, COMMIT included, in
+// the body. checkStatement keeps Unicode folding, which there can only
+// reject more.
 func splitStatements(toks []sqlToken) [][]sqlToken {
 	var (
 		out       [][]sqlToken
@@ -183,7 +195,7 @@ func splitStatements(toks []sqlToken) [][]sqlToken {
 		if !isKeyword(toks, i) {
 			continue
 		}
-		switch strings.ToUpper(t.text) {
+		switch upperASCII(t.text) {
 		case "CASE":
 			depth++
 		case "BEGIN":
@@ -215,7 +227,7 @@ func isCreateTrigger(st []sqlToken) bool {
 		if t.kind != tokWord {
 			return false
 		}
-		words = append(words, strings.ToUpper(t.text))
+		words = append(words, upperASCII(t.text))
 	}
 	if len(words) < 2 || words[0] != "CREATE" {
 		return false
@@ -224,6 +236,18 @@ func isCreateTrigger(st []sqlToken) bool {
 		return true
 	}
 	return len(words) >= 3 && (words[1] == "TEMP" || words[1] == "TEMPORARY") && words[2] == "TRIGGER"
+}
+
+// upperASCII upper-cases the ASCII letters of s and keeps every other
+// byte, as SQLite does when it looks a word up as a keyword.
+func upperASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'a' <= c && c <= 'z' {
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // isKeyword reports whether the bare word at toks[i] is used as a

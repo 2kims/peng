@@ -63,6 +63,15 @@ All notable changes to peng are documented here. The format follows
   column declared `DATE`, `DATETIME` or `TIMESTAMP`, the error now shows the
   stored value (`("2026-03-03")`) instead of the driver's time conversion
   (`("2026-03-03 00:00:00 +0000 UTC")`).
+- SQLite: the migration validator no longer lets a `COMMIT` (or other
+  transaction control) after a trigger slip through when the trigger body
+  holds a word such as `caſe` or `begın` (with U+017F or U+0131). Unicode
+  case mapping read the word as `CASE` or `BEGIN`, so the validator lost
+  track of where the trigger ended and skipped every later statement;
+  on `up` such a `COMMIT` ended peng's transaction and the failed
+  migration stayed recorded as applied. `CREATE TRIGGER`, `CASE`, `BEGIN`
+  and `END` are now recognised in ASCII only, as SQLite does. A first
+  word such as `commıt` is still rejected as `COMMIT`.
 - `peng up --json` and `peng down --json` now exit 1 when a migration
   fails. The JSON on stdout is unchanged and still carries the error;
   before, the command exited 0.

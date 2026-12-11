@@ -70,7 +70,7 @@ const VALIDATOR: &[(&str, &[u8], Option<&str>)] = &[
     ("dir with space/2_b.down.sql", b"\xc5\xbfavepoint", Some("dir with space/2_b.down.sql:1: SAVEPOINT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control")),
     ("\u{fc}/\u{e4}:1.sql", b"relea\xc5\xbfe x", Some("\u{fc}/\u{e4}:1.sql:1: RELEASE is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control")),
     ("20260101000001_x.up.sql", b"comm\xc4\xb1t", Some("20260101000001_x.up.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control")),
-    ("m.up.sql", b"create tr\xc4\xb1gger t beg\xc4\xb1n select 1; comm\xc4\xb1t; end", None),
+    ("m.up.sql", b"create tr\xc4\xb1gger t beg\xc4\xb1n select 1; comm\xc4\xb1t; end", Some("m.up.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control")),
     ("m/1_a.up.sql", b"create trigger t begin select ca\xc5\xbfe end; end; commit", Some("m/1_a.up.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control")),
     ("dir with space/2_b.down.sql", b"CREATE TRIGGER BEGIN a; END; COMMIT", Some("dir with space/2_b.down.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control")),
     ("\u{fc}/\u{e4}:1.sql", b"CREATE TRIGGER t BEGIN SELECT begin END; COMMIT", None),

@@ -230,7 +230,11 @@ Lexing is byte-oriented:
 
 Statements split at `;`, except inside a trigger body (`CREATE [TEMP|TEMPORARY] TRIGGER … BEGIN … END`): there, `CASE … END` nests, and only an `END` at the start of a statement at nesting depth 0 closes the body. A word adjacent to `.` on either side is not a keyword.
 
-A statement whose first token is not a bare word passes. Otherwise, case-insensitively:
+Case folding comes in two kinds, chosen by what the comparison decides:
+- **Structure: ASCII only.** The words that decide where a statement or trigger body begins or ends (`CREATE`, `TEMP`, `TEMPORARY` and `TRIGGER` in the trigger head; `CASE`, `BEGIN` and `END` in the trigger statement) match when they equal the keyword after upper-casing ASCII letters only; every other byte must match itself. This is how SQLite's tokenizer recognises keywords, so `caſe` (U+017F), `begın` and `trıgger` (U+0131) are identifiers here as in SQLite. Unicode folding there would let `SELECT 1 AS caſe` open a CASE SQLite does not see; the body's `END` would close only that CASE, and every later statement, a `COMMIT` included, would be swallowed into the body unchecked.
+- **Rejection: Go's Unicode simple case mapping.** The first-word check below upper-cases with Go `strings.ToUpper` and PRAGMA names and values are lower-cased with `strings.ToLower` (Unicode 15.0.0): `ı` (U+0131) upper-cases to `I`, `ſ` (U+017F) to `S`, `İ` (U+0130) lower-cases to `i` and `K` (U+212A) to `k`; no other non-ASCII rune maps to ASCII, and invalid UTF-8 never matches. So `commıt` is rejected as `COMMIT` and `PRAGMA foreİgn_keys` as `PRAGMA foreign_keys`. This only rejects more than ASCII folding would: a word that is a keyword only under Unicode mapping is an identifier to SQLite, so the statement it starts is not the transaction control or PRAGMA it is rejected as (SQLite would fail it as a syntax error or, for a PRAGMA, ignore an unknown name). The one check that allows rather than rejects, `PRAGMA defer_foreign_keys` with a true value, cannot be widened by it either: a name that matches only under Unicode mapping names a PRAGMA SQLite ignores, and no true value (`on`, `1`, `true`, `yes`) contains `i` or `k`, so Unicode lower-casing accepts no value ASCII would not.
+
+A statement whose first token is not a bare word passes. Otherwise, case-insensitively (Unicode, above):
 
 | First word | Result |
 |---|---|
