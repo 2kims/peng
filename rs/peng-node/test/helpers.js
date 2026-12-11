@@ -11,10 +11,39 @@ const path = require('node:path')
 const peng = require('..')
 const { violations } = require('./schema')
 
+const cleanups = new WeakMap()
+
+/**
+ * Runs fn when test t ends. Steps run in reverse order of registration
+ * (t.after runs hooks in order), and every step runs even if an earlier
+ * one fails: on Windows a directory cannot be removed while a lock holder
+ * still has a file in it open or the process is still inside it.
+ */
+function defer (t, fn) {
+  let stack = cleanups.get(t)
+  if (!stack) {
+    stack = []
+    cleanups.set(t, stack)
+    t.after(async () => {
+      let first
+      while (stack.length) {
+        try {
+          await stack.pop()()
+        } catch (e) {
+          first ??= e
+        }
+      }
+      if (first) throw first
+    })
+  }
+  stack.push(fn)
+}
+
 /** A fresh temporary directory (symlinks resolved, as DSNs resolve them). */
 function tmpdir (t) {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'peng-node-')))
-  if (t) t.after(() => fs.rmSync(d, { recursive: true, force: true }))
+  // Retries: Windows releases a file handle shortly after it is closed.
+  if (t) defer(t, () => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   return d
 }
 
@@ -85,7 +114,7 @@ async function holdLock (t, dsn) {
     stdio: ['ignore', 'pipe', 'inherit']
   })
   const exited = new Promise(resolve => child.once('exit', resolve))
-  t.after(async () => {
+  defer(t, async () => {
     child.kill('SIGKILL')
     await exited
   })
@@ -102,6 +131,7 @@ async function holdLock (t, dsn) {
 
 module.exports = {
   peng,
+  defer,
   tmpdir,
   writeMigrations,
   valid,

@@ -8,7 +8,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const {
-  peng, tmpdir, writeMigrations, valid, ok, failed, sha256, simple, versions
+  peng, defer, tmpdir, writeMigrations, valid, ok, failed, sha256, simple, versions
 } = require('./helpers')
 
 test('engineInfo reports the bundled SQLite', () => {
@@ -284,7 +284,7 @@ test('a relative dir and baseDir resolve as the CLI resolves them', async t => {
   writeMigrations(path.join(base, 'mig'), [simple('1')])
   const cwd = process.cwd()
   process.chdir(base)
-  t.after(() => process.chdir(cwd))
+  defer(t, () => process.chdir(cwd))
   const o = { dsn: 'app.db', dir: 'mig' }
   const r = ok(await peng.up(o))
   assert.deepEqual(versions(r.applied), ['1'])
