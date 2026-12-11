@@ -1,0 +1,16 @@
+id: R-fk2
+title: FK-off snapshot keeps identifier bytes and survives a user column named rowid (Go and Rust)
+owns:
+  - "sqlite/foreign_keys_check.go"
+  - "sqlite/foreign_keys_check_test.go"
+  - "sqlite/fk_rowid_test.go"
+  - "rs/peng-sqlite/src/fk.rs"
+  - "rs/peng-sqlite/tests/engine_fk_*.rs"
+  - "corpus/scenarios/**"
+  - "corpus/MANIFEST"
+  - "CHANGELOG.md"
+  - "docs/rust-compat-contract.md"
+required_tests:
+  - 'peng-sqlite::.*'
+corpus_digest:
+  kinds: [scenario]
