@@ -1082,6 +1082,16 @@ fn a_path_that_is_not_utf8_is_opened_by_its_bytes() {
         .unwrap()
         .map(|e| e.unwrap().file_name().into_encoded_bytes())
         .collect();
+    if cfg!(windows) {
+        // Windows paths are UTF-16: Go and Rust both write U+FFFD for the
+        // byte, so both open the same file.
+        assert!(up.error.is_none(), "{:?}", up.error);
+        assert!(
+            dir.path().join("caf\u{fffd}").join("app.db").exists(),
+            "{names:?}"
+        );
+        return;
+    }
     assert!(
         !names
             .iter()

@@ -831,7 +831,39 @@ mod tests {
         assert!(crate::go_lossy_utf8(&got).starts_with("file:/srv/caf\u{fffd}/\u{fffd}.db?"));
         let p = parse_normalized_with(Os::Unix, b"file:/srv/caf\xe9/\xff.db?_txlock=immediate")
             .expect("parse");
-        assert_eq!(gopath::from_path(&p.path), b"/srv/caf\xe9/\xff.db");
+        // On Windows Go converts the path to UTF-16 byte by byte, each bad
+        // byte becoming U+FFFD; elsewhere the path is the bytes themselves.
+        let want: &[u8] = if cfg!(windows) {
+            "/srv/caf\u{fffd}/\u{fffd}.db".as_bytes()
+        } else {
+            b"/srv/caf\xe9/\xff.db"
+        };
+        assert_eq!(gopath::from_path(&p.path), want);
+
+        // The public entry points the engine opens through. (On Windows
+        // `/x` is joined to the working directory, so only the file name is
+        // compared.)
+        let raw = crate::normalize_dsn_bytes("file:/x/%ff.db", None).expect("normalize");
+        assert!(raw.windows(8).any(|w| w == b"\xff.db?_pr"), "{raw:?}");
+        assert_eq!(
+            crate::go_lossy_utf8(&raw),
+            crate::normalize_dsn("file:/x/%ff.db", None).expect("normalize")
+        );
+        let parsed = crate::parse_normalized_dsn_bytes(&raw).expect("parse");
+        let name = gopath::from_path(Path::new(parsed.path.file_name().expect("file name")));
+        let want: &[u8] = if cfg!(windows) {
+            "\u{fffd}.db".as_bytes()
+        } else {
+            b"\xff.db"
+        };
+        assert_eq!(name, want);
+        let mut a = b"a".to_vec();
+        a.extend_from_slice(if cfg!(windows) {
+            "\u{fffd}".as_bytes()
+        } else {
+            b"\xff"
+        });
+        assert_eq!(gopath::from_path(&crate::path_from_go_bytes(b"a\xff")), a);
     }
 
     #[test]

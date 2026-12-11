@@ -52,3 +52,4 @@ peng-sqlite/src/conn.rs:113:48: replace | with ^ in open  # equivalent: SQLITE_O
 peng-sqlite/src/conn.rs:123:52: replace | with ^ in open  # equivalent: SQLITE_OPEN_READ_WRITE and SQLITE_OPEN_CREATE have disjoint bits
 peng-sqlite/src/conn.rs:179:20: replace > with >= in open  # equivalent: with timeout 0 the handler gives up on its first call (ffi busy_wait), as SQLite does with no handler
 peng-sqlite/src/conn.rs:339:5: replace create_dir -> std::io::Result<()> with Ok(())  # cfg(not(unix)): not compiled on Linux; the engine tests open <dir>/db/app.db, which needs it, on Windows CI
+peng-core/src/source.rs:127:41: replace && with || in check_id  # equivalent: the id round-trips through parse only as a whole, so a matching version forces a matching name and the reverse
