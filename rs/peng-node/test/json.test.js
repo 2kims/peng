@@ -112,11 +112,14 @@ test('argument checks match index.d.ts', async t => {
   }
 
   // Bytes: every ArrayBufferView is taken byte-exact.
+  // A short Buffer is a view into Node's shared pool, so each slice starts
+  // at the Buffer's own byteOffset.
   const text = Buffer.from('CREATE TABLE v (x);\n')
+  const select = Buffer.from('SELECT 1;\n\n')
   const views = [
     new Uint8Array(text),
     new DataView(text.buffer.slice(text.byteOffset, text.byteOffset + text.length)),
-    new Uint16Array(Buffer.from('SELECT 1;\n\n').buffer.slice(0, 10))
+    new Uint16Array(select.buffer.slice(select.byteOffset, select.byteOffset + 10))
   ]
   for (const v of views) ok(peng.validate('v', v))
   const st = ok(await peng.up({

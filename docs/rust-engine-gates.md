@@ -175,6 +175,25 @@ Every list is new in this PR.
     - the Go-driven fuzz: 20 minutes, 9.0 million executions, no
       difference.
 
+- **Runs two and three** (a38968a and 0148968) found the rest:
+  - Shards 5 and 6 had been lost to runner shutdowns, not to disk space.
+    Some mutants stop a loop advancing while it appends to a buffer, and
+    the test then allocates until the runner dies, before cargo-mutants'
+    timeout. Test processes are now capped at 8 GiB of address space, so
+    the allocation fails and the mutant is caught.
+  - Shard 6, now completing, found 11 `peng-sqlite` misses in `lib.rs` and
+    `conn.rs`. New tests catch 5. Four are equivalent or `cfg(not(unix))`
+    and are allowed. Two are `fmt::Debug` impls, which the exclusion was
+    meant to skip.
+  - Shard 0 found a mutant of a planted-fault guard in `fkenc.rs`. It is
+    excluded with the other `faults::active` mutants.
+- **Clean run** at 46bd391 (run 48802782484), every job passing:
+  - `cargo mutants`: 1,749 mutants, 1,584 caught, 58 timed out, 62
+    unviable. The 45 missed are all in `rs/mutants.allow`.
+  - token soup at 2M cases;
+  - Go-driven differential fuzz for 30 minutes, 5.15 million executions;
+  - 2,000 differential sequences, release build.
+
 ### After merge (accepted by the user on 2026-12-11)
 
 **Three consecutive clean nightly fuzz and mutation runs.** The
