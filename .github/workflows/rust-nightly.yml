@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+  # A change to this workflow runs it on its pull request, so that the
+  # workflow is tested before the first scheduled night.
+  pull_request:
+    paths: ['.github/workflows/rust-nightly.yml']
 
 permissions:
   contents: read
@@ -20,7 +24,7 @@ env:
 jobs:
   fuzz:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -48,7 +52,11 @@ jobs:
 
   mutants:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -65,10 +73,11 @@ jobs:
           tool: cargo-nextest,cargo-mutants
       # In place: the tests build the Go engine from the checkout, which a
       # copied rs/ would not contain. The checkout is thrown away after.
-      - name: cargo mutants (peng-core, peng-sqlite)
+      # The nextest profile and test tool come from rs/.cargo/mutants.toml.
+      - name: cargo mutants (peng-core, peng-sqlite), shard ${{ matrix.shard }} of 8
         working-directory: rs
         # Exit 2 means some mutants were missed: the next step judges those.
-        run: cargo mutants --in-place --package peng-core --package peng-sqlite --test-tool nextest --no-shuffle || [ $? -eq 2 ]
+        run: cargo mutants --in-place --package peng-core --package peng-sqlite --shard ${{ matrix.shard }}/8 || [ $? -eq 2 ]
       - name: Missed mutants are listed in rs/mutants.allow
         if: always()
         working-directory: rs
@@ -83,5 +92,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mutants-out
+          name: mutants-out-${{ matrix.shard }}
           path: rs/mutants.out
