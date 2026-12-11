@@ -226,6 +226,11 @@ const REJECTED: &[&str] = &[
 proptest! {
     #![proptest_config(ProptestConfig {
         failure_persistence: None,
+        // prop_assume rejects about 0.5% of cases (a random trailer can make
+        // a rejected statement acceptable). The default limit, a fixed 1024,
+        // is hit near 200,000 cases (PROPTEST_CASES in the nightly run), so
+        // allow up to 10% of the case count.
+        max_global_rejects: (ProptestConfig::default().cases / 10).max(1024),
         ..ProptestConfig::default()
     })]
 

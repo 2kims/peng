@@ -198,6 +198,32 @@ mod tests {
     }
 
     #[test]
+    fn exact_message_categories_are_contract_4_1() {
+        let exact = [
+            Category::MigrationPair,
+            Category::OutOfOrder,
+            Category::EmptyMigration,
+            Category::Validation,
+            Category::Directive,
+            Category::MissingFiles,
+            Category::DsnInvalid,
+            Category::DatabaseNotFound,
+        ];
+        for c in Category::ALL {
+            assert_eq!(c.message_is_exact(), exact.contains(&c), "{c}");
+        }
+    }
+
+    #[test]
+    fn display_shows_the_name_and_the_message() {
+        for c in Category::ALL {
+            assert_eq!(c.to_string(), c.as_str());
+        }
+        let e = Error::new(Category::Validation, "f.sql:1: x");
+        assert_eq!(e.to_string(), "f.sql:1: x");
+    }
+
+    #[test]
     fn wrap_prepends_like_go() {
         let e = Error::new(Category::Validation, "f.sql:1: x").wrap("apply 1_a");
         assert_eq!(e.message, "apply 1_a: f.sql:1: x");

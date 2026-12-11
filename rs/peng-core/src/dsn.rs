@@ -730,6 +730,63 @@ mod tests {
         assert_eq!(path_of(&got), link.join("file").join("sub").join("app.db"));
     }
 
+    /// The directory `getwd` returned names the process working directory.
+    fn same_dir(a: &Path, b: &Path) -> bool {
+        match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn getwd_names_the_working_directory() {
+        let got = gopath::to_path(&getwd().expect("getwd"));
+        assert!(got.is_absolute(), "{got:?}");
+        assert!(same_dir(&got, Path::new(".")), "{got:?}");
+    }
+
+    /// Run by `getwd_uses_pwd_only_when_it_names_the_working_directory` in
+    /// a child process whose `$PWD` and working directory it chooses; a
+    /// no-op in a normal run.
+    #[test]
+    fn getwd_child() {
+        if let Some(want) = std::env::var_os("PENG_CORE_GETWD_WANT") {
+            assert_eq!(
+                gopath::to_path(&getwd().expect("getwd")),
+                PathBuf::from(want)
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn getwd_uses_pwd_only_when_it_names_the_working_directory() {
+        let tmp = TempDir::new();
+        let real = tmp.path().join("real");
+        let link = tmp.path().join("link");
+        std::fs::create_dir(&real).expect("mkdir");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let child = |pwd: &Path, want: &Path| {
+            let out = std::process::Command::new(std::env::current_exe().expect("exe"))
+                .args(["--exact", "dsn::tests::getwd_child", "--nocapture"])
+                .current_dir(&real)
+                .env("PWD", pwd)
+                .env("PENG_CORE_GETWD_WANT", want)
+                .output()
+                .expect("run child");
+            assert!(
+                out.status.success(),
+                "PWD={pwd:?}: {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        // $PWD names the working directory through a symlink: Go keeps it.
+        child(&link, &link);
+        // $PWD names another directory: Go ignores it.
+        child(tmp.path(), &real);
+    }
+
     #[test]
     fn normalize_relative_to_the_working_directory_without_base() {
         let cwd = getwd().expect("getwd");
@@ -939,6 +996,9 @@ mod tests {
         assert!(!go_lower_has_prefix(b"sqlite", b"sqlite:"));
         assert!(!go_lower_has_prefix(b"sql\xffite:", b"sqlite:"));
         assert!(!go_lower_has_prefix("sql\u{131}te:".as_bytes(), b"sqlite:"));
+        // A non-ASCII rune whose low byte is an ASCII letter (U+0173 ends
+        // in 0x73, `s`) is not that letter.
+        assert!(!go_lower_has_prefix("\u{173}qlite:".as_bytes(), b"sqlite:"));
         for c in ['\u{1c}', '\u{1f}', '\u{200b}', '\u{feff}', 'x'] {
             assert!(!is_go_space(c), "{c:?}");
         }
