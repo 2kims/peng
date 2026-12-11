@@ -1,0 +1,14 @@
+id: R-mt
+title: tests for the mutants the first nightly cargo-mutants run missed
+owns:
+  - "rs/peng-core/src/dsn.rs"
+  - "rs/peng-core/src/dsn/**"
+  - "rs/peng-core/src/gofmt.rs"
+  - "rs/peng-core/src/source.rs"
+  - "rs/peng-core/src/error.rs"
+  - "rs/peng-core/tests/mt_*.rs"
+  - "rs/peng-sqlite/src/**"
+  - "rs/peng-sqlite/tests/mt_*.rs"
+required_tests:
+  - 'peng-core::.*'
+  - 'peng-sqlite::.*'

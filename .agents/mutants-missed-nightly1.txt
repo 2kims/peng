@@ -1,0 +1,79 @@
+peng-core/src/dsn.rs:207:30: replace match guard c.is_ascii() with true in go_lower_has_prefix
+peng-core/src/dsn.rs:218:5: replace getwd -> Result<Vec<u8>, Error> with Ok(vec![])
+peng-core/src/dsn.rs:218:5: replace getwd -> Result<Vec<u8>, Error> with Ok(vec![0])
+peng-core/src/dsn.rs:218:5: replace getwd -> Result<Vec<u8>, Error> with Ok(vec![1])
+peng-core/src/dsn.rs:225:26: replace == with != in getwd
+peng-core/src/dsn.rs:226:26: replace == with != in getwd
+peng-core/src/dsn/gopath.rs:117:35: replace && with || in is_abs
+peng-core/src/dsn/gopath.rs:167:22: replace < with <= in LazyBuf<'_>::append
+peng-core/src/dsn/gopath.rs:176:14: replace < with <= in LazyBuf<'_>::append
+peng-core/src/dsn/gopath.rs:204:20: replace > with >= in clean
+peng-core/src/dsn/gopath.rs:311:37: replace && with || in join
+peng-core/src/dsn/gopath.rs:311:73: replace == with != in join
+peng-core/src/dsn/gopath.rs:409:17: replace < with <= in walk_symlinks
+peng-core/src/dsn/gopath.rs:410:21: replace < with <= in walk_symlinks
+peng-core/src/dsn/gopath.rs:419:33: replace == with != in walk_symlinks
+peng-core/src/dsn/gopath.rs:419:48: replace && with || in walk_symlinks
+peng-core/src/dsn/gopath.rs:419:87: replace == with != in walk_symlinks
+peng-core/src/dsn/gopath.rs:423:40: delete ! in walk_symlinks
+peng-core/src/dsn/gopath.rs:430:28: replace match guard &dest[r + 1..] != b".." with false in walk_symlinks
+peng-core/src/dsn/gopath.rs:430:28: replace match guard &dest[r + 1..] != b".." with true in walk_symlinks
+peng-core/src/dsn/gopath.rs:430:36: replace + with - in walk_symlinks
+peng-core/src/dsn/gopath.rs:430:36: replace + with * in walk_symlinks
+peng-core/src/dsn/gopath.rs:430:43: replace != with == in walk_symlinks
+peng-core/src/dsn/gopath.rs:432:35: replace > with < in walk_symlinks
+peng-core/src/dsn/gopath.rs:432:35: replace > with == in walk_symlinks
+peng-core/src/dsn/gopath.rs:432:35: replace > with >= in walk_symlinks
+peng-core/src/dsn/gopath.rs:450:38: replace < with > in walk_symlinks
+peng-core/src/dsn/gopath.rs:458:22: replace += with -= in walk_symlinks
+peng-core/src/dsn/gopath.rs:458:22: replace += with *= in walk_symlinks
+peng-core/src/dsn/gopath.rs:459:25: replace > with == in walk_symlinks
+peng-core/src/dsn/gopath.rs:459:25: replace > with >= in walk_symlinks
+peng-core/src/dsn/gopath.rs:463:27: replace && with || in walk_symlinks
+peng-core/src/dsn/gopath.rs:463:30: delete ! in walk_symlinks
+peng-core/src/dsn/gopath.rs:469:14: replace > with < in walk_symlinks
+peng-core/src/dsn/gopath.rs:469:14: replace > with == in walk_symlinks
+peng-core/src/dsn/gopath.rs:469:14: replace > with >= in walk_symlinks
+peng-core/src/dsn/gopath.rs:471:26: replace < with <= in walk_symlinks
+peng-core/src/dsn/gopath.rs:471:26: replace < with == in walk_symlinks
+peng-core/src/dsn/gopath.rs:471:26: replace < with > in walk_symlinks
+peng-core/src/dsn/gopath.rs:471:39: replace && with || in walk_symlinks
+peng-core/src/dsn/gopath.rs:472:19: replace + with - in walk_symlinks
+peng-core/src/dsn/gopath.rs:472:19: replace + with * in walk_symlinks
+peng-core/src/dsn/gopath.rs:500:5: replace last_sep_after -> Option<usize> with None
+peng-core/src/dsn/gopath.rs:500:5: replace last_sep_after -> Option<usize> with Some(0)
+peng-core/src/dsn/gopath.rs:508:5: replace to_norm -> Option<Vec<u8>> with None
+peng-core/src/dsn/gopath.rs:51:9: replace || with && in volume_name_len
+peng-core/src/dsn/gopath.rs:517:24: replace || with && in to_norm
+peng-core/src/dsn/gopath.rs:517:32: replace == with != in to_norm
+peng-core/src/dsn/gopath.rs:517:40: replace || with && in to_norm
+peng-core/src/dsn/gopath.rs:517:48: replace == with != in to_norm
+peng-core/src/dsn/gopath.rs:522:49: replace == with != in to_norm
+peng-core/src/dsn/gopath.rs:523:39: replace + with - in to_norm
+peng-core/src/dsn/gopath.rs:523:39: replace + with * in to_norm
+peng-core/src/dsn/gopath.rs:523:47: replace == with != in to_norm
+peng-core/src/dsn/gopath.rs:544:5: replace norm_base -> Option<Vec<u8>> with None
+peng-core/src/error.rs:103:9: replace <impl fmt::Display for Category>::fmt -> fmt::Result with Ok(Default::default())
+peng-core/src/error.rs:182:9: replace <impl fmt::Display for Error>::fmt -> fmt::Result with Ok(Default::default())
+peng-core/src/error.rs:87:9: replace Category::message_is_exact -> bool with false
+peng-core/src/error.rs:87:9: replace Category::message_is_exact -> bool with true
+peng-core/src/faults.rs:111:5: replace active -> bool with false
+peng-core/src/faults.rs:111:5: replace active -> bool with true
+peng-core/src/gofmt.rs:108:25: replace < with <= in format_float_g
+peng-core/src/gofmt.rs:149:44: replace + with - in shortest_digits
+peng-core/src/gofmt.rs:149:44: replace + with * in shortest_digits
+peng-core/src/gofmt.rs:151:20: replace == with != in shortest_digits
+peng-core/src/gofmt.rs:52:16: replace < with <= in escape_rune
+peng-core/src/gofmt.rs:53:16: replace < with <= in escape_rune
+peng-core/src/gofmt.rs:88:21: replace > with >= in format_float_g
+peng-core/src/source.rs:245:5: replace join_bytes -> Vec<u8> with vec![]
+peng-core/src/source.rs:245:5: replace join_bytes -> Vec<u8> with vec![0]
+peng-core/src/source.rs:245:5: replace join_bytes -> Vec<u8> with vec![1]
+peng-core/src/source.rs:318:33: replace && with || in windows_path::join
+peng-core/src/source.rs:341:39: replace > with >= in windows_path::clean
+peng-core/src/source.rs:386:13: replace || with && in windows_path::volume_name_len
+peng-core/src/source.rs:448:16: replace > with >= in clean_with
+peng-core/src/source.rs:535:27: replace < with <= in LazyBuf<'_>::append
+peng-core/src/source.rs:535:27: replace < with == in LazyBuf<'_>::append
+peng-core/src/source.rs:535:27: replace < with > in LazyBuf<'_>::append
+peng-core/src/source.rs:544:19: replace < with <= in LazyBuf<'_>::append
