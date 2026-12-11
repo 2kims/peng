@@ -132,13 +132,15 @@ pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
     let open_err = |e: &rusqlite::Error| {
         sqlite_error(
             Category::Bookkeeping,
-            &format!("peng/sqlite: open {}", path.display()),
+            &format!("peng/sqlite: open {}", peng_core::go_path_string(path)),
             e,
         )
     };
-    let uri = sqlite_uri(&m.normalized_dsn);
-    let db = Connection::open_with_flags(&uri, flags)
-        .map_err(|e| open_err(&without_uri_suffix(e, &uri)))?;
+    // The URI keeps the path's bytes (contract 5.9): on Unix a name that is
+    // not UTF-8 opens the file Go opens, not a lossily renamed one.
+    let uri = sqlite_uri(&m.normalized_bytes);
+    let db = Connection::open_with_flags(peng_core::path_from_go_bytes(&uri), flags)
+        .map_err(|e| open_err(&without_uri_suffix(e, &String::from_utf8_lossy(&uri))))?;
     let cancel = m.options.cancel.clone();
     let interrupt = cancel
         .as_ref()
@@ -159,7 +161,7 @@ pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
         exec_script(&conn, &sql).map_err(|f| {
             exec_error(
                 Category::Bookkeeping,
-                &format!("peng/sqlite: open {}", path.display()),
+                &format!("peng/sqlite: open {}", peng_core::go_path_string(path)),
                 f,
             )
         })?;
@@ -172,7 +174,7 @@ pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
             .map_err(|e| {
                 sqlite_error(
                     Category::Bookkeeping,
-                    &format!("peng/sqlite: open {}", path.display()),
+                    &format!("peng/sqlite: open {}", peng_core::go_path_string(path)),
                     &e,
                 )
             })?;
@@ -186,7 +188,7 @@ pub(crate) fn open(m: &Migrator, create: bool) -> Result<Option<Conn>, Error> {
     exec_script(&conn, b"select 1").map_err(|f| {
         exec_error(
             Category::Bookkeeping,
-            &format!("peng/sqlite: open {}", path.display()),
+            &format!("peng/sqlite: open {}", peng_core::go_path_string(path)),
             f,
         )
     })?;
@@ -356,20 +358,21 @@ fn without_uri_suffix(e: rusqlite::Error, uri: &str) -> rusqlite::Error {
     }
 }
 
-pub(crate) fn sqlite_uri(normalized: &str) -> String {
-    let Some((path, query)) = normalized.split_once('?') else {
-        return normalized.to_owned();
+pub(crate) fn sqlite_uri(normalized: &[u8]) -> Vec<u8> {
+    let Some(q) = normalized.iter().position(|&c| c == b'?') else {
+        return normalized.to_vec();
     };
-    let mut out = String::with_capacity(normalized.len());
-    out.push_str(path);
-    let mut sep = '?';
-    for param in query.split('&') {
-        if param.is_empty() || param.starts_with('_') {
+    let (path, query) = (&normalized[..q], &normalized[q + 1..]);
+    let mut out = Vec::with_capacity(normalized.len());
+    out.extend_from_slice(path);
+    let mut sep = b'?';
+    for param in query.split(|&c| c == b'&') {
+        if param.is_empty() || param.starts_with(b"_") {
             continue;
         }
         out.push(sep);
-        out.push_str(param);
-        sep = '&';
+        out.extend_from_slice(param);
+        sep = b'&';
     }
     out
 }

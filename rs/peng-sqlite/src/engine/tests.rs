@@ -69,6 +69,7 @@ fn migrator_with(
     );
     normalized.push_str(uri_params);
     Migrator {
+        normalized_bytes: normalized.clone().into_bytes(),
         normalized_dsn: normalized,
         db: ParsedDsn {
             path,
@@ -245,10 +246,15 @@ fn txlock_and_pragmas_applied() {
 
     // SQLite URI parameters reach SQLite; the `_` ones do not.
     assert_eq!(
-        sqlite_uri("file:/a%3Fb.db?_pragma=x%28%29&cache=private&_txlock=immediate&vfs=v"),
-        "file:/a%3Fb.db?cache=private&vfs=v"
+        sqlite_uri(b"file:/a%3Fb.db?_pragma=x%28%29&cache=private&_txlock=immediate&vfs=v"),
+        b"file:/a%3Fb.db?cache=private&vfs=v"
     );
-    assert_eq!(sqlite_uri("file:/a.db?_txlock=immediate"), "file:/a.db");
+    assert_eq!(sqlite_uri(b"file:/a.db?_txlock=immediate"), b"file:/a.db");
+    // A path that is not UTF-8 keeps its bytes (contract 5.9).
+    assert_eq!(
+        sqlite_uri(b"file:/caf\xe9/a.db?_txlock=immediate"),
+        b"file:/caf\xe9/a.db"
+    );
     let m = migrator_with(
         dir.path(),
         Vec::new(),
@@ -1056,4 +1062,45 @@ fn detach_cancel_unregisters_the_connection() {
     assert_eq!(registered(&token), 1);
     drop(c);
     assert_eq!(registered(&token), 0);
+}
+
+// Contract 5.9: the engine opens the path Go opens, byte for byte. A file
+// system that takes the name (Linux) gets the same bytes; one that does not
+// (APFS) refuses it. The engine never opens a lossily renamed path.
+#[test]
+fn a_path_that_is_not_utf8_is_opened_by_its_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let dsn = format!("file:{}/caf%e9/app.db", dir.path().display());
+    let m = Migrator::new(&dsn, VecSource(Vec::new()), Options::default()).unwrap();
+    assert!(
+        m.normalized_dsn().contains("caf\u{fffd}/app.db"),
+        "{}",
+        m.normalized_dsn()
+    );
+    let up = m.up();
+    let names: Vec<Vec<u8>> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_encoded_bytes())
+        .collect();
+    assert!(
+        !names
+            .iter()
+            .any(|n| n.starts_with("caf\u{fffd}".as_bytes())),
+        "lossy path created: {names:?}"
+    );
+    // Whether this file system takes a name that is not UTF-8.
+    let probe = tempfile::tempdir().unwrap();
+    let takes_bytes =
+        std::fs::create_dir(probe.path().join(peng_core::path_from_go_bytes(b"x\xe9"))).is_ok();
+    if takes_bytes {
+        assert!(up.error.is_none(), "{:?}", up.error);
+        assert!(names.iter().any(|n| n == b"caf\xe9"), "{names:?}");
+        assert!(
+            dir.path()
+                .join(peng_core::path_from_go_bytes(b"caf\xe9/app.db"))
+                .exists()
+        );
+    } else {
+        assert!(up.error.is_some());
+    }
 }

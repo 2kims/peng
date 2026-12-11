@@ -77,7 +77,7 @@ pub(crate) fn acquire(
                 &component,
                 format!(
                     "peng/sqlite: create lock directory: mkdir {}: {e}",
-                    component.display()
+                    peng_core::go_path_string(&component)
                 ),
                 false,
             )
@@ -109,8 +109,8 @@ fn try_once(sidecar: &Path) -> Result<Option<File>, Error> {
             sidecar,
             format!(
                 "peng/sqlite: lock {}: open {}: {e}",
-                sidecar.display(),
-                sidecar.display()
+                peng_core::go_path_string(sidecar),
+                peng_core::go_path_string(sidecar)
             ),
             false,
         )
@@ -120,7 +120,10 @@ fn try_once(sidecar: &Path) -> Result<Option<File>, Error> {
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(lock_error(
             sidecar,
-            format!("peng/sqlite: lock {}: {e}", sidecar.display()),
+            format!(
+                "peng/sqlite: lock {}: {e}",
+                peng_core::go_path_string(sidecar)
+            ),
             false,
         )),
     }
@@ -191,13 +194,16 @@ fn wait_error(sidecar: &Path, cancelled: bool) -> Error {
     };
     lock_error(
         sidecar,
-        format!("peng/sqlite: waiting for lock {}: {why}", sidecar.display()),
+        format!(
+            "peng/sqlite: waiting for lock {}: {why}",
+            peng_core::go_path_string(sidecar)
+        ),
         cancelled,
     )
 }
 
 fn lock_error(sidecar: &Path, message: String, cancelled: bool) -> Error {
-    let path = sidecar.to_string_lossy().into_owned();
+    let path = peng_core::go_path_string(sidecar);
     Error::new(Category::Lock, message).with(|f| {
         f.path = Some(path);
         f.cancelled = Some(cancelled);

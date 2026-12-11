@@ -129,3 +129,15 @@ test('argument checks match index.d.ts', async t => {
   assert.deepEqual(versions(st.applied), ['1'])
   failed(peng.validate('v', new Uint8Array(Buffer.from('BEGIN;'))), 'validation')
 })
+
+test('a migration id a directory could not hold is refused before any migration runs', async t => {
+  const dsn = path.join(tmpdir(t), 'db')
+  const up = Buffer.from('CREATE TABLE t (x);\n')
+  const down = Buffer.from('DROP TABLE t;\n')
+  for (const [version, name] of [['v2', 'm'], ['1', 'add-col'], ['1_2', 'm']]) {
+    const r = failed(await peng.up({ dsn, migrations: [{ version: '1', name: 'ok', up, down }, { version, name, up, down }] }), 'migration_pair')
+    assert.equal(r.error.version, version)
+    assert.equal(r.error.name, name)
+    assert.deepEqual(r.applied, [])
+  }
+})

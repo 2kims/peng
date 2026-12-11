@@ -7,7 +7,7 @@
 //! `String` replaces each such byte with U+FFFD, as Go's `encoding/json`
 //! does when the Go engine reports the DSN.
 
-mod gopath;
+pub(crate) mod gopath;
 mod goquery;
 
 use std::path::Path;
@@ -33,14 +33,22 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::new(Category::DsnInvalid, message)
 }
 
-/// Contract 5.9.
+/// Contract 5.9, as reported: bytes that are not UTF-8 are replaced as
+/// Go's `encoding/json` replaces them.
 pub(crate) fn normalize(dsn: &str, base_dir: Option<&Path>) -> Result<String, Error> {
+    normalize_bytes(dsn, base_dir).map(|b| crate::go_lossy_utf8(&b))
+}
+
+/// Contract 5.9, as Go's string holds it: on Unix a working directory or a
+/// `%XX` escape that is not UTF-8 keeps its bytes, so the engine opens and
+/// locks the file Go opens.
+pub(crate) fn normalize_bytes(dsn: &str, base_dir: Option<&Path>) -> Result<Vec<u8>, Error> {
     let base = base_dir.filter(|b| !b.as_os_str().is_empty());
     let base = match base {
         Some(b) => gopath::from_path(b),
         None => getwd()?,
     };
-    normalize_with(NATIVE, dsn, &base).map(|b| crate::go_lossy_utf8(&b))
+    normalize_with(NATIVE, dsn, &base)
 }
 
 /// `NormalizeDSN` for a path flavor, with the base directory already
@@ -233,23 +241,27 @@ fn getwd() -> Result<Vec<u8>, Error> {
 
 /// Contract 5.9, D-R8: the path as Go's `Path` returns it, the `_pragma`
 /// values in the modernc driver's order and the `_txlock` mode.
-pub(crate) fn parse_normalized(normalized: &str) -> Result<ParsedDsn, Error> {
+pub(crate) fn parse_normalized(normalized: impl AsRef<[u8]>) -> Result<ParsedDsn, Error> {
     parse_normalized_with(NATIVE, normalized)
 }
 
-fn parse_normalized_with(os: Os, normalized: &str) -> Result<ParsedDsn, Error> {
-    let Some(rest) = normalized.strip_prefix("file:") else {
+fn parse_normalized_with(os: Os, normalized: impl AsRef<[u8]>) -> Result<ParsedDsn, Error> {
+    let normalized = normalized.as_ref();
+    let Some(rest) = normalized.strip_prefix(b"file:") else {
         return Err(invalid(format!(
             "peng/sqlite: DSN is not normalized (want file:...): {}",
-            gofmt::quote(normalized.as_bytes())
+            gofmt::quote(normalized)
         )));
     };
-    let (p, query) = rest.split_once('?').unwrap_or((rest, ""));
-    let decoded = goquery::unescape(p.as_bytes(), Mode::PathSegment)
+    let (p, query) = match rest.iter().position(|&c| c == b'?') {
+        Some(i) => (&rest[..i], &rest[i + 1..]),
+        None => (rest, &b""[..]),
+    };
+    let decoded = goquery::unescape(p, Mode::PathSegment)
         .map_err(|e| invalid(format!("peng/sqlite: decode path: {e}")))?;
     let path = gopath::to_path(&gopath::from_slash(os, &decoded));
 
-    let params = goquery::parse_query(query.as_bytes())
+    let params = goquery::parse_query(query)
         .map_err(|e| invalid(format!("peng/sqlite: parse DSN parameters: {e}")))?;
     let mut pragmas = Vec::new();
     let mut later: Vec<(Vec<u8>, (String, String))> = Vec::new();
@@ -798,6 +810,31 @@ mod tests {
     }
 
     #[test]
+    fn reports_replace_each_bad_byte_of_a_path_like_go() {
+        // Go: one U+FFFD per byte that does not start valid UTF-8, where
+        // Rust's to_string_lossy would write one per bad sequence.
+        let p = gopath::to_path(b"/tmp/x\xe2\x82/a\xff.db");
+        assert_eq!(
+            crate::go_path_string(&p),
+            "/tmp/x\u{fffd}\u{fffd}/a\u{fffd}.db"
+        );
+        #[cfg(unix)]
+        assert_ne!(p.to_string_lossy(), crate::go_path_string(&p));
+    }
+
+    #[test]
+    fn normalized_bytes_keep_a_path_that_is_not_utf8() {
+        // Go's string keeps a %XX escape's byte and a working directory's
+        // bytes; only the reported DSN is lossy.
+        let got = normalize_with(Os::Unix, "file:%ff.db", b"/srv/caf\xe9").expect("normalize");
+        assert!(got.starts_with(b"file:/srv/caf\xe9/\xff.db?"), "{got:?}");
+        assert!(crate::go_lossy_utf8(&got).starts_with("file:/srv/caf\u{fffd}/\u{fffd}.db?"));
+        let p = parse_normalized_with(Os::Unix, b"file:/srv/caf\xe9/\xff.db?_txlock=immediate")
+            .expect("parse");
+        assert_eq!(gopath::from_path(&p.path), b"/srv/caf\xe9/\xff.db");
+    }
+
+    #[test]
     fn parse_normalized_takes_the_path_like_go() {
         let p = parse_normalized_with(Os::Unix, "file:/a/b%20c%3F%23%25.db?_txlock=immediate")
             .expect("parse");
@@ -928,7 +965,7 @@ mod tests {
             ("Exclusive", TxLock::Exclusive),
             ("", TxLock::Deferred),
         ] {
-            let p = parse_normalized(&format!("file:/x.db?_txlock={v}")).expect(v);
+            let p = parse_normalized(format!("file:/x.db?_txlock={v}")).expect(v);
             assert_eq!(p.txlock, want, "{v:?}");
         }
         assert_eq!(
@@ -960,7 +997,7 @@ mod tests {
             "_",
         ] {
             let e =
-                parse_normalized(&format!("file:/x.db?{key}=1&_txlock=immediate")).expect_err(key);
+                parse_normalized(format!("file:/x.db?{key}=1&_txlock=immediate")).expect_err(key);
             assert_eq!(e.category, Category::DsnInvalid, "{key}");
             assert_eq!(
                 e.message,

@@ -187,6 +187,7 @@ CREATE TABLE IF NOT EXISTS main.peng_seeds (
   - two pairs with the same version: `migrations <v>_<a> and <v>_<b> share version <v> (every migration needs its own version)` where `a < b` (`migration_pair`, `other_name` = b);
   - missing up: `migration <v>_<n> is missing its .up.sql file`;
   - missing down: `migration <v>_<n> is missing its .down.sql file (every migration must have both files)`.
+- Migrations that do not come from a directory (in-memory and embedded sources of the Rust engine) must have an id a directory could hold: the version `\d+` and the name `[a-zA-Z0-9_]+`, so that `<version>_<name>.up.sql` parses back to the same version and name. Each is checked in the order given, before pairing; the first that is not fails collection, so no migration runs: `migration "<version>_<name>" is not a valid migration id: the version must be ASCII digits and the name ASCII letters, digits and underscores, as in <version>_<name>.up.sql` (`migration_pair`, `version`, `name`; the id is quoted with Go `%q`). The Go engine has no such sources.
 - Bodies are the exact file bytes: no trimming, no newline or BOM normalization, no UTF-8 validation.
 - Labels (used in messages as `<file>`): Go `filepath.Join(dir, filename)`, which cleans the path (`./m//x` becomes `m/x`; a trailing separator is dropped). Embedded migrations use `<version>_<name>.up.sql` / `.down.sql` as labels.
 - Order: ascending byte-wise comparison of `version` (`"10" < "9"`).
@@ -278,6 +279,8 @@ Normalization (`normalize-dsn`):
 - Normalizing a normalized DSN returns it unchanged, except on Windows for UNC paths (`\\host\share\x.db` → `file://host/share/x.db`, which re-normalizes as a `file://` DSN), as in Go.
 
 Parameters the Rust engine honours (D-R8): `_pragma=<name>(<value>)` applied on every connection as the statement `pragma <value>`, in the modernc driver's order: values whose trimmed, lower-cased text starts with `busy_timeout` first, then the rest sorted by their trimmed, lower-cased text (not DSN order); `_txlock=deferred|immediate|exclusive` (any case; empty means a plain deferred `BEGIN`, as the Go driver does) selects the BEGIN mode; keys starting with `_time_` are accepted and ignored; any other key starting with `_` (including the Go driver's `_timezone`, `_inttotime`, `_texttotime`) fails as `dsn_invalid` in the Rust engine, and so does a `_pragma` value that is not `name(arg)` (for example `foreign_keys=1`, which the Go driver would run verbatim). (The Go engine passes parameters to its driver; the corpus only uses the supported ones.)
+
+Paths that are not UTF-8: on Unix, Go's string keeps a working directory's bytes and a `%XX` escape's byte, and the engine opens, creates and locks that path byte for byte. Only reports (the `normalize-dsn` output, `path` fields, messages) replace such bytes as section 2 describes. On Windows both engines get paths as UTF-16 and convert them the same way.
 
 Opening: up/down create the directory (0755) and the file; status/drift open the existing file read-write without creating it (as Go's `mode=rw` read pool: a hot journal left by a crashed writer is rolled back, and the DSN `_pragma`s run as on any connection), never write bookkeeping, and, if the file does not exist, report every migration pending (drift: no issues) without creating anything.
 

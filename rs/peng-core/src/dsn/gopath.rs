@@ -375,9 +375,11 @@ pub(crate) fn to_path(bytes: &[u8]) -> PathBuf {
         use std::os::unix::ffi::OsStrExt;
         PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
     }
+    // Go converts a path string to UTF-16 rune by rune, so each byte that
+    // does not start valid UTF-8 becomes its own U+FFFD.
     #[cfg(not(unix))]
     {
-        PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+        PathBuf::from(crate::go_lossy_utf8(bytes))
     }
 }
 

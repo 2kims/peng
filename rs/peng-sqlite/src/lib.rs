@@ -211,7 +211,10 @@ pub struct DriftReport {
 
 /// Runs migrations from one source against one database file.
 pub struct Migrator {
+    /// As reported (lossy UTF-8, as Go's JSON writes it).
     pub(crate) normalized_dsn: String,
+    /// As Go's string holds it: what the engine opens and locks.
+    pub(crate) normalized_bytes: Vec<u8>,
     pub(crate) db: ParsedDsn,
     pub(crate) source: Box<dyn MigrationSource>,
     pub(crate) options: Options,
@@ -238,10 +241,11 @@ impl Migrator {
         // A SQLite built without peng's flags (a crate outside rs/ that did
         // not set LIBSQLITE3_FLAGS) fails here, before any file is touched.
         crate::conn::check_sqlite_build()?;
-        let normalized_dsn = peng_core::normalize_dsn(dsn, options.base_dir.as_deref())?;
-        let db = peng_core::parse_normalized_dsn(&normalized_dsn)?;
+        let normalized_bytes = peng_core::normalize_dsn_bytes(dsn, options.base_dir.as_deref())?;
+        let db = peng_core::parse_normalized_dsn_bytes(&normalized_bytes)?;
         Ok(Migrator {
-            normalized_dsn,
+            normalized_dsn: peng_core::go_lossy_utf8(&normalized_bytes),
+            normalized_bytes,
             db,
             source: Box::new(source),
             options,

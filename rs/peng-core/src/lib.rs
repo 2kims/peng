@@ -100,6 +100,32 @@ pub fn normalize_dsn(dsn: &str, base_dir: Option<&Path>) -> Result<String, Error
 /// the `_pragma` values to apply and the `_txlock` mode. Unsupported `_`
 /// keys fail with `dsn_invalid`.
 pub fn parse_normalized_dsn(normalized: &str) -> Result<ParsedDsn, Error> {
+    dsn::parse_normalized(normalized.as_bytes())
+}
+
+/// [`normalize_dsn`] before the lossy UTF-8 conversion: the bytes Go's
+/// string holds. On Unix the path in them can be any bytes, and the engine
+/// opens and locks that path, as Go does.
+pub fn normalize_dsn_bytes(dsn: &str, base_dir: Option<&Path>) -> Result<Vec<u8>, Error> {
+    dsn::normalize_bytes(dsn, base_dir)
+}
+
+/// A path held as Go string bytes (from [`normalize_dsn_bytes`]) as a
+/// native path: the bytes themselves on Unix, lossy UTF-8 elsewhere (where
+/// Go's paths are UTF-16 converted the same way).
+pub fn path_from_go_bytes(bytes: &[u8]) -> std::path::PathBuf {
+    dsn::gopath::to_path(bytes)
+}
+
+/// A path as reports show it (contract 2): its bytes as Go's string holds
+/// them, each byte that does not start valid UTF-8 replaced by one U+FFFD,
+/// as Go's `encoding/json` and `%s` of a converted string do.
+pub fn go_path_string(path: &Path) -> String {
+    go_lossy_utf8(&dsn::gopath::from_path(path))
+}
+
+/// [`parse_normalized_dsn`] of the bytes [`normalize_dsn_bytes`] returns.
+pub fn parse_normalized_dsn_bytes(normalized: &[u8]) -> Result<ParsedDsn, Error> {
     dsn::parse_normalized(normalized)
 }
 

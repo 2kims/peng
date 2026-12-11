@@ -81,6 +81,9 @@ pub(crate) fn load_dir(dir: &Path) -> Result<Vec<Migration>, Error> {
 /// Embedded migrations: labels `<version>_<name>.up.sql` / `.down.sql`;
 /// sorted and duplicate-checked like a directory.
 pub(crate) fn load_static(migrations: &[EmbeddedMigration]) -> Result<Vec<Migration>, Error> {
+    for m in migrations {
+        check_id(m.version, m.name)?;
+    }
     let pairs = migrations
         .iter()
         .map(|m| Pair {
@@ -97,6 +100,9 @@ pub(crate) fn load_static(migrations: &[EmbeddedMigration]) -> Result<Vec<Migrat
 
 /// In-memory migrations: sorted and duplicate-checked like a directory.
 pub(crate) fn load_memory(migrations: &[Migration]) -> Result<Vec<Migration>, Error> {
+    for m in migrations {
+        check_id(&m.version, &m.name)?;
+    }
     let pairs = migrations
         .iter()
         .map(|m| Pair {
@@ -109,6 +115,29 @@ pub(crate) fn load_memory(migrations: &[Migration]) -> Result<Vec<Migration>, Er
     collect_pairs(pairs, |(up, up_label), (down, down_label)| {
         Ok((up, down, Some(up_label), Some(down_label)))
     })
+}
+
+/// Contract 5.2: a migration that does not come from a file name must
+/// still be one a directory could hold (`<version>_<name>.up.sql`), so
+/// that both engines can read the database it leaves. Checked in the
+/// order given, before anything else.
+fn check_id(version: &str, name: &str) -> Result<(), Error> {
+    let id = format!("{version}_{name}");
+    match crate::filename::parse(&format!("{id}.up.sql")) {
+        Some(m) if m.version == version && m.name == name => Ok(()),
+        _ => Err(Error::new(
+            Category::MigrationPair,
+            format!(
+                "migration {} is not a valid migration id: the version must be ASCII digits \
+                 and the name ASCII letters, digits and underscores, as in <version>_<name>.up.sql",
+                crate::gofmt::quote(id.as_bytes())
+            ),
+        )
+        .with(|f| {
+            f.version = Some(version.to_owned());
+            f.name = Some(name.to_owned());
+        })),
+    }
 }
 
 /// Go `filepath.Join(dir, file)` (joins, then `filepath.Clean`).
@@ -553,6 +582,66 @@ impl LazyBuf<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Contract 5.2: in-memory and hand-built embedded migrations must be
+    // ids a directory could hold, or Go could not read the database after.
+    #[test]
+    fn memory_and_static_ids_follow_the_file_name_rule() {
+        let mem = |v: &str, n: &str| Migration {
+            version: v.to_owned(),
+            name: n.to_owned(),
+            up: Cow::Borrowed(b"SELECT 1;"),
+            down: Cow::Borrowed(b"SELECT 1;"),
+            up_label: String::new(),
+            down_label: String::new(),
+        };
+        for (v, n) in [
+            ("1", "a"),
+            ("007", "add_col_2"),
+            ("1", "2_a"),
+            ("20260101", "X"),
+        ] {
+            assert!(load_memory(&[mem(v, n)]).is_ok(), "{v}_{n}");
+        }
+        for (v, n) in [
+            ("v2", "a"),
+            ("", "a"),
+            ("1", ""),
+            ("1_2", "a"),
+            ("1", "add-col"),
+            ("\u{663}", "a"),
+            ("1", "caf\u{e9}"),
+            ("1 ", "a"),
+        ] {
+            let e = load_memory(&[mem("1", "ok"), mem(v, n)]).expect_err(&format!("{v:?} {n:?}"));
+            assert_eq!(e.category, Category::MigrationPair);
+            assert_eq!(e.fields.version.as_deref(), Some(v));
+            assert_eq!(e.fields.name.as_deref(), Some(n));
+            assert!(
+                e.message.ends_with("as in <version>_<name>.up.sql"),
+                "{}",
+                e.message
+            );
+        }
+        let e = load_memory(&[mem("v2", "add-col")]).unwrap_err();
+        assert_eq!(
+            e.message,
+            "migration \"v2_add-col\" is not a valid migration id: the version must be ASCII \
+             digits and the name ASCII letters, digits and underscores, as in \
+             <version>_<name>.up.sql"
+        );
+        let st = |v: &'static str, n: &'static str| EmbeddedMigration {
+            version: v,
+            name: n,
+            up: b"SELECT 1;",
+            down: b"SELECT 1;",
+        };
+        assert!(load_static(&[st("1", "a")]).is_ok());
+        assert_eq!(
+            load_static(&[st("x", "a")]).unwrap_err().category,
+            Category::MigrationPair
+        );
+    }
 
     fn clean_unix(p: &str) -> String {
         String::from_utf8(unix_path::clean(p.as_bytes())).unwrap_or_default()
