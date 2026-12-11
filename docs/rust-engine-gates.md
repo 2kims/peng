@@ -2,7 +2,7 @@
 
 These are the gates of `docs/rust-engine-plan-WIP.md` section 6, for the
 single PR that adds `rs/`. CI numbers below come from the PR's CI run on
-commit 90c861b. The local runs were on macOS x86_64, at the commit each
+commit 61b5776, where all 29 jobs passed. The local runs were on macOS x86_64, at the commit each
 item names.
 
 ## G0: spike (rusqlite release, budgets)
@@ -29,7 +29,7 @@ does not fit in those:
 | Artifact | Budget now | Measured in CI |
 |---|---|---|
 | `peng-migrate` (CLI) | 1,835,008 (1.75 MiB) | Linux x64 1,679,216 |
-| `peng-node` | 2,621,440 (2.5 MiB) | Linux x64 2,170,192; Linux arm64 2,127,024; macOS arm64 1,745,008; Windows x64 1,974,784; Windows arm64 1,964,544 |
+| `peng-node` | 2,621,440 (2.5 MiB) | Linux x64 2,170,192; Linux arm64 2,127,024; macOS arm64 1,745,008; Windows x64 1,975,296; Windows arm64 1,965,056 |
 
 Locally (macOS x64): the CLI is 1,484,120 bytes and the add-on 1,870,472 bytes.
 
@@ -68,18 +68,22 @@ decision:** keep these two in this PR, or split them out the same way.
 
 ## G3: go or no-go
 
-### Suites, per OS and artifact (CI at 90c861b)
+### Suites, per OS and artifact (CI at 61b5776)
 
 | Suite | Linux x64 | Linux arm64 | macOS arm64 | Windows x64 | Windows arm64 |
 |---|---|---|---|---|---|
 | Rust workspace (nextest) | 269/269 | 269/269 | 269/269 | 269/269 | 269/269 |
 | Node add-on tests | 30/30 | 30/30 | 30/30 | 30/30 | 30/30 |
-| Corpus through the Node shim | pass | pass | pass | pass | pass |
+| Corpus through the CLI (`cmd`) | 615/615 | 615/615 | 615/615 | 542/542 | 542/542 |
+| Corpus through the Node shim | 615/615 | 615/615 | 615/615 | 542/542 | 542/542 |
 | Corpus, Go and Rust runners agree | 615 cases | — | 615 | 542 (Unix-only cases skipped) | — |
-| Differential, debug and release | pass | — | pass | pass after 7952369 (see below) | — |
+| Differential, debug and release | pass | — | pass | pass | — |
 | Blind suite (`rs/acceptance`) | 392/392 | — | — | — | — |
 | Go unit and integration, lint, vuln, apidiff | pass | — | — | — | — |
 
+- **Windows case counts:** 542 is the 615 cases less the Unix-only ones.
+- **Windows DSN differential:** it found that Go expands 8.3 short names
+  (`RUNNER~1`) when it normalizes a DSN, and Rust did not. Fixed in 7952369.
 - **macOS x64:** GitHub has no Intel macOS runners left, so it was
   tested locally only. That covers every suite above, plus the Electron
   smoke test.
@@ -133,9 +137,15 @@ Every list is new in this PR.
 - The per-task slow tiers passed, for example R-a4 with 16 of 16
   mutants caught.
 - A full `cargo mutants` run of the zero-miss files (validator,
-  directive, DSN: 741 mutants) was in progress locally while this was
-  written. So far it has **0 missed** (the rest were caught, timed out,
-  or unviable).
+  directive, DSN: 741 mutants) was still running locally when this was
+  written:
+  - 191 tested: 40 caught, 143 timed out, 8 unviable, **0 missed**.
+  - 76 of the timeouts are detections: the mutant had already failed
+    tests (for example 5 DSN tests on `dsn.rs:106`) before the 20 s
+    limit cut off the slower property tests.
+  - The other 67 are unresolved. Two orphaned test processes were
+    loading the machine, so tests that normally take milliseconds took
+    seconds. They will be retested with `--iterate` and a longer timeout.
 - The nightly workflow (`.github/workflows/rust-nightly.yml`) runs
   `cargo mutants` on `peng-core` and `peng-sqlite`. It fails on any
   missed mutant not in `rs/mutants.allow`.
