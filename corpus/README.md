@@ -133,10 +133,14 @@ Before matching and digesting, an engine's JSON result is projected:
    leave others as they are (so a wrong format still differs).
 3. In every string, replace the case root or vector root (as given to the
    engine, and in its symlink-resolved form) with `$ROOT`; then, on
-   Windows only, replace every `\` with `/` in every string (labels such as
-   `m\1_a.up.sql` then match the same expectations as on Unix; raw
-   separator differences between engines are still caught by the
-   differential harness, which does not apply this rule).
+   Windows only, replace every `\` with `/` in every string. On Windows
+   the runner applies the same backslash rule to every string value of
+   the expectation (not to keys) before matching, so both sides are
+   projected alike: escaped text such as Go `%q` escapes (`\"`, `\x00`,
+   `\u2028`) and deliberate backslash labels (`C:\proj\...`) match on
+   every platform. Raw separator differences between engines, and any `\`
+   versus `/` difference on Windows, are left to the differential
+   harness, which does not apply this rule.
 4. In an `error` object whose category is not in the exact-message list
    (contract 4.1), drop `message`.
 5. Drop the envelope's `schema` and `command` keys (checked separately
