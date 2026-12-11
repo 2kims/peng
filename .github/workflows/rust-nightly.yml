@@ -1,0 +1,87 @@
+name: rust-nightly
+
+# Long fuzz and mutation runs for the Rust engine (plan section 5, G3 item
+# 4: three consecutive clean nights). Each night uses a new seed, which
+# is printed in the log so that a failure can be rerun exactly.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: '1.26.12'
+  CARGO_TERM_COLOR: always
+  PENG_REQUIRE_TOOLS: '1'
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Toolchain (pinned by rs/rust-toolchain.toml)
+        working-directory: rs
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - name: Seed
+        run: echo "SEED=$(date -u +%Y%m%d)${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+      - name: Validator token soup (2M cases)
+        working-directory: rs
+        run: |
+          echo "seed $SEED"
+          PROPTEST_CASES=2000000 PROPTEST_RNG_SEED=$SEED cargo test -q --release --locked -p peng-core --test fuzz_validator --test a3_validate_prop
+      - name: Go-driven differential fuzz (30 minutes)
+        run: go test -tags=pengoracle ./internal/difftest -run '^$' -fuzz FuzzValidateDiff -fuzztime 30m
+      - name: Differential harness, 2000 generated sequences
+        run: |
+          echo "seed $SEED"
+          go test -count=1 -timeout 90m -tags=pengoracle,difftest_rust ./internal/difftest/... -difftest.profile=release -difftest.seed=$SEED -difftest.sequences=2000
+
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Toolchain (pinned by rs/rust-toolchain.toml)
+        working-directory: rs
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-mutants
+      # In place: the tests build the Go engine from the checkout, which a
+      # copied rs/ would not contain. The checkout is thrown away after.
+      - name: cargo mutants (peng-core, peng-sqlite)
+        working-directory: rs
+        # Exit 2 means some mutants were missed: the next step judges those.
+        run: cargo mutants --in-place --package peng-core --package peng-sqlite --test-tool nextest --no-shuffle || [ $? -eq 2 ]
+      - name: Missed mutants are listed in rs/mutants.allow
+        if: always()
+        working-directory: rs
+        run: |
+          test -f mutants.out/missed.txt || { echo "no mutants.out"; exit 1; }
+          fail=0
+          while IFS= read -r m; do
+            [ -z "$m" ] && continue
+            grep -qF -- "$m" mutants.allow || { echo "not allowed: $m"; fail=1; }
+          done < mutants.out/missed.txt
+          exit $fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-out
+          path: rs/mutants.out
