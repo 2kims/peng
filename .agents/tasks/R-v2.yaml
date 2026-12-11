@@ -12,4 +12,4 @@ owns:
 required_tests:
   - 'peng-core::.*'
 corpus_digest:
-  kinds: [vector]
+  kinds: [validator]
