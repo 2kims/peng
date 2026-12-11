@@ -63,8 +63,8 @@ fails without the fix and a CHANGELOG entry:
   name case-sensitively. It also did not count rows when the parent was
   missing. Found by the review of R-b.
 
-The three earlier Go fixes went in separately (#6). **Needs your
-decision:** keep these two in this PR, or split them out the same way.
+The three earlier Go fixes went in separately (#6). These two stay in
+this PR: decided by the user on 2026-12-11.
 
 ## G3: go or no-go
 
@@ -164,7 +164,7 @@ Every list is new in this PR.
     sequences) did not run in CI. They were run locally with the same seed
     (see below).
 
-### Not met yet
+### After merge (accepted by the user on 2026-12-11)
 
 **Three consecutive clean nightly fuzz and mutation runs.** The
 workflow is in this PR, but scheduled workflows run only from the
