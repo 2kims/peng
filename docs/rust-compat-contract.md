@@ -284,7 +284,7 @@ Opening: up/down create the directory (0755) and the file; status/drift open the
 Errors while opening or setting up the connection (creating the database
 directory, `sqlite3_open_v2`, a `_pragma` that fails): category
 `bookkeeping` (`sqlite_code` when SQLite reported it), messages
-`peng/sqlite: create database directory: <err>` / `peng/sqlite: open <path>: <err>`.
+`peng/sqlite: create database directory: <err>` / `peng/sqlite: open <path>: <err>`. Known platform difference: on Windows, opening a directory as the database reports `SQLITE_CANTOPEN_ISDIR` from the Rust engine (SQLite's win32 VFS) and `SQLITE_CANTOPEN` from Go (modernc's VFS); the category and message are the same. `tests/engine_interop.rs` pins both sides.
 
 ### 5.10 Status and drift
 

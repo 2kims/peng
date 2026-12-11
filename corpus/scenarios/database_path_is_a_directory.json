@@ -1,6 +1,7 @@
 {
   "id": "database_path_is_a_directory",
-  "description": "a directory where the database file should be: opening fails (bookkeeping). The code is not pinned: on Windows SQLite's native VFS (Rust) reports SQLITE_CANTOPEN_ISDIR where modernc's (Go) reports SQLITE_CANTOPEN (ledger entry windows-open-directory-code)",
+  "description": "a directory where the database file should be: opening fails (bookkeeping). Unix only: on Windows the engines differ in sqlite_code (contract 5.9), which the digest covers",
+  "platform": "unix",
   "steps": [
     {
       "op": "mkdir",
