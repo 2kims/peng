@@ -556,7 +556,26 @@ fn norm_base(path: &[u8]) -> Option<Vec<u8>> {
             folded = Some(from_path(Path::new(&found)));
         }
     }
-    Some(folded.unwrap_or_else(|| from_path(Path::new(&name))))
+    // No entry by that name: an 8.3 short name (`RUNNER~1`), which a
+    // listing does not show but FindFirstFile resolves to the long name.
+    // canonicalize gives the long name too; symlinks were already
+    // resolved by walk_symlinks, so it names the same entry.
+    Some(
+        folded
+            .or_else(|| long_name(&full))
+            .unwrap_or_else(|| from_path(Path::new(&name))),
+    )
+}
+
+#[cfg(windows)]
+fn long_name(full: &Path) -> Option<Vec<u8>> {
+    let c = std::fs::canonicalize(full).ok()?;
+    Some(from_path(Path::new(c.file_name()?)))
+}
+
+#[cfg(not(windows))]
+fn long_name(_: &Path) -> Option<Vec<u8>> {
+    None
 }
 
 #[cfg(test)]
