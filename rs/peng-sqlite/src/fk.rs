@@ -473,6 +473,35 @@ mod tests {
         (table.into(), 0, values.to_owned(), b"p".to_vec())
     }
 
+    // A child table with two foreign keys: each is read by its own id
+    // (pragma_foreign_key_list numbers the last declared 0), so an orphan
+    // of either is keyed by that key's own column and parent.
+    #[test]
+    fn snapshot_keeps_each_foreign_key_of_a_table_apart() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE a (id INTEGER PRIMARY KEY);
+             CREATE TABLE b (id INTEGER PRIMARY KEY);
+             CREATE TABLE c (x REFERENCES a(id), y REFERENCES b(id));
+             INSERT INTO c VALUES (7, NULL), (NULL, 9);",
+        )
+        .unwrap();
+        let got = snapshot(&db).unwrap();
+        let mut keys: Vec<(Vec<u8>, i64, Vec<u8>)> = got
+            .keys()
+            .map(|(t, id, _, p)| (t.clone(), *id, p.clone()))
+            .collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            vec![
+                (b"c".to_vec(), 0, b"b".to_vec()),
+                (b"c".to_vec(), 1, b"a".to_vec())
+            ]
+        );
+        assert_eq!(got.values().sum::<u32>(), 2);
+    }
+
     // Go newViolations and describeViolations: a key counts when its row
     // count rose, its "(N new rows)" is after[k] - before[k] and shown
     // only when above 1, and "and N more" appears only past
