@@ -25,7 +25,8 @@ test('normalizeDsn resolves against baseDir and is idempotent', t => {
   const r = ok(peng.normalizeDsn('sqlite:app.db', base))
   assert.equal(r.command, 'normalize-dsn')
   assert.equal(r.dsn,
-    `file:${base}/app.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate`)
+    // As Go's filepath.ToSlash: forward slashes on Windows too.
+    `file:${base.replaceAll(path.sep, '/')}/app.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate`)
   assert.equal(ok(peng.normalizeDsn(r.dsn)).dsn, r.dsn)
   assert.equal(ok(peng.normalizeDsn(r.dsn, undefined)).dsn, r.dsn)
 })
