@@ -82,6 +82,16 @@ jobs:
       # In place: the tests build the Go engine from the checkout, which a
       # copied rs/ would not contain. The checkout is thrown away after.
       # The nextest profile and test tool come from rs/.cargo/mutants.toml.
+      - name: Cap each test process at 8 GiB of address space
+        # Some mutants make a loop never advance while it appends to a
+        # buffer. Uncapped, that test allocates until the runner is shut
+        # down, which lost shards 5 and 6 twice. Capped, the allocation
+        # fails, the test fails and the mutant is caught. Cargo runs test
+        # binaries through this runner; compilers are not affected.
+        run: |
+          printf '#!/bin/sh\nulimit -v 8388608\nexec "$@"\n' > "$RUNNER_TEMP/memcap"
+          chmod +x "$RUNNER_TEMP/memcap"
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$RUNNER_TEMP/memcap" >> "$GITHUB_ENV"
       - name: cargo mutants (peng-core, peng-sqlite), shard ${{ matrix.shard }} of 8
         working-directory: rs
         # Exit 2: some mutants were missed, judged by the next step. Exit 3:
