@@ -47,13 +47,29 @@ const (
 // JSON result (or the vectors responses) to stdout and returns the exit
 // status. A stop signal (StopSignals) cancels the operation.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	ctx, stop := signal.NotifyContext(context.Background(), StopSignals...)
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer stop()
 	return RunContext(ctx, args, stdin, stdout, stderr)
 }
 
+// stopSignals is StopSignals without SIGHUP when the process started with
+// it ignored (`nohup`): signal.Notify would un-ignore it, and a run meant
+// to survive the session ending would be cancelled when it ends.
+func stopSignals() []os.Signal {
+	if !signal.Ignored(syscall.SIGHUP) {
+		return StopSignals
+	}
+	var out []os.Signal
+	for _, s := range StopSignals {
+		if s != syscall.SIGHUP {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // StopSignals cancel a running operation gracefully (contract section 1):
-// SIGINT, SIGTERM and SIGHUP. syscall defines all three on every
+// SIGINT, SIGTERM and SIGHUP (unless SIGHUP is ignored at start). syscall defines all three on every
 // platform; on Windows, os.Interrupt is Ctrl-C and Ctrl-Break and SIGTERM
 // is closing the console, logoff and shutdown.
 var StopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}

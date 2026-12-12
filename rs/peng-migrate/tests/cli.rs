@@ -887,6 +887,89 @@ fn signal_cancels_a_running_migration(sig: &str) {
     assert_eq!(c, (0, 0), "table t or a bookkeeping row survived");
 }
 
+/// Under `nohup` (SIGHUP ignored at start) a hang-up does not cancel a
+/// running `up`; SIGTERM still does. Go's TestRun_NohupKeepsSIGHUPIgnored
+/// is the twin. Unix only.
+#[test]
+fn nohup_keeps_sighup_ignored() {
+    if cfg!(windows) {
+        return;
+    }
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    let m = r.join("m");
+    std::fs::create_dir(&m).unwrap();
+    std::fs::write(
+        m.join("1_a.up.sql"),
+        "-- peng:foreign_keys off\nCREATE TABLE t (x);\nWITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 300000000) INSERT INTO t SELECT i FROM c;\n",
+    )
+    .unwrap();
+    std::fs::write(m.join("1_a.down.sql"), "DROP TABLE t;\n").unwrap();
+    let journal = r.join("db/app.db-journal");
+    let mut child = Command::new("nohup")
+        .arg(env!("CARGO_BIN_EXE_peng-migrate"))
+        .args([
+            "up",
+            "--dsn",
+            "sqlite:db/app.db",
+            "--dir",
+            "m",
+            "--base-dir",
+        ])
+        .arg(r)
+        .current_dir(r)
+        .env_remove("PENG_FAULT")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn nohup peng-migrate");
+    let start = Instant::now();
+    while !journal.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "the migration never started"
+        );
+        if let Some(status) = child.try_wait().unwrap() {
+            panic!("peng-migrate exited early: {status}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let pid = child.id().to_string();
+    let kill = |sig: &str| {
+        assert!(
+            Command::new("kill")
+                .args([sig, &pid])
+                .status()
+                .expect("run kill")
+                .success()
+        );
+    };
+    kill("-HUP");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "SIGHUP under nohup stopped the run"
+    );
+    kill("-TERM");
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(60) {
+            let _ = child.kill();
+            panic!("peng-migrate kept running after SIGTERM");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let json: Value = serde_json::from_str(stdout.trim_end()).unwrap();
+    assert_eq!(json["error"]["category"], "cancelled", "{stdout}");
+}
+
 /// A stop signal ends `up --stdin` while it waits for its input: the
 /// pipe stays open (an installer that never closes it), SIGTERM still
 /// gives one JSON object with category `cancelled` and exit 1, and the

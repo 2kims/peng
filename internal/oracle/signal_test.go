@@ -134,3 +134,75 @@ func testSignalCancelsUp(t *testing.T, sig syscall.Signal) {
 		t.Fatal("the journal was left behind")
 	}
 }
+
+// Under `nohup` (SIGHUP ignored at start) a hang-up must not cancel the
+// run: signal.Notify would un-ignore SIGHUP, so Run leaves it out. SIGTERM
+// still cancels. peng-migrate's nohup_keeps_sighup_ignored is the Rust
+// twin.
+func TestRun_NohupKeepsSIGHUPIgnored(t *testing.T) {
+	nohup, err := exec.LookPath("nohup")
+	if err != nil {
+		t.Skip("no nohup")
+	}
+	bin := oracleBinary(t)
+	root := t.TempDir()
+	m := filepath.Join(root, "m")
+	if err := os.Mkdir(m, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	up := "-- peng:foreign_keys off\nCREATE TABLE t (x);\n" +
+		"WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 300000000) INSERT INTO t SELECT i FROM c;\n"
+	if err := os.WriteFile(filepath.Join(m, "1_a.up.sql"), []byte(up), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m, "1_a.down.sql"), []byte("DROP TABLE t;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(root, "db", "app.db-journal")
+	cmd := exec.Command(nohup, bin, "up", "--dsn", "sqlite:db/app.db", "--dir", "m", "--base-dir", root)
+	cmd.Dir = root
+	var stdout strings.Builder
+	cmd.Stdout = &stdout
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		if _, err := os.Stat(journal); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("pengoracle exited early: %v\n%s", err, stdout.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			t.Fatal("the migration never started")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("SIGHUP under nohup stopped the run: %v\n%s", err, stdout.String())
+	case <-time.After(time.Second):
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err = <-done:
+	case <-time.After(60 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("pengoracle kept running after SIGTERM")
+	}
+	if !strings.Contains(stdout.String(), `"category":"cancelled"`) {
+		t.Fatalf("want a cancelled result after SIGTERM: %v\n%s", err, stdout.String())
+	}
+}
