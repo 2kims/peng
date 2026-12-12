@@ -44,6 +44,9 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --features peng-migrate/faults -- -D warnings
       - run: RUSTDOCFLAGS=-Dwarnings cargo doc --locked --workspace --no-deps
       - run: cargo nextest run --locked --workspace --no-fail-fast --no-tests=fail --profile ci
+      # Tests that need injected faults (adopt_crash_then_retry crashes its
+      # own test binary between the adopt rows and COMMIT, then retries).
+      - run: cargo nextest run --locked -p peng-sqlite --features faults --no-fail-fast --no-tests=fail --profile ci -E 'test(/crash/)'
       - run: cargo deny check
       - name: Size budgets (rs/size-budgets.toml)
         run: |

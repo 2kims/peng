@@ -341,7 +341,7 @@ func parseStrictViolations(s string) ([]Violation, int, bool) {
 		// The parent runs to the first " (existing rows: E, new rows: N)"
 		// that ends the item.
 		k := 0
-		for ; k < len(rest) && !(rest[k] == ' ' && reStrictRows.MatchString(rest[k:])); k++ {
+		for ; k < len(rest) && (rest[k] != ' ' || !reStrictRows.MatchString(rest[k:])); k++ {
 		}
 		m := reStrictRows.FindStringSubmatch(rest[k:])
 		if m == nil {
