@@ -60,7 +60,7 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	mode := fs.String("mode", "auto", "auto | import | baseline")
 	yes := fs.Bool("yes", false, "skip the confirmation prompt")
 	force := fs.Bool("force", false, "proceed even if .peng/migrations is non-empty or the database already has recorded migrations")
-	explicitVersion := fs.String("version", "", "version of the baseline migration (default: the next counter when every version is a counter of one width, else a UTC timestamp)")
+	explicitVersion := fs.String("version", "", "version of the baseline migration (default: a UTC timestamp; must sort above every existing version)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -159,9 +159,13 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		if err := checkBaselineAdoptSupported(p, cfg, *mode); err != nil {
 			return err
 		}
+		recorded, err := recordedVersions(ctx, p)
+		if err != nil {
+			return err
+		}
 		version, err := generateVersion(versionRequest{
 			cmd:      "adopt",
-			existing: seenVersions,
+			existing: append(seenVersions, recorded...),
 			explicit: *explicitVersion,
 			now:      adoptNow(),
 		})
@@ -256,4 +260,34 @@ func printScanReport(w io.Writer, source string, scan *peng.AdoptScan) {
 		}
 		fmt.Fprintf(w, "    %s %s\n", marker, s.Reason)
 	}
+}
+
+// recordedVersions lists the versions the database records as applied:
+// the applied ones Status reports, plus orphaned rows (applied, but with
+// no file) when the provider reports drift. A generated --version must
+// sort above all of them, or the baseline collides with a recorded row
+// or lands below the head `up` compares against.
+func recordedVersions(ctx context.Context, p Provider) ([]string, error) {
+	statuses, err := p.Status(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("adopt: read applied migrations: %w", err)
+	}
+	var out []string
+	for _, s := range statuses {
+		if s.Applied {
+			out = append(out, s.Migration.Version)
+		}
+	}
+	if dp, ok := p.(driftProvider); ok {
+		rep, err := dp.Drift(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("adopt: read applied migrations: %w", err)
+		}
+		for _, is := range rep.Issues {
+			if is.Kind == peng.DriftOrphaned {
+				out = append(out, is.Version)
+			}
+		}
+	}
+	return out, nil
 }

@@ -78,20 +78,22 @@ func squashCreateVersion(t *testing.T, migDir string, args ...string) (string, e
 	return migs[0].Version, nil
 }
 
-func TestSquashVersionFollowsProjectFormat(t *testing.T) {
+// peng generates timestamps only: counters included (issue #18 as
+// decided: a project that keeps counters passes --version).
+func TestSquashVersionIsATimestampUnlessGiven(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		versions []string
 		args     []string
 		want     string
 	}{
-		{"counters of one width", []string{"0001", "0002", "0084"}, nil, "0085"},
-		{"counter carries", []string{"0008", "0009"}, nil, "0010"},
-		{"single counter", []string{"000007"}, nil, "000008"},
+		{"counters of one width", []string{"0001", "0002", "0084"}, nil, "20261211120000"},
+		{"single counter", []string{"000007"}, nil, "20261211120000"},
 		{"mixed widths", []string{"1", "02", "0003"}, nil, "20261211120000"},
 		{"timestamps", []string{"20240101000000", "20240102000000"}, nil, "20261211120000"},
 		{"counters and a timestamp", []string{"0001", "20240102000000"}, nil, "20261211120000"},
 		{"explicit version", []string{"0001", "0002"}, []string{"--version", "0100"}, "0100"},
+		{"explicit next counter", []string{"0001", "0084"}, []string{"--version", "0085"}, "0085"},
 		{"explicit version, other width", []string{"0001", "0002"}, []string{"--version", "1"}, "1"},
 		{"explicit version, wider, above in byte order", []string{"0001", "0002"}, []string{"--version", "00020"}, "00020"},
 		{"explicit version over a timestamp head", []string{"20240101000000"}, []string{"--version", "20240101000001"}, "20240101000001"},
@@ -141,25 +143,6 @@ func TestSquashPlanAndCreateAgree(t *testing.T) {
 				t.Fatalf("plan said %s, create wrote %s", planned, created)
 			}
 		})
-	}
-}
-
-func TestSquashCounterOverflowFails(t *testing.T) {
-	migDir := setupSquashVersions(t, "98", "99")
-	_, err := squashPlanVersion(t)
-	if err == nil || !strings.Contains(err.Error(), "squash plan: the next version after 99 does not fit in 2 digits; pass --version") {
-		t.Fatalf("plan: want overflow error, got %v", err)
-	}
-	_, err = squashCreateVersion(t, migDir)
-	if err == nil || !strings.Contains(err.Error(), "squash create: the next version after 99 does not fit in 2 digits; pass --version") {
-		t.Fatalf("create: want overflow error, got %v", err)
-	}
-	if migs, _ := peng.CollectMigrations(migDir); len(migs) != 2 {
-		t.Fatalf("files changed after overflow: %d active", len(migs))
-	}
-	// --version gets past it.
-	if got, err := squashCreateVersion(t, migDir, "--version", "990"); err != nil || got != "990" {
-		t.Fatalf("create --version 990 = %s, %v", got, err)
 	}
 }
 
@@ -250,7 +233,7 @@ func adoptBaselineVersion(t *testing.T, p *fakeAdoptProvider, args ...string) (s
 
 var timestampVersionRE = regexp.MustCompile(`^[0-9]{14}$`)
 
-func TestAdoptBaselineVersionFollowsProjectFormat(t *testing.T) {
+func TestAdoptBaselineVersionIsATimestampUnlessGiven(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		existing []string
@@ -258,7 +241,8 @@ func TestAdoptBaselineVersionFollowsProjectFormat(t *testing.T) {
 		want     string // "" means a timestamp
 	}{
 		{"no migrations", nil, []string{"--mode=baseline"}, ""},
-		{"counters of one width", []string{"0001", "0002", "0084"}, []string{"--mode=baseline", "--force"}, "0085"},
+		{"counters of one width", []string{"0001", "0002", "0084"}, []string{"--mode=baseline", "--force"}, ""},
+		{"explicit next counter", []string{"0001", "0084"}, []string{"--mode=baseline", "--force", "--version", "0085"}, "0085"},
 		{"mixed widths", []string{"1", "0002"}, []string{"--mode=baseline", "--force"}, ""},
 		{"timestamps", []string{"20240101000000"}, []string{"--mode=baseline", "--force"}, ""},
 		{"explicit version", nil, []string{"--mode=baseline", "--version", "0001"}, "0001"},
@@ -289,9 +273,10 @@ func TestAdoptBaselineVersionFollowsProjectFormat(t *testing.T) {
 	}
 }
 
-// A source folder that falls back to a baseline is replaced by it, so
-// its versions (the skipped ones included) set the format.
-func TestAdoptBaselineFallbackFollowsSourceCounters(t *testing.T) {
+// A source folder that falls back to a baseline is replaced by it: its
+// versions (the skipped ones included) bound --version, and without it
+// the baseline is a timestamp.
+func TestAdoptBaselineFallbackIsATimestamp(t *testing.T) {
 	dir := withTempProject(t, "m")
 	src := filepath.Join(dir, "legacy")
 	if err := os.MkdirAll(src, 0o755); err != nil {
@@ -315,8 +300,8 @@ func TestAdoptBaselineFallbackFollowsSourceCounters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "000004" {
-		t.Fatalf("version = %s, want 000004", got)
+	if !timestampVersionRE.MatchString(got) {
+		t.Fatalf("version = %s, want a timestamp", got)
 	}
 }
 
@@ -331,17 +316,11 @@ func TestAdoptVersionFlagRejected(t *testing.T) {
 		{"not digits after digits", []string{"--version", "0002x"}, `adopt: invalid --version "0002x"`},
 		{"below head", []string{"--version", "0001"}, "adopt: --version 0001 is already used"},
 		{"below head in byte order", []string{"--version", "00021"}, "adopt: --version 00021 is not above the current head 0003"},
-		{"counter overflow without --version", nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := withTempProject(t, "m")
-			versions := []string{"0001", "0002", "0003"}
 			want := tc.want
-			if tc.args == nil {
-				versions = []string{"9998", "9999"}
-				want = "adopt: the next version after 9999 does not fit in 4 digits; pass --version"
-			}
-			writeAdoptPengMigrations(t, dir, versions...)
+			writeAdoptPengMigrations(t, dir, "0001", "0002", "0003")
 			p := &fakeAdoptProvider{dialect: peng.DialectPostgres}
 			withAdoptTestSeams(t, peng.DialectPostgres, p)
 			err := runAdoptTo(context.Background(), &bytes.Buffer{}, strings.NewReader(""), append([]string{"--yes", "--force", "--mode=baseline"}, tc.args...))
@@ -381,6 +360,70 @@ func TestAdoptVersionFlagRefusedForImport(t *testing.T) {
 			}
 			if len(p.markApplied) != 0 {
 				t.Fatalf("migrations recorded after refusal: %v", p.markApplied)
+			}
+		})
+	}
+}
+
+// recordingAdoptProvider records rows the project's files do not show:
+// applied ones (Status) and orphaned ones (Drift).
+type recordingAdoptProvider struct {
+	fakeAdoptProvider
+	applied  []string
+	orphaned []string
+}
+
+func (r *recordingAdoptProvider) Status(context.Context) ([]peng.MigrationStatus, error) {
+	var out []peng.MigrationStatus
+	for _, v := range r.applied {
+		out = append(out, peng.MigrationStatus{Migration: peng.Migration{Version: v, Name: "r"}, Applied: true})
+	}
+	return out, nil
+}
+
+func (r *recordingAdoptProvider) Drift(context.Context) (peng.DriftReport, error) {
+	var rep peng.DriftReport
+	for _, v := range r.orphaned {
+		rep.Issues = append(rep.Issues, peng.DriftIssue{Kind: peng.DriftOrphaned, Version: v, Name: "o"})
+	}
+	return rep, nil
+}
+
+// Review of #18: --version must sort above the rows the database already
+// records, not only above the files: a database with rows 0001..0010 and
+// a folder of 0001..0005 must not get a 0006 baseline, which would be
+// below the applied head (up refuses it) or equal a recorded row.
+func TestAdoptVersionFlagIsCheckedAgainstRecordedRows(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		applied, orphaned []string
+		version, want     string
+	}{
+		{"below an orphaned row", []string{"0001", "0002"}, []string{"0010"}, "0006", "adopt: --version 0006 is not above the current head 0010"},
+		{"equal to an orphaned row", nil, []string{"0006"}, "0006", "adopt: --version 0006 is already used by an existing migration"},
+		{"below an applied row", []string{"0007"}, nil, "0006", "adopt: --version 0006 is not above the current head 0007"},
+		{"above every row", []string{"0001"}, []string{"0010"}, "0011", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := withTempProject(t, "m")
+			writeAdoptPengMigrations(t, dir, "0001", "0002", "0003", "0004", "0005")
+			p := &recordingAdoptProvider{fakeAdoptProvider: fakeAdoptProvider{dialect: peng.DialectPostgres}, applied: tc.applied, orphaned: tc.orphaned}
+			withAdoptTestSeams(t, peng.DialectPostgres, p)
+			err := runAdoptTo(context.Background(), &bytes.Buffer{}, strings.NewReader(""), []string{"--yes", "--force", "--mode=baseline", "--version", tc.version})
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(p.markApplied) != 1 || p.markApplied[0][0].Version != tc.version {
+					t.Fatalf("markApplied = %v", p.markApplied)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+			if len(p.markApplied) != 0 || p.dumps != 0 {
+				t.Fatalf("provider used after rejection: dumps=%d markApplied=%v", p.dumps, p.markApplied)
 			}
 		})
 	}

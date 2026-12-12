@@ -128,17 +128,26 @@ Fresh databases just run `peng up`; the squashed baseline is applied like any ot
 
 ### Versions of generated migrations
 
-`squash create` and the baseline of `peng adopt` (`--mode=baseline`, or `--mode=auto` when the source folder is not cleanly importable) generate a migration, and pick its version from the project's own format:
+peng names every migration it generates with a UTC timestamp, such as `20261211120000`: `peng create`, `squash create` and the baseline of `peng adopt` (`--mode=baseline`, or `--mode=auto` when the source folder is not cleanly importable). Timestamps are peng's one version convention.
 
-- When every version the command sees is a decimal counter of one width (`0001` … `0084`), the new version is the head + 1 at the same width (`0085`). If that does not fit in the width (`9999`), the command fails; pass `--version`.
-- Otherwise (counters of mixed widths, 14-digit timestamps such as `20261211120000`, or no migrations at all) the new version is the current UTC timestamp, as before. A 14-digit version always counts as a timestamp.
+Counter versions (`0001` … `0084`) are accepted, but peng doesn't generate them:
 
-The versions a command sees:
+- **Zero-padded counters move to timestamps cleanly.** A timestamp sorts after every zero-padded counter byte by byte, the order `peng up` uses. So the first time peng names a migration in a counter project (`20261211120000_add_tags` after `0084_add_index`), `up` applies it, and the project continues with timestamps.
+- **Don't go back to counters after that.** A hand-written `0085_x` sorts before the applied timestamp, and `peng up` refuses it as out of order: it fails at once, and the error names a version to rename it to.
+- **To keep counters, name the versions yourself.** Write the files by hand, or pass `--version 0085` to `squash create` or `peng adopt`.
+- **Unpadded counters (`1` … `84`) don't mix with timestamps.** `84` sorts after `2026…`, so zero-pad them first.
 
-- `squash plan` / `squash create`: the active migration files (the ones the squash archives) and the applied head. `squash plan` prints the version `squash create` will write, and the default archive directory is named after it.
-- `peng adopt`: the migrations already in `.peng/migrations` (only present with `--force`) and, on a baseline fallback, the source folder's migrations the baseline replaces, skipped files included.
+`--version <v>` on `squash plan`, `squash create` or `peng adopt` sets the version. It is refused when:
+- it is not ASCII digits (the version part of `<version>_<name>.up.sql`);
+- an existing migration already uses it;
+- it doesn't sort above every existing version byte by byte (`00049` is below `0005`).
 
-Pass `--version <v>` to `squash plan`, `squash create` or `peng adopt` to set the version yourself. It is refused when it is not ASCII digits (the version part of `<version>_<name>.up.sql`), when an existing migration already uses it, or when it does not sort above the current head byte by byte, the order `peng up` uses (`00049` is below `0005`). `peng adopt --version` applies only to a baseline: with `--mode=import`, or when `--mode=auto` imports the source, it is an error.
+For `squash`, the existing versions are the active files (the ones the squash archives) and the applied head. For `peng adopt`, they are:
+- the migrations already in `.peng/migrations`;
+- on a baseline fallback, the source folder's migrations, skipped files included;
+- the rows the database records, applied and orphaned.
+
+`squash plan` prints the version `squash create` will write. `peng adopt --version` applies only to a baseline: with `--mode=import`, or when `--mode=auto` imports the source, it is an error.
 
 ## Failure scenarios
 

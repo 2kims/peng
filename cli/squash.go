@@ -56,7 +56,7 @@ func runSquashPlanTo(ctx context.Context, w io.Writer, args []string) error {
 	name := fs.String("name", defaultSquashName, "name for the generated squashed migration")
 	archiveDir := fs.String("archive-dir", "", "directory for archived old migrations (defaults to <migrations_dir>/archive/<version>)")
 	scratchDSN := fs.String("scratch-dsn", "", "optional scratch database DSN for full schema drift check")
-	explicitVersion := fs.String("version", "", "version for the squashed migration (default: the next counter when every version is a counter of one width, else a UTC timestamp)")
+	explicitVersion := fs.String("version", "", "version for the squashed migration (default: a UTC timestamp; must sort above every existing version)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -103,7 +103,7 @@ func runSquashCreateTo(ctx context.Context, w io.Writer, r io.Reader, args []str
 	scratchDSN := fs.String("scratch-dsn", "", "optional scratch database DSN for full schema drift check")
 	skipDriftCheck := fs.Bool("skip-drift-check", false, "skip checksum/orphan/out-of-order and optional schema drift checks")
 	confirm := fs.Bool("confirm", false, "skip the interactive confirmation prompt")
-	explicitVersion := fs.String("version", "", "version for the squashed migration (default: the next counter when every version is a counter of one width, else a UTC timestamp)")
+	explicitVersion := fs.String("version", "", "version for the squashed migration (default: a UTC timestamp; must sort above every existing version)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
