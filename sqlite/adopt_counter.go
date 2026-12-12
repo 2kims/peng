@@ -179,7 +179,7 @@ func adoptSelect(all []peng.Migration, n int64) ([]peng.Migration, error) {
 	if n > counters[highest] {
 		return nil, adoptErrorf("version %d is beyond the highest migration, %s_%s", n, all[highest].Version, all[highest].Name)
 	}
-	seen := make(map[int64]*peng.Migration, n)
+	seen := make(map[int64]*peng.Migration, len(all))
 	var sel []peng.Migration
 	for i := range all {
 		m, c := &all[i], counters[i]

@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/2kims/peng"
 )
 
 // adoptEnv is a test database built by "another runner": tables t1..tn
@@ -236,5 +239,24 @@ func TestAdopt_CancelledThenRetried(t *testing.T) {
 	got, err := p.Adopt(testCtx(t), AdoptOptions{FromUserVersion: true})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("retry = %+v, %v", got, err)
+	}
+}
+
+// A large target (a 10-digit counter such as golang-migrate's unix format
+// gives can reach 1.7e9) must fail on the gap at once: the selection is
+// sized by the migrations, not by the target, so it does not allocate
+// for N entries before reporting that version 1 is missing.
+func TestAdoptSelect_LargeTargetFailsWithoutAllocating(t *testing.T) {
+	all := []peng.Migration{{Version: "5000000", Name: "x"}}
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	before := m.TotalAlloc
+	_, err := adoptSelect(all, 5000000)
+	runtime.ReadMemStats(&m)
+	if got := m.TotalAlloc - before; got > 1<<20 {
+		t.Fatalf("adoptSelect allocated %d bytes for one migration", got)
+	}
+	if err == nil || !strings.Contains(err.Error(), "no migration has version 1;") {
+		t.Fatalf("err = %v", err)
 	}
 }
