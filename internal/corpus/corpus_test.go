@@ -391,7 +391,8 @@ var unreachableCategories = map[string]string{
 var contractCategories = []string{
 	"usage", "dsn_invalid", "database_not_found", "migrations_dir", "migration_pair",
 	"out_of_order", "empty_migration", "validation", "directive", "lock", "sql",
-	"fk_violation", "fk_toggle", "bookkeeping", "missing_files", "cancelled", "internal",
+	"fk_violation", "fk_toggle", "bookkeeping", "missing_files", "cancelled",
+	"newer_database", "drift", "atomic_unsupported", "internal",
 }
 
 // TestCorpusCoversErrorCategories requires every category the Go engine

@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,6 +156,21 @@ func (r *sideRunner) engineArgs(op string, s *Step) []string {
 	args := []string{op, "--dsn", r.c.EffectiveDSN(), "--dir", r.c.EffectiveDir(), "--base-dir", r.root}
 	if s.OutOfOrder != "" && op == "up" {
 		args = append(args, "--out-of-order", s.OutOfOrder)
+	}
+	// The corpus runners' order (corpus/README.md).
+	for _, sw := range []struct {
+		on   *bool
+		flag string
+	}{{s.RequireDir, "--require-dir"}, {s.Atomic, "--atomic"}, {s.ExitCode, "--exit-code"}} {
+		if sw.on != nil && *sw.on {
+			args = append(args, sw.flag)
+		}
+	}
+	if s.Newer != "" {
+		args = append(args, "--newer", s.Newer)
+	}
+	if s.ChecksumChanged != "" {
+		args = append(args, "--checksum-changed", s.ChecksumChanged)
 	}
 	if s.LockTimeoutMS > 0 && (op == "up" || op == "down") {
 		args = append(args, "--lock-timeout-ms", strconv.Itoa(s.LockTimeoutMS))
@@ -368,8 +384,17 @@ func (r *sideRunner) checkFiles(res *StepResult, op string, before map[string]st
 		}
 	case "up", "down":
 		// The sidecar is created first, so only a failure to take the
-		// lock (or an unusable DSN or command line) leaves none.
-		if dsnErr == nil && cat != "dsn_invalid" && cat != "usage" && cat != "lock" {
+		// lock (or an unusable DSN or command line) leaves none, and
+		// up --require-dir's refusal, which runs before the lock
+		// (contract 5.3 step 0): a migrations_dir error with no database
+		// file (every other migrations_dir error of up comes after the
+		// file is created).
+		refusedEarly := false
+		if op == "up" && cat == "migrations_dir" && dsnErr == nil {
+			_, err := os.Stat(dbPath)
+			refusedEarly = errors.Is(err, fs.ErrNotExist)
+		}
+		if dsnErr == nil && cat != "dsn_invalid" && cat != "usage" && cat != "lock" && !refusedEarly {
 			if _, err := os.Stat(lockSidecar(dbPath)); err != nil {
 				res.Invariants["files.sidecar"] = "no lock sidecar after " + op
 			}

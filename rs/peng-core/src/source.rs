@@ -291,6 +291,13 @@ fn read_file(p: &PathLabel) -> Result<Vec<u8>, Error> {
 /// Go's `errors.Is(err, fs.ErrNotExist)` for an OS error: `ENOENT` on
 /// Unix; `ERROR_FILE_NOT_FOUND`, `ERROR_PATH_NOT_FOUND` and
 /// `ERROR_BAD_NETPATH` on Windows.
+/// Whether `dir` does not exist, as Go's `os.Stat` reports
+/// `fs.ErrNotExist` (symlinks followed): the "missing" case of
+/// `require_migrations` (contract 5.2).
+pub(crate) fn dir_is_missing(dir: &Path) -> bool {
+    matches!(std::fs::metadata(dir), Err(e) if is_not_exist(&e))
+}
+
 fn is_not_exist(e: &io::Error) -> bool {
     if cfg!(windows) {
         matches!(e.raw_os_error(), Some(2 | 3 | 53))

@@ -144,8 +144,8 @@ pub(crate) fn run_up_with(
     peng_report::up(&match migrator(input) {
         Ok(m) => m.up_with_progress(observer),
         Err(e) => UpOutcome {
-            applied: Vec::new(),
             error: Some(e),
+            ..UpOutcome::default()
         },
     })
 }
@@ -157,8 +157,8 @@ pub(crate) fn run(command: Command, input: Parsed) -> Value {
         Command::Up => peng_report::up(&match migrator(input) {
             Ok(m) => m.up(),
             Err(e) => UpOutcome {
-                applied: Vec::new(),
                 error: Some(e),
+                ..UpOutcome::default()
             },
         }),
         Command::Down => peng_report::down(&match migrator(input) {

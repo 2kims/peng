@@ -183,6 +183,39 @@ fn str_field<'a>(m: &'a Map<String, Value>, k: &str) -> Result<&'a str, String> 
         .ok_or_else(|| format!("missing string field {k:?}"))
 }
 
+/// The flags of an engine step's opt-in fields, in this order: switches
+/// `require_dir`, `atomic`, `exit_code` (each `true`), then `newer` and
+/// `checksum_changed` (`error` or `warn`). Which op takes which field is
+/// checked by [`only_fields`].
+fn guard_flags(m: &Map<String, Value>) -> Result<Vec<String>, String> {
+    let mut flags = Vec::new();
+    for (field, flag) in [
+        ("require_dir", "--require-dir"),
+        ("atomic", "--atomic"),
+        ("exit_code", "--exit-code"),
+    ] {
+        match m.get(field) {
+            None => {}
+            Some(Value::Bool(true)) => flags.push(flag.to_owned()),
+            Some(other) => return Err(format!("bad {field} {other} (want true)")),
+        }
+    }
+    for (field, flag) in [
+        ("newer", "--newer"),
+        ("checksum_changed", "--checksum-changed"),
+    ] {
+        match m.get(field) {
+            None => {}
+            Some(Value::String(s)) if s == "error" || s == "warn" => {
+                flags.push(flag.to_owned());
+                flags.push(s.clone());
+            }
+            Some(other) => return Err(format!("bad {field} {other}")),
+        }
+    }
+    Ok(flags)
+}
+
 fn only_fields(m: &Map<String, Value>, allowed: &[&str]) -> Result<(), String> {
     for k in m.keys() {
         if k != "op" && !allowed.contains(&k.as_str()) {
@@ -330,6 +363,9 @@ enum Step {
     Engine {
         op: String,
         out_of_order: Option<String>,
+        /// The command-line flags of the opt-in step fields
+        /// ([`guard_flags`]).
+        flags: Vec<String>,
         expect: Map<String, Value>,
     },
     /// `adopt`: the engine flags its `from_user_version` and `through`
@@ -372,10 +408,18 @@ fn parse_step(v: &Value) -> Result<Step, String> {
         "up" | "down" | "status" | "drift" => {
             only_fields(
                 m,
-                if op == "up" {
-                    &["out_of_order", "expect"]
-                } else {
-                    &["expect"]
+                match op {
+                    "up" => &[
+                        "out_of_order",
+                        "require_dir",
+                        "newer",
+                        "checksum_changed",
+                        "atomic",
+                        "expect",
+                    ],
+                    "status" => &["require_dir", "expect"],
+                    "drift" => &["exit_code", "expect"],
+                    _ => &["expect"],
                 },
             )?;
             let expect = m
@@ -391,6 +435,7 @@ fn parse_step(v: &Value) -> Result<Step, String> {
             Step::Engine {
                 op: op.to_owned(),
                 out_of_order,
+                flags: guard_flags(m)?,
                 expect,
             }
         }
@@ -656,8 +701,9 @@ impl Case<'_> {
             Step::Engine {
                 op,
                 out_of_order,
+                flags,
                 expect,
-            } => self.engine_step(op, out_of_order.as_deref(), expect),
+            } => self.engine_step(op, out_of_order.as_deref(), flags, expect),
             Step::Adopt { flags, expect } => self.adopt_step(flags, expect),
             Step::ConcurrentUp { n, total } => self.concurrent_up(*n, *total),
             Step::HoldLock(ms) => {
@@ -701,11 +747,12 @@ impl Case<'_> {
         &mut self,
         op: &str,
         out_of_order: Option<&str>,
+        flags: &[String],
         expect: &Map<String, Value>,
     ) -> Result<(), StepError> {
-        let res = self
-            .engine
-            .command(&self.args(op, out_of_order), &self.root)?;
+        let mut args = self.args(op, out_of_order);
+        args.extend_from_slice(flags);
+        let res = self.engine.command(&args, &self.root)?;
         self.internal |= is_internal(&res.json);
         if let Err(e) = check_envelope(&res.json, op) {
             self.failures.push(format!("{op}: {e}"));
@@ -724,19 +771,7 @@ impl Case<'_> {
         flags: &[String],
         expect: &Map<String, Value>,
     ) -> Result<(), StepError> {
-        let mut args = self.args("adopt", None);
-        args.extend_from_slice(flags);
-        let res = self.engine.command(&args, &self.root)?;
-        self.internal |= is_internal(&res.json);
-        if let Err(e) = check_envelope(&res.json, "adopt") {
-            self.failures.push(format!("adopt: {e}"));
-        }
-        let projected = project(&res.json, &self.roots);
-        if let Err(e) = check_expect(expect, &res, &projected) {
-            self.failures.push(format!("adopt: {e}"));
-        }
-        self.results.push(projected);
-        Ok(())
+        self.engine_step("adopt", None, flags, expect)
     }
 
     fn concurrent_up(&mut self, n: usize, total: u64) -> Result<(), StepError> {

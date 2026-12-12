@@ -1,0 +1,44 @@
+{
+  "id": "up_require_dir_missing_directory",
+  "description": "with require_dir a missing migrations directory fails migrations_dir before the database is created; without it the directory is an empty set",
+  "steps": [
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "migrations_dir",
+          "path": "m"
+        },
+        "ok": false
+      },
+      "op": "up",
+      "require_dir": true
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "migrations_dir",
+          "path": "m"
+        },
+        "ok": false
+      },
+      "op": "status",
+      "require_dir": true
+    },
+    {
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_exists": "peng_migrations"
+    }
+  ]
+}

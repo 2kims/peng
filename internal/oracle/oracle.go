@@ -126,18 +126,18 @@ func success(cmd string, fields map[string]any) result {
 
 // commandFlags lists each command's flags and which are required.
 var commandFlags = map[string]struct{ allowed, required []string }{
-	"up":            {[]string{"dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms"}, []string{"dsn", "dir"}},
+	"up":            {[]string{"dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms", "require-dir", "newer", "checksum-changed", "atomic"}, []string{"dsn", "dir"}},
 	"down":          {[]string{"dsn", "dir", "base-dir", "lock-timeout-ms"}, []string{"dsn", "dir"}},
 	"adopt":         {[]string{"dsn", "dir", "base-dir", "from-user-version", "through", "lock-timeout-ms"}, []string{"dsn", "dir"}},
-	"status":        {[]string{"dsn", "dir", "base-dir"}, []string{"dsn", "dir"}},
-	"drift":         {[]string{"dsn", "dir", "base-dir"}, []string{"dsn", "dir"}},
+	"status":        {[]string{"dsn", "dir", "base-dir", "require-dir"}, []string{"dsn", "dir"}},
+	"drift":         {[]string{"dsn", "dir", "base-dir", "exit-code"}, []string{"dsn", "dir"}},
 	"validate":      {[]string{"label", "file"}, []string{"label", "file"}},
 	"normalize-dsn": {[]string{"dsn", "base-dir"}, []string{"dsn"}},
 	"version":       {nil, nil},
 }
 
-// switchFlags take no value: present or absent.
-var switchFlags = map[string]bool{"from-user-version": true}
+// switchFlags take no value (contract section 1): present means on.
+var switchFlags = map[string]bool{"from-user-version": true, "require-dir": true, "atomic": true, "exit-code": true}
 
 // parseFlags reads "--name value" and "--name=value" pairs, and switches.
 func parseFlags(cmd string, args []string) (map[string]string, *Error) {
@@ -226,6 +226,27 @@ func command(ctx context.Context, args []string) result {
 			return failure(cmd, usageError("%s: --out-of-order must be error or warn, not %q", cmd, v))
 		}
 	}
+	for _, g := range []struct {
+		flag string
+		opt  func(sqlite.Policy) sqlite.Option
+	}{{"newer", sqlite.WithNewer}, {"checksum-changed", sqlite.WithChecksumChanged}} {
+		if v, ok := flags[g.flag]; ok {
+			switch v {
+			case "error":
+				opts = append(opts, g.opt(sqlite.PolicyError))
+			case "warn":
+				opts = append(opts, g.opt(sqlite.PolicyWarn))
+			default:
+				return failure(cmd, usageError("%s: --%s must be error or warn, not %q", cmd, g.flag, v))
+			}
+		}
+	}
+	if _, ok := flags["require-dir"]; ok {
+		opts = append(opts, sqlite.WithRequireMigrations())
+	}
+	if _, ok := flags["atomic"]; ok {
+		opts = append(opts, sqlite.WithAtomic())
+	}
 	lockTimeout := time.Duration(-1)
 	if v, ok := flags["lock-timeout-ms"]; ok {
 		ms, err := strconv.ParseUint(v, 10, 31)
@@ -242,7 +263,7 @@ func command(ctx context.Context, args []string) result {
 	case "adopt":
 		return adoptCmd(ctx, flags, lockTimeout)
 	case "status":
-		return statusCmd(ctx, flags)
+		return statusCmd(ctx, flags, opts)
 	default:
 		return driftCmd(ctx, flags)
 	}
@@ -285,6 +306,7 @@ type migrationID struct {
 
 func upCmd(ctx context.Context, flags map[string]string, lockTimeout time.Duration, opts []sqlite.Option) result {
 	applied := []migrationID{}
+	var warnings []Error
 	done := func(err error) result {
 		r := success("up", map[string]any{"applied": applied})
 		if err != nil {
@@ -292,8 +314,12 @@ func upCmd(ctx context.Context, flags map[string]string, lockTimeout time.Durati
 			r = failure("up", e)
 			r.obj["applied"] = applied
 		}
+		if len(warnings) > 0 {
+			r.obj["warnings"] = warnings
+		}
 		return r
 	}
+	opts = append(opts, sqlite.WithWarnFunc(func(w error) { warnings = append(warnings, Classify(w)) }))
 	p, err := provider(flags, opts...)
 	if err != nil {
 		return done(err)
@@ -395,8 +421,8 @@ type statusEntry struct {
 	CurrentChecksum string `json:"current_checksum"`
 }
 
-func statusCmd(ctx context.Context, flags map[string]string) result {
-	p, err := provider(flags)
+func statusCmd(ctx context.Context, flags map[string]string, opts []sqlite.Option) result {
+	p, err := provider(flags, opts...)
 	if err != nil {
 		return failure("status", Classify(err))
 	}
@@ -443,11 +469,21 @@ func driftCmd(ctx context.Context, flags map[string]string) result {
 	if err != nil {
 		return failure("drift", Classify(err))
 	}
-	issues := make([]driftIssue, len(rep.Issues))
-	for i, x := range rep.Issues {
+	if _, ok := flags["exit-code"]; ok {
+		if err := sqlite.DriftReportError(rep); err != nil {
+			return failure("drift", Classify(err))
+		}
+	}
+	issues := driftIssues(rep.Issues)
+	return success("drift", map[string]any{"issues": issues, "count": len(issues)})
+}
+
+func driftIssues(in []peng.DriftIssue) []driftIssue {
+	issues := make([]driftIssue, len(in))
+	for i, x := range in {
 		issues[i] = driftIssue{x.Kind.String(), x.Version, x.Name, x.Detail}
 	}
-	return success("drift", map[string]any{"issues": issues, "count": len(issues)})
+	return issues
 }
 
 func validateCmd(flags map[string]string) result {

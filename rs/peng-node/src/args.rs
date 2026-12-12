@@ -10,7 +10,7 @@ use std::time::Duration;
 use napi::bindgen_prelude::{Array, Buffer, Either, FromNapiValue, Object, Unknown};
 use napi::{Env, Status};
 use peng_core::Migration;
-use peng_sqlite::{Adopt, Options, OutOfOrder};
+use peng_sqlite::{Adopt, Options, OutOfOrder, Policy};
 
 /// Throws a `TypeError` with `msg` and returns the error that tells napi
 /// the exception is already pending.
@@ -81,7 +81,8 @@ pub(crate) fn object<'a>(
 }
 
 /// Parses an `Options` object (`index.d.ts`). Every field is type-checked
-/// for every operation; `outOfOrder` only affects `up` and
+/// for every operation; `outOfOrder`, `newer`, `checksumChanged` and
+/// `atomic` only affect `up`, `requireMigrations` `up` and `status`, and
 /// `lockTimeoutMs` only `up` and `down` (status and drift take no lock).
 pub(crate) fn options(env: &Env, o: &Object) -> napi::Result<Parsed> {
     let dsn: String = required(env, o, "dsn", "options.dsn must be a string")?;
@@ -126,6 +127,31 @@ pub(crate) fn options(env: &Env, o: &Object) -> napi::Result<Parsed> {
             ));
         }
     };
+    let mut policies = [None, None];
+    for (slot, (name, what)) in policies.iter_mut().zip([
+        ("newer", "options.newer must be 'error' or 'warn'"),
+        (
+            "checksumChanged",
+            "options.checksumChanged must be 'error' or 'warn'",
+        ),
+    ]) {
+        *slot = match field::<String>(env, o, name, what)?.as_deref() {
+            None => None,
+            Some("error") => Some(Policy::Error),
+            Some("warn") => Some(Policy::Warn),
+            Some(_) => return Err(type_error(env, what)),
+        };
+    }
+    let [newer, checksum_changed] = policies;
+    let require_migrations = field::<bool>(
+        env,
+        o,
+        "requireMigrations",
+        "options.requireMigrations must be a boolean",
+    )?
+    .unwrap_or(false);
+    let atomic =
+        field::<bool>(env, o, "atomic", "options.atomic must be a boolean")?.unwrap_or(false);
     let lock_timeout = field::<f64>(env, o, "lockTimeoutMs", LOCK_TIMEOUT_MSG)?
         .map(|ms| lock_timeout(ms).ok_or_else(|| type_error(env, LOCK_TIMEOUT_MSG)))
         .transpose()?;
@@ -137,6 +163,10 @@ pub(crate) fn options(env: &Env, o: &Object) -> napi::Result<Parsed> {
             lock_timeout,
             cancel: None,
             base_dir: base_dir.map(PathBuf::from),
+            require_migrations,
+            newer,
+            checksum_changed,
+            atomic,
         },
     })
 }

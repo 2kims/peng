@@ -398,6 +398,54 @@ func errorSiteCases() []siteCase {
 			},
 		},
 		{
+			name: "require-dir-missing", category: CatMigrationsDir,
+			run: func(t *testing.T, p *project) (map[string]any, string) {
+				if err := os.RemoveAll(p.dir); err != nil {
+					t.Fatal(err)
+				}
+				return cliErr("up", "--require-dir")(t, p)
+			},
+			fields: func(p *project) map[string]any {
+				return map[string]any{"path": p.dir, "message": "peng/sqlite: migrations directory " + p.dir + " does not exist"}
+			},
+		},
+		{
+			name: "newer-database", category: CatNewerDatabase,
+			run: func(t *testing.T, p *project) (map[string]any, string) {
+				ok(p)
+				p.mig("2", "b", "SELECT 1;\n", "SELECT 1;\n")
+				if r := p.run("up"); r.exit != ExitOK {
+					t.Fatalf("up: %s", r.raw)
+				}
+				p.remove("2_b.up.sql")
+				p.remove("2_b.down.sql")
+				return cliErr("up", "--newer", "error")(t, p)
+			},
+			fields: fixed(map[string]any{"head": "2", "migrations": []string{"1_a"},
+				"message": "peng/sqlite: the database is newer than the migrations: applied version 2 is above the highest migration, 1_a"}),
+		},
+		{
+			name: "checksum-changed", category: CatDrift,
+			run: func(t *testing.T, p *project) (map[string]any, string) {
+				ok(p)
+				if r := p.run("up"); r.exit != ExitOK {
+					t.Fatalf("up: %s", r.raw)
+				}
+				p.write("1_a.up.sql", "CREATE TABLE a (x INTEGER);\r\n")
+				return cliErr("up", "--checksum-changed", "error")(t, p)
+			},
+			fields: fixed(map[string]any{"message": "peng/sqlite: applied migration(s) changed since they were applied: 1_a"}),
+		},
+		{
+			name: "atomic-fk-off", category: CatAtomic,
+			run: up(func(p *project) {
+				ok(p)
+				p.mig("2", "b", "-- peng:foreign_keys off\nSELECT 1;\n", "SELECT 1;\n")
+			}, "--atomic"),
+			fields: fixed(map[string]any{"version": "2", "name": "b",
+				"message": `peng/sqlite: an atomic up cannot apply 2_b: its "-- peng:foreign_keys off" directive turns foreign keys off outside a transaction`}),
+		},
+		{
 			name: "cancelled-during-body", category: CatCancelled,
 			run: func(t *testing.T, p *project) (map[string]any, string) {
 				p.mig("1", "slow", "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 1000000000) SELECT count(*) FROM c;\n", "SELECT 1;\n")

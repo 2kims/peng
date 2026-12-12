@@ -14,7 +14,7 @@ use peng_core::faults::Fault;
 use peng_core::{Category, Error};
 use peng_sqlite::{
     Adopt, AdoptOutcome, CancelToken, DirSource, DownOutcome, MemorySource, Migrator, Options,
-    OutOfOrder, UpOutcome,
+    OutOfOrder, Policy, UpOutcome,
 };
 use serde_json::Value;
 
@@ -43,6 +43,10 @@ const SPECS: &[Spec] = &[
             "out-of-order",
             "lock-timeout-ms",
             "progress",
+            "require-dir",
+            "newer",
+            "checksum-changed",
+            "atomic",
         ],
         required: &["dsn", "dir"],
     },
@@ -65,12 +69,12 @@ const SPECS: &[Spec] = &[
     },
     Spec {
         name: "status",
-        allowed: &["dsn", "dir", "stdin", "base-dir"],
+        allowed: &["dsn", "dir", "stdin", "base-dir", "require-dir"],
         required: &["dsn", "dir"],
     },
     Spec {
         name: "drift",
-        allowed: &["dsn", "dir", "stdin", "base-dir"],
+        allowed: &["dsn", "dir", "stdin", "base-dir", "exit-code"],
         required: &["dsn", "dir"],
     },
     Spec {
@@ -91,8 +95,16 @@ const SPECS: &[Spec] = &[
 ];
 
 /// Flags that take no value (switches): `--name` alone, never
-/// `--name=value`, and the next argument is not consumed.
-const SWITCHES: &[&str] = &["progress", "stdin", "from-user-version"];
+/// `--name=value`, and the next argument is not consumed. A switch counts
+/// only for a command whose spec allows it (contract 1).
+const SWITCHES: &[&str] = &[
+    "progress",
+    "stdin",
+    "from-user-version",
+    "require-dir",
+    "atomic",
+    "exit-code",
+];
 
 /// A usage error: the message of a `usage` category error.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,10 +244,23 @@ fn parse_flags(spec: &Spec, args: &[String]) -> Result<Flags, Usage> {
     if let Some(v) = flags.get("lock-timeout-ms") {
         lock_timeout(v)?;
     }
+    for name in ["newer", "checksum-changed"] {
+        if let Some(v) = flags.get(name) {
+            policy(name, v)?;
+        }
+    }
     if spec.name == "adopt" {
         adopt_how(&flags)?;
     }
     Ok(flags)
+}
+
+fn policy(name: &str, v: &str) -> Result<Policy, Usage> {
+    match v {
+        "error" => Ok(Policy::Error),
+        "warn" => Ok(Policy::Warn),
+        _ => Err(Usage(format!("--{name} must be error or warn, not {v:?}"))),
+    }
 }
 
 fn out_of_order(v: &str) -> Result<OutOfOrder, Usage> {
@@ -303,6 +328,13 @@ fn options(flags: &Flags, cancel: Option<CancelToken>) -> Result<Options, Usage>
         lock_timeout: flags.get("lock-timeout-ms").map(lock_timeout).transpose()?,
         cancel,
         base_dir: flags.get("base-dir").map(PathBuf::from),
+        require_migrations: flags.get("require-dir").is_some(),
+        newer: flags.get("newer").map(|v| policy("newer", v)).transpose()?,
+        checksum_changed: flags
+            .get("checksum-changed")
+            .map(|v| policy("checksum-changed", v))
+            .transpose()?,
+        atomic: flags.get("atomic").is_some(),
     })
 }
 
@@ -326,8 +358,8 @@ fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Valu
             Ok(m) if flags.get("progress").is_some() => m.up_with_progress(&mut write_progress),
             Ok(m) => m.up(),
             Err(e) => UpOutcome {
-                applied: Vec::new(),
                 error: Some(e),
+                ..UpOutcome::default()
             },
         }),
         "down" => peng_report::down(&match migrator(flags, cancel)? {
@@ -348,7 +380,12 @@ fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Valu
             })
         }
         "status" => peng_report::status(&migrator(flags, cancel)?.and_then(|m| m.status())),
-        "drift" => peng_report::drift(&migrator(flags, cancel)?.and_then(|m| m.drift())),
+        "drift" => peng_report::drift(&migrator(flags, cancel)?.and_then(|m| m.drift()).and_then(
+            |rep| match rep.error() {
+                Some(e) if flags.get("exit-code").is_some() => Err(e),
+                _ => Ok(rep),
+            },
+        )),
         "validate" => {
             let file = flags.required("file");
             // As Go's oracle: an unreadable file is the operation failing
@@ -531,6 +568,52 @@ mod tests {
                 "{cmd}"
             );
         }
+    }
+
+    #[test]
+    fn switches_take_no_value() {
+        for (cmd, bad) in [
+            ("up", "--atomic=true"),
+            ("up", "--require-dir="),
+            ("status", "--require-dir=1"),
+            ("drift", "--exit-code=yes"),
+            ("down", "--atomic"),
+            ("status", "--atomic"),
+        ] {
+            assert!(
+                parse_flags(spec(cmd), &args(&["--dsn", "d", "--dir", "m", bad])).is_err(),
+                "{cmd} {bad}"
+            );
+        }
+        for bad in [["--newer", "Error"], ["--checksum-changed", "off"]] {
+            let mut a = vec!["--dsn", "d", "--dir", "m"];
+            a.extend(bad);
+            assert!(parse_flags(spec("up"), &args(&a)).is_err(), "{bad:?}");
+        }
+        // A switch does not take the next argument as its value.
+        let f = parse_flags(
+            spec("up"),
+            &args(&[
+                "--atomic",
+                "--dsn",
+                "d",
+                "--require-dir",
+                "--dir",
+                "m",
+                "--newer=warn",
+            ]),
+        )
+        .unwrap();
+        let o = options(&f, None).unwrap();
+        assert!(o.atomic && o.require_migrations);
+        assert_eq!(o.newer, Some(Policy::Warn));
+        assert_eq!(o.checksum_changed, None);
+        let d = options(
+            &parse_flags(spec("up"), &args(&["--dsn", "d", "--dir", "m"])).unwrap(),
+            None,
+        )
+        .unwrap();
+        assert!(!d.atomic && !d.require_migrations && d.newer.is_none());
     }
 
     #[test]

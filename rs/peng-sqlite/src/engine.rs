@@ -13,7 +13,7 @@ use peng_core::{Category, Direction, Error, FkMode, Migration};
 use crate::conn::{self, Conn, exec_error, sqlite_error};
 use crate::store::{self, Record};
 use crate::{
-    DownOutcome, DriftIssue, DriftKind, DriftReport, MigrationStatus, Migrator, OutOfOrder,
+    DownOutcome, DriftIssue, DriftKind, DriftReport, MigrationStatus, Migrator, OutOfOrder, Policy,
     Progress, UpOutcome, fk, lock,
 };
 
@@ -21,10 +21,18 @@ use crate::{
 pub(crate) type Observer<'o> = Option<&'o mut dyn FnMut(Progress<'_>)>;
 
 pub(crate) fn up(m: &Migrator, observer: Observer<'_>) -> UpOutcome {
+    if let Err(e) = require_migrations(m) {
+        return UpOutcome {
+            error: Some(settle(m, e)),
+            ..UpOutcome::default()
+        };
+    }
     let mut applied = Vec::new();
+    let mut warnings = Vec::new();
     let result = with_write_lock(m, observer, |conn, mut observer| {
         let all = m.source.load()?;
         let rows = store::list(&conn.db).map_err(|e| e.wrap("list applied"))?;
+        guards(m, &all, &rows, &mut warnings)?;
         let done: BTreeSet<&str> = rows.iter().map(|r| r.version.as_str()).collect();
         let head = rows.iter().map(|r| r.version.as_str()).max().unwrap_or("");
 
@@ -50,6 +58,15 @@ pub(crate) fn up(m: &Migrator, observer: Observer<'_>) -> UpOutcome {
             }));
         }
 
+        if m.options.atomic {
+            let pending: Vec<&Migration> = all
+                .iter()
+                .filter(|x| !done.contains(x.version.as_str()))
+                .collect();
+            up_atomic(conn, &pending, observer)?;
+            applied = pending.iter().map(|x| x.id()).collect();
+            return Ok(());
+        }
         for x in &all {
             if done.contains(x.version.as_str()) {
                 continue;
@@ -78,7 +95,214 @@ pub(crate) fn up(m: &Migrator, observer: Observer<'_>) -> UpOutcome {
     if faults::active(Fault::UpSwallowsErrors) {
         error = None;
     }
-    UpOutcome { applied, error }
+    UpOutcome {
+        applied,
+        error,
+        warnings,
+    }
+}
+
+/// `require_migrations`: fails when the source holds no migrations or its
+/// directory does not exist, before the lock or the database is touched
+/// (Go `checkRequired`).
+fn require_migrations(m: &Migrator) -> Result<(), Error> {
+    if !m.options.require_migrations {
+        return Ok(());
+    }
+    let dir = m.source.dir();
+    let error = |what: &str| {
+        let d = dir.map(|d| d.to_string_lossy().into_owned());
+        let msg = match &d {
+            Some(d) => format!("peng/sqlite: migrations directory {d} {what}"),
+            None => format!("peng/sqlite: {} hold no migrations", m.source.describe()),
+        };
+        Error::new(Category::MigrationsDir, msg).with(|f| f.path = d)
+    };
+    if dir.is_some_and(peng_core::dir_is_missing) {
+        return Err(error("does not exist"));
+    }
+    if m.source.load()?.is_empty() {
+        return Err(error("holds no migrations"));
+    }
+    Ok(())
+}
+
+/// The `newer` and `checksum_changed` guards, in that order: an error with
+/// [`Policy::Error`], a warning with [`Policy::Warn`] (Go `checkGuards`).
+fn guards(
+    m: &Migrator,
+    all: &[Migration],
+    rows: &[Record],
+    warnings: &mut Vec<Error>,
+) -> Result<(), Error> {
+    type Check = fn(&[Migration], &[Record]) -> Option<Error>;
+    let checks: [(Option<Policy>, Check); 2] = [
+        (m.options.newer, newer_error),
+        (m.options.checksum_changed, checksum_error),
+    ];
+    for (policy, check) in checks {
+        let Some(policy) = policy else { continue };
+        if let Some(e) = check(all, rows) {
+            match policy {
+                Policy::Error => return Err(e),
+                Policy::Warn => warnings.push(e),
+            }
+        }
+    }
+    Ok(())
+}
+
+fn newer_error(all: &[Migration], rows: &[Record]) -> Option<Error> {
+    let head = rows.iter().map(|r| r.version.as_str()).max()?;
+    let latest = all.iter().max_by(|a, b| a.version.cmp(&b.version));
+    if latest.is_some_and(|l| head <= l.version.as_str()) {
+        return None;
+    }
+    let id = latest.map(|l| format!("{}_{}", l.version, l.name));
+    Some(
+        Error::new(
+            Category::NewerDatabase,
+            format!(
+                "peng/sqlite: the database is newer than the migrations: applied version {head} is above the highest migration, {}",
+                id.as_deref().unwrap_or("none")
+            ),
+        )
+        .with(|f| {
+            f.head = Some(head.to_owned());
+            f.migrations = id.into_iter().collect();
+        }),
+    )
+}
+
+fn checksum_error(all: &[Migration], rows: &[Record]) -> Option<Error> {
+    let recorded: BTreeMap<&str, &str> = rows
+        .iter()
+        .map(|r| (r.version.as_str(), r.checksum.as_str()))
+        .collect();
+    let mut issues = Vec::new();
+    let mut ids = Vec::new();
+    for x in all {
+        let Some(&rec) = recorded.get(x.version.as_str()) else {
+            continue;
+        };
+        let cur = x.up_checksum();
+        if rec.is_empty() || rec == cur {
+            continue;
+        }
+        issues.push(peng_core::Issue {
+            kind: DriftKind::ChecksumChanged.as_str().to_owned(),
+            version: x.version.clone(),
+            name: x.name.clone(),
+            detail: format!(
+                "applied checksum {}, current file {}",
+                short_hash(rec),
+                short_hash(&cur)
+            ),
+        });
+        ids.push(format!("{}_{}", x.version, x.name));
+    }
+    if issues.is_empty() {
+        return None;
+    }
+    Some(
+        Error::new(
+            Category::Drift,
+            format!(
+                "peng/sqlite: applied migration(s) changed since they were applied: {}",
+                ids.join(", ")
+            ),
+        )
+        .with(|f| f.issues = issues),
+    )
+}
+
+/// `atomic`: every pending migration and its bookkeeping row in one
+/// transaction (Go `upAtomic`). All bodies pass their pre-flight checks
+/// first; an FK-off directive (`off` or `off-strict`) is refused
+/// (`atomic_unsupported`) before anything runs. BEGIN failing is reported
+/// against the first pending migration, COMMIT failing against the last.
+/// Progress (contract 1.1): `migration_started` before each body, and
+/// every `migration_applied` only after the one COMMIT succeeded.
+fn up_atomic(
+    conn: &mut Conn,
+    pending: &[&Migration],
+    mut observer: Observer<'_>,
+) -> Result<(), Error> {
+    let (Some(first), Some(last)) = (pending.first(), pending.last()) else {
+        return Ok(());
+    };
+    let apply = |x: &Migration| format!("apply {}_{}", x.version, x.name);
+    for x in pending {
+        let value = match preflight(x, Direction::Up).map_err(|e| e.wrap(apply(x)))? {
+            FkMode::On => continue,
+            FkMode::Off => "off",
+            FkMode::OffStrict => "off-strict",
+        };
+        return Err(Error::new(
+            Category::AtomicUnsupported,
+            format!(
+                "peng/sqlite: an atomic up cannot apply {}_{}: its \"-- peng:foreign_keys {value}\" directive turns foreign keys off outside a transaction",
+                x.version, x.name
+            ),
+        )
+        .with(|f| {
+            f.version = Some(x.version.clone());
+            f.name = Some(x.name.clone());
+        }));
+    }
+    if conn.cancelled() {
+        return Err(Error::new(Category::Cancelled, "context canceled"));
+    }
+    conn.begin().map_err(|e| {
+        sql_fields(
+            sqlite_error(Category::Sql, "begin tx", &e),
+            first,
+            Direction::Up,
+        )
+        .wrap(apply(first))
+    })?;
+    let mut durations = Vec::with_capacity(pending.len());
+    for x in pending {
+        let start = observer.as_deref_mut().map(|o| {
+            o(Progress::MigrationStarted {
+                version: &x.version,
+                name: &x.name,
+            });
+            Instant::now()
+        });
+        let r = if conn.cancelled() {
+            Err(Error::new(Category::Cancelled, "context canceled"))
+        } else {
+            body_step(conn, x, Direction::Up)
+        };
+        if let Err(e) = r {
+            conn.rollback();
+            return Err(sql_fields(e, x, Direction::Up).wrap(apply(x)));
+        }
+        durations.push(start.map(|s| s.elapsed()).unwrap_or_default());
+    }
+    if conn.cancelled() {
+        conn.rollback();
+        return Err(Error::new(Category::Cancelled, "commit: context canceled").wrap(apply(last)));
+    }
+    conn.commit().map_err(|e| {
+        sql_fields(
+            sqlite_error(Category::Sql, "commit", &e),
+            last,
+            Direction::Up,
+        )
+        .wrap(apply(last))
+    })?;
+    if let Some(o) = observer {
+        for (x, duration) in pending.iter().zip(durations) {
+            o(Progress::MigrationApplied {
+                version: &x.version,
+                name: &x.name,
+                duration,
+            });
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn down(m: &Migrator) -> DownOutcome {
@@ -116,6 +340,7 @@ pub(crate) fn down(m: &Migrator) -> DownOutcome {
 }
 
 pub(crate) fn status(m: &Migrator) -> Result<Vec<MigrationStatus>, Error> {
+    require_migrations(m).map_err(|e| settle(m, e))?;
     status_internal(m).map(|(s, _)| s).map_err(|e| settle(m, e))
 }
 
@@ -180,6 +405,13 @@ pub(crate) fn settle(m: &Migrator, mut e: Error) -> Error {
 /// Applies (up) or reverts (down) one migration with its bookkeeping
 /// change in one transaction (contract 5.5; Go `runMigration`).
 fn run_migration(conn: &mut Conn, x: &Migration, dir: Direction) -> Result<(), Error> {
+    let fk = preflight(x, dir)?;
+    execute_mode(conn, x, dir, fk)
+}
+
+/// The pre-flight checks of one body (contract 5.5): empty, validator,
+/// directive. Returns the directive's mode.
+fn preflight(x: &Migration, dir: Direction) -> Result<FkMode, Error> {
     let (body, label) = match dir {
         Direction::Up => (&x.up, &x.up_label),
         Direction::Down => (&x.down, &x.down_label),
@@ -192,8 +424,7 @@ fn run_migration(conn: &mut Conn, x: &Migration, dir: Direction) -> Result<(), E
         .with(|f| f.file = Some(label.clone())));
     }
     peng_core::validate_migration_sql(label, body)?;
-    let fk = peng_core::foreign_keys_directive_mode(label, body)?;
-    execute_mode(conn, x, dir, fk)
+    peng_core::foreign_keys_directive_mode(label, body)
 }
 
 /// Runs one body after its pre-flight checks: `BEGIN`, the body, the
@@ -208,55 +439,65 @@ fn execute(conn: &mut Conn, x: &Migration, dir: Direction, fk_off: bool) -> Resu
 /// [`execute`] with the directive's mode: `off-strict` fails on any
 /// violation left before commit.
 fn execute_mode(conn: &mut Conn, x: &Migration, dir: Direction, fk: FkMode) -> Result<(), Error> {
-    let (body, label) = match dir {
-        Direction::Up => (&x.up, &x.up_label),
-        Direction::Down => (&x.down, &x.down_label),
+    let label = match dir {
+        Direction::Up => &x.up_label,
+        Direction::Down => &x.down_label,
     };
     if conn.cancelled() {
         return Err(Error::new(Category::Cancelled, "context canceled"));
     }
 
-    let step = |c: &Conn| -> Result<(), Error> {
-        let start = Instant::now();
-        conn::exec_script(c, body).map_err(|f| {
-            let verb = if dir == Direction::Up {
-                "exec up"
-            } else {
-                "exec down"
-            };
-            exec_error(Category::Sql, verb, f)
-        })?;
-        if faults::active(Fault::SeparateTransactions) {
-            c.commit()
-                .map_err(|e| sqlite_error(Category::Sql, "commit", &e))?;
-            c.begin()
-                .map_err(|e| sqlite_error(Category::Sql, "begin tx", &e))?;
-        }
-        match dir {
-            Direction::Up => {
-                let ms = i64::try_from(start.elapsed().as_millis()).unwrap_or(i64::MAX);
-                store::insert(&c.db, &x.version, &x.name, ms, &x.up_checksum())
-                    .map_err(|e| e.wrap("record applied"))
-            }
-            Direction::Down => {
-                store::delete(&c.db, &x.version).map_err(|e| e.wrap("remove applied row"))
-            }
-        }
-    };
+    let step = |c: &Conn| body_step(c, x, dir);
     let result = match fk {
         FkMode::On => conn.in_tx(step),
         FkMode::Off => fk::run_fk_off(conn, label, step),
         FkMode::OffStrict => fk::run_fk_off_strict(conn, label, step),
     };
-    result.map_err(|e| {
-        if e.category != Category::Sql {
-            return e;
+    result.map_err(|e| sql_fields(e, x, dir))
+}
+
+/// The body and its bookkeeping change, inside a transaction already open.
+fn body_step(c: &Conn, x: &Migration, dir: Direction) -> Result<(), Error> {
+    let body = match dir {
+        Direction::Up => &x.up,
+        Direction::Down => &x.down,
+    };
+    let start = Instant::now();
+    conn::exec_script(c, body).map_err(|f| {
+        let verb = if dir == Direction::Up {
+            "exec up"
+        } else {
+            "exec down"
+        };
+        exec_error(Category::Sql, verb, f)
+    })?;
+    if faults::active(Fault::SeparateTransactions) {
+        c.commit()
+            .map_err(|e| sqlite_error(Category::Sql, "commit", &e))?;
+        c.begin()
+            .map_err(|e| sqlite_error(Category::Sql, "begin tx", &e))?;
+    }
+    match dir {
+        Direction::Up => {
+            let ms = i64::try_from(start.elapsed().as_millis()).unwrap_or(i64::MAX);
+            store::insert(&c.db, &x.version, &x.name, ms, &x.up_checksum())
+                .map_err(|e| e.wrap("record applied"))
         }
-        e.with(|f| {
-            f.version = Some(x.version.clone());
-            f.name = Some(x.name.clone());
-            f.direction = Some(dir.as_str().to_owned());
-        })
+        Direction::Down => {
+            store::delete(&c.db, &x.version).map_err(|e| e.wrap("remove applied row"))
+        }
+    }
+}
+
+/// Gives an `sql` error the migration's `version`, `name` and `direction`.
+fn sql_fields(e: Error, x: &Migration, dir: Direction) -> Error {
+    if e.category != Category::Sql {
+        return e;
+    }
+    e.with(|f| {
+        f.version = Some(x.version.clone());
+        f.name = Some(x.name.clone());
+        f.direction = Some(dir.as_str().to_owned());
     })
 }
 

@@ -1,0 +1,73 @@
+{
+  "id": "up_require_dir_no_migrations",
+  "description": "with require_dir a migrations directory that holds no migrations fails migrations_dir before the database is created",
+  "steps": [
+    {
+      "body_b64": "bm90IGEgbWlncmF0aW9uCg==",
+      "op": "write",
+      "path": "m/README.md"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql.bak"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "migrations_dir",
+          "path": "m"
+        },
+        "ok": false
+      },
+      "op": "up",
+      "require_dir": true
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "migrations_dir",
+          "path": "m"
+        },
+        "ok": false
+      },
+      "op": "status",
+      "require_dir": true
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up",
+      "require_dir": true
+    },
+    {
+      "expect": {
+        "ok": true
+      },
+      "op": "status",
+      "require_dir": true
+    }
+  ]
+}

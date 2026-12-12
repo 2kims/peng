@@ -44,6 +44,10 @@ type Provider struct {
 	outOfOrder peng.OutOfOrderPolicy
 	seedRunner peng.SeedRunner
 
+	// Up's opt-in guards (up_guards.go); nil when none is set. A pointer
+	// keeps Provider comparable.
+	guards *upGuards
+
 	// dbMu guards rdb, wdb and closed. It is separate from mu so RunSQL
 	// and Close never wait behind a long migration.
 	dbMu sync.Mutex

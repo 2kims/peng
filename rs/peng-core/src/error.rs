@@ -27,12 +27,15 @@ pub enum Category {
     Bookkeeping,
     MissingFiles,
     Cancelled,
+    NewerDatabase,
+    Drift,
+    AtomicUnsupported,
     Internal,
 }
 
 impl Category {
     /// Every category, in contract order.
-    pub const ALL: [Category; 17] = [
+    pub const ALL: [Category; 20] = [
         Category::Usage,
         Category::DsnInvalid,
         Category::DatabaseNotFound,
@@ -49,6 +52,9 @@ impl Category {
         Category::Bookkeeping,
         Category::MissingFiles,
         Category::Cancelled,
+        Category::NewerDatabase,
+        Category::Drift,
+        Category::AtomicUnsupported,
         Category::Internal,
     ];
 
@@ -71,6 +77,9 @@ impl Category {
             Category::Bookkeeping => "bookkeeping",
             Category::MissingFiles => "missing_files",
             Category::Cancelled => "cancelled",
+            Category::NewerDatabase => "newer_database",
+            Category::Drift => "drift",
+            Category::AtomicUnsupported => "atomic_unsupported",
             Category::Internal => "internal",
         }
     }
@@ -94,6 +103,9 @@ impl Category {
                 | Category::MissingFiles
                 | Category::DsnInvalid
                 | Category::DatabaseNotFound
+                | Category::NewerDatabase
+                | Category::Drift
+                | Category::AtomicUnsupported
         )
     }
 }
@@ -121,6 +133,17 @@ pub struct Violation {
     pub existing_rows: Option<u32>,
 }
 
+/// One drift issue carried by a `drift` error (contract 4, `issues`;
+/// the shape of `drift`'s issues, section 2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Issue {
+    /// `checksum_changed`, `orphaned` or `out_of_order`.
+    pub kind: String,
+    pub version: String,
+    pub name: String,
+    pub detail: String,
+}
+
 /// Typed fields; which are set depends on the category (contract 4).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Fields {
@@ -142,6 +165,8 @@ pub struct Fields {
     pub violations: Vec<Violation>,
     pub more: Option<u32>,
     pub cancelled: Option<bool>,
+    /// Drift issues (`drift`).
+    pub issues: Vec<Issue>,
 }
 
 /// An engine error.
@@ -213,6 +238,9 @@ mod tests {
             Category::MissingFiles,
             Category::DsnInvalid,
             Category::DatabaseNotFound,
+            Category::NewerDatabase,
+            Category::Drift,
+            Category::AtomicUnsupported,
         ];
         for c in Category::ALL {
             assert_eq!(c.message_is_exact(), exact.contains(&c), "{c}");

@@ -1,0 +1,116 @@
+{
+  "id": "up_checksum_changed_crlf_rewrite",
+  "description": "checksums cover exact bytes: an applied file rewritten with CRLF line endings is changed; checksum_changed error refuses before anything runs, warn warns and proceeds",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOw0K",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "checksum_changed": "error",
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "drift",
+          "issues": [
+            {
+              "detail": "applied checksum 1a135f35, current file 80f0a78d",
+              "kind": "checksum_changed",
+              "name": "a",
+              "version": "1"
+            }
+          ],
+          "message": "peng/sqlite: applied migration(s) changed since they were applied: 1_a"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "b"
+    },
+    {
+      "checksum_changed": "warn",
+      "expect": {
+        "applied": [
+          {
+            "name": "b",
+            "version": "2"
+          }
+        ],
+        "ok": true,
+        "warnings": [
+          {
+            "category": "drift",
+            "issues": [
+              {
+                "detail": "applied checksum 1a135f35, current file 80f0a78d",
+                "kind": "checksum_changed",
+                "name": "a",
+                "version": "1"
+              }
+            ],
+            "message": "peng/sqlite: applied migration(s) changed since they were applied: 1_a"
+          }
+        ]
+      },
+      "op": "up"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "a",
+          "1a135f3506e1e509e8cea5ea63e883c5e9ca149cb442c612e03e4b6201d15f23"
+        ],
+        [
+          "2",
+          "b",
+          "bb7d1ae674cb4089db0af6106173cf3143c323e1493640f4564c343fd02434b9"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "op": "up"
+    }
+  ]
+}

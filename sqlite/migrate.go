@@ -22,6 +22,9 @@ func (p *Provider) Up(ctx context.Context) ([]peng.Migration, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	if err := p.checkRequired(); err != nil {
+		return nil, err
+	}
 	var applied []peng.Migration
 	err := p.withWriteLock(ctx, func(db *sql.DB) error {
 		all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
@@ -31,6 +34,9 @@ func (p *Provider) Up(ctx context.Context) ([]peng.Migration, error) {
 		appliedRows, err := p.store.ListMigrations(ctx, db)
 		if err != nil {
 			return fmt.Errorf("list applied: %w", err)
+		}
+		if err := p.checkGuards(all, appliedRows); err != nil {
+			return err
 		}
 		appliedSet := make(map[string]bool, len(appliedRows))
 		maxApplied := ""
@@ -62,6 +68,19 @@ func (p *Provider) Up(ctx context.Context) ([]peng.Migration, error) {
 			}
 		}
 
+		if p.upGuards().atomic {
+			var pending []peng.Migration
+			for _, m := range all {
+				if !appliedSet[m.Version] {
+					pending = append(pending, m)
+				}
+			}
+			if err := p.upAtomic(ctx, db, pending); err != nil {
+				return err
+			}
+			applied = pending
+			return nil
+		}
 		for _, m := range all {
 			if appliedSet[m.Version] {
 				continue
@@ -124,6 +143,9 @@ func (p *Provider) Status(ctx context.Context) ([]peng.MigrationStatus, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	if err := p.checkRequired(); err != nil {
+		return nil, err
+	}
 	out, _, err := p.statusInternal(ctx)
 	return out, err
 }

@@ -35,6 +35,20 @@ export interface Options {
    * waits for it.
    */
   onProgress?: (event: ProgressEvent) => void
+  /**
+   * `up` and `status` fail (`migrations_dir`) when `dir` does not exist or
+   * holds no migrations, or `migrations` is empty, before anything is created.
+   */
+  requireMigrations?: boolean
+  /** `up`: an applied version above the highest migration (`newer_database`). Absent is off. */
+  newer?: 'error' | 'warn'
+  /** `up`: an applied migration whose up body changed (`drift`). Absent is off. */
+  checksumChanged?: 'error' | 'warn'
+  /**
+   * `up` applies every pending migration in one transaction; on failure nothing is applied.
+   * With `onProgress`, every `migration_applied` comes after the one commit.
+   */
+  atomic?: boolean
 }
 
 /** A progress event of `up` (contract 1.1); `peng-migrate up --progress` writes the same objects. */
@@ -58,7 +72,8 @@ export type Category =
   | 'usage' | 'dsn_invalid' | 'database_not_found' | 'migrations_dir'
   | 'migration_pair' | 'out_of_order' | 'empty_migration' | 'validation'
   | 'directive' | 'lock' | 'sql' | 'fk_violation' | 'fk_toggle'
-  | 'bookkeeping' | 'missing_files' | 'cancelled' | 'internal'
+  | 'bookkeeping' | 'missing_files' | 'cancelled' | 'newer_database'
+  | 'drift' | 'atomic_unsupported' | 'internal'
 
 export interface Violation {
   table: string
@@ -90,6 +105,8 @@ export interface EngineError {
   violations?: Violation[]
   more?: number
   cancelled?: boolean
+  /** `drift`: the issues, as `drift` reports them. */
+  issues?: DriftIssue[]
 }
 
 export interface MigrationId { version: string; name: string }
@@ -101,7 +118,11 @@ interface Envelope<C extends string> {
   error?: EngineError
 }
 
-export interface UpResult extends Envelope<'up'> { applied: MigrationId[] }
+export interface UpResult extends Envelope<'up'> {
+  applied: MigrationId[]
+  /** Guards set to 'warn' that found their condition; absent when none did. */
+  warnings?: EngineError[]
+}
 /** `adopted` has the shape of `up`'s `applied`; empty for a no-op. */
 export interface AdoptResult extends Envelope<'adopt'> { adopted: MigrationId[] }
 export interface DownResult extends Envelope<'down'> { reverted?: MigrationId | null }

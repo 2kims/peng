@@ -53,6 +53,7 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 	noPreview := fs.Bool("no-preview", false, "skip preview + confirmation; apply immediately (CI/scripts)")
 	useDiff := fs.Bool("diff", false, "preview as a synthesized schema diff (before/after) instead of raw SQL")
 	scratchDSN := fs.String("scratch-dsn", "", "explicit scratch DB DSN for --diff; if omitted, peng creates and drops a temporary scratch DB on the same server (requires CREATEDB privilege)")
+	guards := addUpGuardFlags(fs, true)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -63,6 +64,9 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 	}
 
 	return withProvider(ctx, func(p Provider) error {
+		if err := guards.apply(p); err != nil {
+			return err
+		}
 		if !skipInteractive {
 			if *useDiff {
 				ok, err := diffPreviewAndConfirm(ctx, p, w, r, *scratchDSN)
@@ -88,15 +92,20 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 			// The JSON carries the error for the caller; returning it
 			// too makes the process exit 1 when a migration fails.
 			if err := writeJSON(w, struct {
-				Applied []migrationOut `json:"applied"`
-				Error   string         `json:"error,omitempty"`
+				Applied  []migrationOut `json:"applied"`
+				Error    string         `json:"error,omitempty"`
+				Warnings []string       `json:"warnings,omitempty"`
 			}{
-				Applied: migrationsToOut(applied),
-				Error:   errString(runErr),
+				Applied:  migrationsToOut(applied),
+				Error:    errString(runErr),
+				Warnings: guards.warnings,
 			}); err != nil {
 				return err
 			}
 			return runErr
+		}
+		for _, msg := range guards.warnings {
+			fmt.Fprintf(w, "  ⚠  %s\n", msg)
 		}
 		for _, m := range applied {
 			fmt.Fprintf(w, "  ✓  %s_%s\n", m.Version, m.Name)
@@ -278,11 +287,15 @@ func runStatusTo(ctx context.Context, w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(w)
 	asJSON := fs.Bool("json", false, "emit results as JSON")
+	guards := addUpGuardFlags(fs, false)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
 	return withProvider(ctx, func(p Provider) error {
+		if err := guards.apply(p); err != nil {
+			return err
+		}
 		statuses, err := p.Status(ctx)
 		if err != nil {
 			return err

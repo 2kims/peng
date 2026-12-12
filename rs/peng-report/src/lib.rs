@@ -67,6 +67,23 @@ pub fn error_json(e: &Error) -> Value {
     );
     put("more", f.more.map(Value::from));
     put("cancelled", f.cancelled.map(Value::from));
+    put(
+        "issues",
+        (!f.issues.is_empty()).then(|| {
+            f.issues
+                .iter()
+                .map(|i| {
+                    json!({
+                        "kind": i.kind,
+                        "version": i.version,
+                        "name": i.name,
+                        "detail": i.detail,
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into()
+        }),
+    );
     Value::Object(m)
 }
 
@@ -97,6 +114,12 @@ pub fn up(o: &UpOutcome) -> Value {
         "applied".into(),
         o.applied.iter().map(id_json).collect::<Vec<_>>().into(),
     );
+    if !o.warnings.is_empty() {
+        m.insert(
+            "warnings".into(),
+            o.warnings.iter().map(error_json).collect::<Vec<_>>().into(),
+        );
+    }
     Value::Object(m)
 }
 
@@ -300,6 +323,7 @@ mod tests {
                     f.name = Some("b".into());
                 }),
             ),
+            ..UpOutcome::default()
         };
         let v = up(&o);
         assert_eq!(v["ok"], false);
@@ -307,6 +331,27 @@ mod tests {
         assert_eq!(v["error"]["category"], "sql");
         assert_eq!(v["error"]["version"], "2");
         assert!(v["error"].get("line").is_none());
+        assert!(v.get("warnings").is_none());
+        assert!(v["error"].get("issues").is_none());
+    }
+
+    #[test]
+    fn up_warnings_and_drift_issues() {
+        let issue = peng_core::Issue {
+            kind: "checksum_changed".into(),
+            version: "1".into(),
+            name: "a".into(),
+            detail: "d".into(),
+        };
+        let w = Error::new(Category::Drift, "w").with(|f| f.issues = vec![issue]);
+        let v = up(&UpOutcome {
+            warnings: vec![w],
+            ..UpOutcome::default()
+        });
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["warnings"][0]["category"], "drift");
+        assert_eq!(v["warnings"][0]["issues"][0]["kind"], "checksum_changed");
+        assert_eq!(v["warnings"][0]["issues"][0]["detail"], "d");
     }
 
     #[test]

@@ -67,6 +67,27 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
   `existing_rows` field next to `new_rows` (which can then be 0); plain
   `off` output is unchanged. Older engines reject `off-strict` as an
   unknown directive value.
+- **Opt-in `up` guards** (SQLite, Go and Rust; [docs/rust-engine.md](docs/rust-engine.md#guards-for-install-and-upgrade-time)). Defaults are unchanged.
+  - `--require-dir` (`up`, `status`; `sqlite.WithRequireMigrations`,
+    Rust `require_migrations`, Node `requireMigrations`) fails with
+    `migrations_dir` when the migrations directory is missing or holds no
+    migrations, before the database file is created.
+  - `--newer error|warn` (`sqlite.WithNewer`) refuses or warns when an
+    applied version is above the highest migration file: new category
+    `newer_database`.
+  - `--checksum-changed error|warn` (`sqlite.WithChecksumChanged`) refuses
+    or warns when an applied migration's file changed (category `drift`
+    with the issues). Checksums cover exact bytes, so a CRLF rewrite
+    counts as a change.
+  - With `warn`, `up`'s JSON carries a `warnings` array
+    (`sqlite.WithWarnFunc` in Go).
+  - `--atomic` (`sqlite.WithAtomic`) applies every pending migration in
+    one transaction, so a failure applies nothing. It refuses a pending
+    `-- peng:foreign_keys off` or `off-strict` migration with the new
+    category `atomic_unsupported`. With `--progress`, every
+    `migration_applied` event comes after the one commit.
+  - `drift --exit-code` fails with category `drift` (exit 1) when drift
+    finds issues; `peng drift --json --exit-code` exits 1.
 - `peng.DialectFromDSN` infers the dialect from a connection string;
   `peng serve --live-dsn` uses it.
 - Library: new `peng/sqlite` package; `peng.SQLRunner`,

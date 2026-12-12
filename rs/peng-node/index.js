@@ -72,7 +72,11 @@ function normalizeOptions (o) {
     lockTimeoutMs: o.lockTimeoutMs,
     onProgress: o.onProgress,
     fromUserVersion: o.fromUserVersion,
-    through: o.through
+    through: o.through,
+    requireMigrations: o.requireMigrations,
+    newer: o.newer,
+    checksumChanged: o.checksumChanged,
+    atomic: o.atomic
   }
   if (out.onProgress !== undefined && typeof out.onProgress !== 'function') {
     throw new TypeError('options.onProgress must be a function')

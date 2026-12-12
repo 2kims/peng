@@ -48,17 +48,23 @@ func (c *Case) EffectiveDir() string {
 // scenario format (corpus/README.md); the fields without JSON names are
 // harness extensions used by generated and interop sequences.
 type Step struct {
-	Op         string          `json:"op"`
-	Path       string          `json:"path,omitempty"`
-	BodyB64    string          `json:"body_b64,omitempty"`
-	Target     string          `json:"target,omitempty"`
-	Mode       string          `json:"mode,omitempty"`
-	SQLB64     string          `json:"sql_b64,omitempty"`
-	OutOfOrder string          `json:"out_of_order,omitempty"`
-	Expect     json.RawMessage `json:"expect,omitempty"`
-	N          int             `json:"n,omitempty"`
-	ExpectSum  *int            `json:"expect_total_applied,omitempty"`
-	MS         int             `json:"ms,omitempty"`
+	Op         string `json:"op"`
+	Path       string `json:"path,omitempty"`
+	BodyB64    string `json:"body_b64,omitempty"`
+	Target     string `json:"target,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	SQLB64     string `json:"sql_b64,omitempty"`
+	OutOfOrder string `json:"out_of_order,omitempty"`
+	// Opt-in guards (corpus/README.md): switches, then policies.
+	RequireDir      *bool           `json:"require_dir,omitempty"`
+	Atomic          *bool           `json:"atomic,omitempty"`
+	ExitCode        *bool           `json:"exit_code,omitempty"`
+	Newer           string          `json:"newer,omitempty"`
+	ChecksumChanged string          `json:"checksum_changed,omitempty"`
+	Expect          json.RawMessage `json:"expect,omitempty"`
+	N               int             `json:"n,omitempty"`
+	ExpectSum       *int            `json:"expect_total_applied,omitempty"`
+	MS              int             `json:"ms,omitempty"`
 	// FromUserVersion and Through are the adopt op's fields.
 	FromUserVersion *bool   `json:"from_user_version,omitempty"`
 	Through         *string `json:"through,omitempty"`

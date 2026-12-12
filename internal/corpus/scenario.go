@@ -62,6 +62,7 @@ func (r *Runner) RunScenario(ctx context.Context, sc Scenario) (res CaseResult) 
 			if o, ok := st["out_of_order"].(string); ok {
 				args = append(args, "--out-of-order", o)
 			}
+			args = append(args, guardFlags(st)...)
 			out, err := r.Engine.Command(ctx, args, root)
 			if err != nil {
 				res.fail("%s: %v", step, err)
@@ -123,6 +124,25 @@ func (r *Runner) RunScenario(ctx context.Context, sc Scenario) (res CaseResult) 
 		res.fail("the scenario has no engine step or assertion (corpus/README.md, runner rules)")
 	}
 	return res
+}
+
+// guardFlags returns the flags of an engine step's opt-in fields, in
+// this order: the switches require_dir, atomic and exit_code (each
+// true), then newer and checksum_changed (error or warn). The scenario
+// schema says which op takes which field.
+func guardFlags(st map[string]any) []string {
+	var flags []string
+	for _, f := range [][2]string{{"require_dir", "--require-dir"}, {"atomic", "--atomic"}, {"exit_code", "--exit-code"}} {
+		if v, _ := st[f[0]].(bool); v {
+			flags = append(flags, f[1])
+		}
+	}
+	for _, f := range [][2]string{{"newer", "--newer"}, {"checksum_changed", "--checksum-changed"}} {
+		if v, ok := st[f[0]].(string); ok {
+			flags = append(flags, f[1], v)
+		}
+	}
+	return flags
 }
 
 // checkEngineStep checks an engine step's envelope, exit status and

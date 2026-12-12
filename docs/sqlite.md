@@ -82,6 +82,17 @@ contain:
 peng rejects such a file before running it and names the line.
 `CREATE TRIGGER ... BEGIN ... END;` bodies are fine.
 
+`peng up` takes opt-in guards for installers and scripts:
+`--require-dir` (also on `peng status`) fails when the migrations
+directory is missing or empty; `--newer error|warn` stops when the
+database has a version above the newest migration file;
+`--checksum-changed error|warn` stops when an applied file changed (its
+exact bytes: a CRLF rewrite counts); `--atomic` applies all pending
+migrations in one transaction, so a failure leaves none applied (it
+refuses `-- peng:foreign_keys off` migrations). `peng drift --json
+--exit-code` exits 1 on drift. See
+[rust-engine.md](rust-engine.md#guards-for-install-and-upgrade-time).
+
 ### Foreign keys and table rebuilds
 
 Foreign keys are **on** for every connection peng opens, so

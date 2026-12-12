@@ -34,6 +34,9 @@ const (
 	CatBookkeeping      = "bookkeeping"
 	CatMissingFiles     = "missing_files"
 	CatCancelled        = "cancelled"
+	CatNewerDatabase    = "newer_database"
+	CatDrift            = "drift"
+	CatAtomic           = "atomic_unsupported"
 	CatInternal         = "internal"
 )
 
@@ -41,7 +44,8 @@ const (
 var Categories = []string{
 	CatUsage, CatDSNInvalid, CatDatabaseNotFound, CatMigrationsDir, CatMigrationPair,
 	CatOutOfOrder, CatEmptyMigration, CatValidation, CatDirective, CatLock, CatSQL,
-	CatFKViolation, CatFKToggle, CatBookkeeping, CatMissingFiles, CatCancelled, CatInternal,
+	CatFKViolation, CatFKToggle, CatBookkeeping, CatMissingFiles, CatCancelled,
+	CatNewerDatabase, CatDrift, CatAtomic, CatInternal,
 }
 
 // Error is a classified engine error: the contract's error object
@@ -49,24 +53,25 @@ var Categories = []string{
 // are set only when the category defines them and they are known, and
 // marshal to the contract's JSON keys.
 type Error struct {
-	Category      string      `json:"category"`
-	Message       string      `json:"message"`
-	Path          string      `json:"path,omitempty"`
-	File          string      `json:"file,omitempty"`
-	Line          int         `json:"line,omitempty"`
-	What          string      `json:"what,omitempty"`
-	Version       string      `json:"version,omitempty"`
-	Name          string      `json:"name,omitempty"`
-	OtherName     string      `json:"other_name,omitempty"`
-	Missing       string      `json:"missing,omitempty"`
-	Direction     string      `json:"direction,omitempty"`
-	Head          string      `json:"head,omitempty"`
-	Migrations    []string    `json:"migrations,omitempty"`
-	SQLiteCode    string      `json:"sqlite_code,omitempty"`
-	SQLiteMessage string      `json:"sqlite_message,omitempty"`
-	Violations    []Violation `json:"violations,omitempty"`
-	More          *int        `json:"more,omitempty"`
-	Cancelled     *bool       `json:"cancelled,omitempty"`
+	Category      string       `json:"category"`
+	Message       string       `json:"message"`
+	Path          string       `json:"path,omitempty"`
+	File          string       `json:"file,omitempty"`
+	Line          int          `json:"line,omitempty"`
+	What          string       `json:"what,omitempty"`
+	Version       string       `json:"version,omitempty"`
+	Name          string       `json:"name,omitempty"`
+	OtherName     string       `json:"other_name,omitempty"`
+	Missing       string       `json:"missing,omitempty"`
+	Direction     string       `json:"direction,omitempty"`
+	Head          string       `json:"head,omitempty"`
+	Migrations    []string     `json:"migrations,omitempty"`
+	SQLiteCode    string       `json:"sqlite_code,omitempty"`
+	SQLiteMessage string       `json:"sqlite_message,omitempty"`
+	Violations    []Violation  `json:"violations,omitempty"`
+	More          *int         `json:"more,omitempty"`
+	Cancelled     *bool        `json:"cancelled,omitempty"`
+	Issues        []driftIssue `json:"issues,omitempty"`
 }
 
 // Violation is one entry of an fk_violation error's violations.
@@ -483,10 +488,31 @@ func classifyTop(e *Error, err error, msg, file string) {
 		m = re.FindStringSubmatch(msg)
 		return m != nil
 	}
-	var adoptErr *sqlite.AdoptError
+	var (
+		adoptErr  *sqlite.AdoptError
+		reqErr    *sqlite.MigrationsRequiredError
+		newerErr  *sqlite.NewerDatabaseError
+		driftErr  *sqlite.DriftError
+		atomicErr *sqlite.AtomicUnsupportedError
+	)
 	switch {
 	case errors.As(err, &adoptErr): // adopt_counter.go: refused options or versions
 		e.Category = CatUsage
+	case errors.As(err, &reqErr): // up_guards.go: WithRequireMigrations
+		e.Category = CatMigrationsDir
+		e.Path = reqErr.Dir
+	case errors.As(err, &newerErr): // up_guards.go: WithNewer
+		e.Category = CatNewerDatabase
+		e.Head = newerErr.Head
+		if newerErr.Latest != "" {
+			e.Migrations = []string{newerErr.Latest}
+		}
+	case errors.As(err, &driftErr): // up_guards.go: WithChecksumChanged, DriftReportError
+		e.Category = CatDrift
+		e.Issues = driftIssues(driftErr.Issues)
+	case errors.As(err, &atomicErr): // up_guards.go: WithAtomic
+		e.Category = CatAtomic
+		e.Version, e.Name = atomicErr.Version, atomicErr.Name
 	case errors.Is(err, sqlite.ErrDatabaseNotFound): // dsn.go:182
 		e.Category = CatDatabaseNotFound
 		if match(reNotFound) {

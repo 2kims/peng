@@ -1,0 +1,65 @@
+{
+  "id": "up_newer_ignores_orphans_below_head",
+  "description": "an applied row below the highest migration file whose files are gone is not newer: it is left to drift",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          },
+          {
+            "name": "b",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "delete",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "op": "delete",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "newer": "error",
+      "op": "up"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "ok": true
+      },
+      "op": "drift"
+    }
+  ]
+}

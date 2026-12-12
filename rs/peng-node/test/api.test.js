@@ -218,6 +218,53 @@ test('outOfOrder: error refuses, warn applies', async t => {
   assert.deepEqual(versions(warned.applied), ['1'])
 })
 
+test('requireMigrations refuses an empty list and creates nothing', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  ok(await peng.up({ dsn, migrations: [] }))
+  const dsn2 = path.join(base, 'db2')
+  const r = failed(await peng.up({ dsn: dsn2, migrations: [], requireMigrations: true }), 'migrations_dir')
+  assert.equal(r.error.message, 'peng/sqlite: in-memory migrations hold no migrations')
+  assert.deepEqual(r.applied, [])
+  assert.equal(fs.existsSync(dsn2), false)
+  failed(await peng.status({ dsn: dsn2, migrations: [], requireMigrations: true }), 'migrations_dir')
+  const missing = path.join(base, 'nope')
+  const d = failed(await peng.up({ dsn: dsn2, dir: missing, requireMigrations: true }), 'migrations_dir')
+  assert.equal(d.error.path, missing)
+})
+
+test('newer and checksumChanged: error refuses, warn warns', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  ok(await peng.up({ dsn, migrations: [simple('1'), simple('2')] }))
+  const newer = failed(await peng.up({ dsn, migrations: [simple('1')], newer: 'error' }), 'newer_database')
+  assert.equal(newer.error.head, '2')
+  assert.deepEqual(newer.error.migrations, ['1_m'])
+  const w = ok(await peng.up({ dsn, migrations: [simple('1')], newer: 'warn' }))
+  assert.equal(w.warnings[0].category, 'newer_database')
+  const edited = [{ ...simple('1'), up: simple('1').up + '-- edited\n' }, simple('2')]
+  const drift = failed(await peng.up({ dsn, migrations: edited, checksumChanged: 'error' }), 'drift')
+  assert.equal(drift.error.issues[0].kind, 'checksum_changed')
+  assert.equal(drift.error.issues[0].version, '1')
+  const cw = ok(await peng.up({ dsn, migrations: edited, checksumChanged: 'warn' }))
+  assert.equal(cw.warnings[0].category, 'drift')
+  assert.equal(ok(await peng.up({ dsn, migrations: [simple('1'), simple('2')] })).warnings, undefined)
+})
+
+test('atomic: a failure applies nothing; FK-off is refused', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  const boom = { version: '2', name: 'boom', up: 'SELECT * FROM missing;\n', down: 'SELECT 1;\n' }
+  const r = failed(await peng.up({ dsn, migrations: [simple('1'), boom], atomic: true }), 'sql')
+  assert.deepEqual(r.applied, [])
+  const fkOff = { version: '2', name: 'fk', up: '-- peng:foreign_keys off\nSELECT 1;\n', down: 'SELECT 1;\n' }
+  const a = failed(await peng.up({ dsn, migrations: [simple('1'), fkOff], atomic: true }), 'atomic_unsupported')
+  assert.equal(a.error.version, '2')
+  assert.equal(a.error.name, 'fk')
+  assert.deepEqual(ok(await peng.status({ dsn, migrations: [simple('1')] })).migrations.map(m => m.applied), [false])
+  assert.deepEqual(versions(ok(await peng.up({ dsn, migrations: [simple('1'), simple('3')], atomic: true })).applied), ['1', '3'])
+})
+
 test('an SQL error resolves ok: false with the applied prefix', async t => {
   const base = tmpdir(t)
   const o = {
@@ -252,6 +299,10 @@ test('misuse rejects with a TypeError', async t => {
     [{ dsn, migrations: [{ ...m, name: null }] }],
     [{ dsn, migrations: [m], baseDir: 1 }],
     [{ dsn, migrations: [m], outOfOrder: 'Warn' }],
+    [{ dsn, migrations: [m], newer: 'off' }],
+    [{ dsn, migrations: [m], checksumChanged: true }],
+    [{ dsn, migrations: [m], atomic: 'yes' }],
+    [{ dsn, migrations: [m], requireMigrations: 1 }],
     [{ dsn, migrations: [m], lockTimeoutMs: -1 }],
     [{ dsn, migrations: [m], lockTimeoutMs: 1.5 }],
     [{ dsn, migrations: [m], lockTimeoutMs: '5' }],

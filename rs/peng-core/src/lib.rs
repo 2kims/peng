@@ -38,7 +38,7 @@ mod validate;
 use std::path::Path;
 
 pub use directive::FkMode;
-pub use error::{Category, Error, Fields, Violation};
+pub use error::{Category, Error, Fields, Issue, Violation};
 pub use types::{
     DirSource, Direction, EmbeddedMigration, FileNameMatch, FkValue, MemorySource, Migration,
     MigrationId, MigrationSource, ParsedDsn, StaticSource, TxLock,
@@ -66,6 +66,12 @@ pub fn parse_applied_at(s: &str) -> Result<String, Error> {
 /// loads.
 pub fn collect(dir: &Path) -> Result<Vec<Migration>, Error> {
     source::load_dir(dir)
+}
+
+/// Whether a migrations directory does not exist (Go `os.Stat` and
+/// `fs.ErrNotExist`): `require_migrations`' "missing" case.
+pub fn dir_is_missing(dir: &Path) -> bool {
+    source::dir_is_missing(dir)
 }
 
 /// Go's `filepath.Join(dir, file)`: joins and cleans (contract 5.2,

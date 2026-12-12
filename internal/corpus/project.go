@@ -22,6 +22,9 @@ var ExactMessageCategories = map[string]bool{
 	"missing_files":      true,
 	"dsn_invalid":        true,
 	"database_not_found": true,
+	"newer_database":     true,
+	"drift":              true,
+	"atomic_unsupported": true,
 }
 
 // Roots returns the forms of a case or vector root that projection

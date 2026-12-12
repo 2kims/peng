@@ -1,7 +1,7 @@
 //! Shared data types (frozen in R-0; coordinator-owned).
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::Error;
 
@@ -67,6 +67,11 @@ pub trait MigrationSource: Send + Sync {
     /// [`DirSource`] (used by the `missing_files` message), a fixed
     /// description otherwise.
     fn describe(&self) -> String;
+    /// The directory the migrations are read from, for sources that read
+    /// one ([`DirSource`]); `None` otherwise.
+    fn dir(&self) -> Option<&Path> {
+        None
+    }
 }
 
 /// Migrations read from a directory (contract 5.2).
@@ -96,6 +101,9 @@ impl MigrationSource for DirSource {
     }
     fn describe(&self) -> String {
         self.0.to_string_lossy().into_owned()
+    }
+    fn dir(&self) -> Option<&Path> {
+        Some(&self.0)
     }
 }
 

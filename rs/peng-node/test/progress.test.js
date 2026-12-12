@@ -93,3 +93,16 @@ test('onProgress works with a signal, and must be a function', async t => {
   // undefined is absent.
   ok(await peng.up({ dsn, migrations: [simple('1')], onProgress: undefined }))
 })
+
+test('atomic: every migration_applied follows the one commit; a failed run emits none', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  const kinds = ev => ev.filter(e => e.event.startsWith('migration_')).map(e => `${e.event} ${e.version}`)
+  const boom = { version: '2', name: 'boom', up: 'SELECT * FROM missing;\n', down: 'SELECT 1;\n' }
+  let ev = []
+  failed(await peng.up({ dsn, migrations: [simple('1'), boom], atomic: true, onProgress: e => ev.push(e) }), 'sql')
+  assert.deepEqual(kinds(ev), ['migration_started 1', 'migration_started 2'])
+  ev = []
+  ok(await peng.up({ dsn, migrations: [simple('1'), simple('2')], atomic: true, onProgress: e => ev.push(e) }))
+  assert.deepEqual(kinds(ev), ['migration_started 1', 'migration_started 2', 'migration_applied 1', 'migration_applied 2'])
+})

@@ -35,8 +35,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub use peng_core::{
-    Category, DirSource, EmbeddedMigration, Error, Fields, MemorySource, Migration, MigrationId,
-    MigrationSource, ParsedDsn, StaticSource, TxLock, Violation,
+    Category, DirSource, EmbeddedMigration, Error, Fields, Issue, MemorySource, Migration,
+    MigrationId, MigrationSource, ParsedDsn, StaticSource, TxLock, Violation,
 };
 
 /// What Up does with pending migrations older than the head (contract 5.3).
@@ -46,6 +46,16 @@ pub enum OutOfOrder {
     #[default]
     Error,
     /// Apply them in version order with the rest.
+    Warn,
+}
+
+/// What an opt-in Up guard ([`Options::newer`],
+/// [`Options::checksum_changed`]) does when its condition holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Policy {
+    /// Fail Up before any migration is applied.
+    Error,
+    /// Report it in [`UpOutcome::warnings`] and proceed.
     Warn,
 }
 
@@ -144,6 +154,19 @@ pub struct Options {
     /// Directory a relative database path resolves against; `None` means
     /// the working directory.
     pub base_dir: Option<PathBuf>,
+    /// Up and Status fail (`migrations_dir`) when the source holds no
+    /// migrations, or its directory does not exist, before anything is
+    /// created.
+    pub require_migrations: bool,
+    /// Up: an applied version above the highest migration
+    /// (`newer_database`). `None` is off.
+    pub newer: Option<Policy>,
+    /// Up: an applied migration whose up body changed (`drift`). `None` is
+    /// off.
+    pub checksum_changed: Option<Policy>,
+    /// Up applies every pending migration in one transaction; nothing is
+    /// applied on failure.
+    pub atomic: bool,
 }
 
 /// One step of a running [`Migrator::up_with_progress`] (contract 1.1,
@@ -178,6 +201,8 @@ pub enum Progress<'a> {
 pub struct UpOutcome {
     pub applied: Vec<MigrationId>,
     pub error: Option<Error>,
+    /// The errors of guards set to [`Policy::Warn`].
+    pub warnings: Vec<Error>,
 }
 
 /// What [`Migrator::adopt`] records migrations through (contract 5.11).
@@ -251,6 +276,39 @@ pub struct DriftIssue {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DriftReport {
     pub issues: Vec<DriftIssue>,
+}
+
+impl DriftIssue {
+    /// The issue as an error field (`drift` errors, contract 4).
+    pub fn to_issue(&self) -> Issue {
+        Issue {
+            kind: self.kind.as_str().to_owned(),
+            version: self.version.clone(),
+            name: self.name.clone(),
+            detail: self.detail.clone(),
+        }
+    }
+}
+
+impl DriftReport {
+    /// A `drift` error carrying the issues, `None` for a clean report
+    /// (`drift --exit-code`; Go `sqlite.DriftReportError`).
+    pub fn error(&self) -> Option<Error> {
+        if self.issues.is_empty() {
+            return None;
+        }
+        let issues = self.issues.iter().map(DriftIssue::to_issue).collect();
+        Some(
+            Error::new(
+                Category::Drift,
+                format!(
+                    "peng/sqlite: drift detected: {} issue(s)",
+                    self.issues.len()
+                ),
+            )
+            .with(|f| f.issues = issues),
+        )
+    }
 }
 
 /// Runs migrations from one source against one database file.

@@ -160,3 +160,72 @@ var resultCodeNames = map[int]string{
 	8970: "SQLITE_IOERR_BADKEY",
 	9226: "SQLITE_IOERR_CODEC",
 }
+
+// The errors of Up's opt-in guards (WithRequireMigrations, WithNewer,
+// WithChecksumChanged, WithAtomic). pengoracle reports them with the
+// contract categories migrations_dir, newer_database, drift and
+// atomic_unsupported (docs/rust-compat-contract.md section 4).
+
+// MigrationsRequiredError is returned by Up and Status built with
+// WithRequireMigrations when the migrations directory does not exist
+// (Missing) or holds no migrations. Nothing has been created.
+type MigrationsRequiredError struct {
+	Dir     string
+	Missing bool
+}
+
+func (e *MigrationsRequiredError) Error() string {
+	if e.Missing {
+		return "peng/sqlite: migrations directory " + e.Dir + " does not exist"
+	}
+	return "peng/sqlite: migrations directory " + e.Dir + " holds no migrations"
+}
+
+// NewerDatabaseError is WithNewer's refusal: an applied version (Head,
+// the highest) is above the highest migration on disk. Latest is that
+// migration as <version>_<name>, or "" when there is none.
+type NewerDatabaseError struct {
+	Head   string
+	Latest string
+}
+
+func (e *NewerDatabaseError) Error() string {
+	latest := e.Latest
+	if latest == "" {
+		latest = "none"
+	}
+	return "peng/sqlite: the database is newer than the migrations: applied version " + e.Head +
+		" is above the highest migration, " + latest
+}
+
+// DriftError carries drift issues as an error: WithChecksumChanged's
+// refusal (only checksum_changed issues) and DriftReportError.
+type DriftError struct {
+	Issues []peng.DriftIssue
+	msg    string
+}
+
+func (e *DriftError) Error() string { return e.msg }
+
+// DriftReportError returns a *DriftError for a report with issues, nil
+// for a clean one (pengoracle's and peng's `drift --exit-code`).
+func DriftReportError(r peng.DriftReport) error {
+	if len(r.Issues) == 0 {
+		return nil
+	}
+	return &DriftError{Issues: r.Issues, msg: "peng/sqlite: drift detected: " + strconv.Itoa(len(r.Issues)) + " issue(s)"}
+}
+
+// AtomicUnsupportedError is WithAtomic's refusal: a pending migration
+// needs to run outside a transaction (the `-- peng:foreign_keys off`
+// or `off-strict` directive). Nothing has been applied.
+type AtomicUnsupportedError struct {
+	Version, Name string
+	// Directive is the directive's value: "off" or "off-strict".
+	Directive string
+}
+
+func (e *AtomicUnsupportedError) Error() string {
+	return "peng/sqlite: an atomic up cannot apply " + e.Version + "_" + e.Name +
+		`: its "-- peng:foreign_keys ` + e.Directive + `" directive turns foreign keys off outside a transaction`
+}

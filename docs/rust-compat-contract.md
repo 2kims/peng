@@ -12,10 +12,11 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 
 ```
 <engine> up            --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--out-of-order error|warn] [--lock-timeout-ms N] [--progress]
+                       [--require-dir] [--newer error|warn] [--checksum-changed error|warn] [--atomic]
 <engine> down          --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--lock-timeout-ms N]
 <engine> adopt         --dsn <dsn> --dir <path> [--base-dir <p>] (--from-user-version | --through <version>) [--lock-timeout-ms N]
-<engine> status        --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>]
-<engine> drift         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>]
+<engine> status        --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--require-dir]
+<engine> drift         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--exit-code]
 <engine> validate      --label <label> --file <path>
 <engine> normalize-dsn --dsn <dsn> [--base-dir <p>]
 <engine> version
@@ -23,7 +24,15 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 ```
 
 - Flags may appear in any order after the command; each flag takes exactly
-  one value, given as the next argument or after `=` (`--dsn=x`).
+  one value, given as the next argument or after `=` (`--dsn=x`), except
+  switch flags.
+- Switch flags take no value: present means on, absent off, and the next
+  argument is never taken as their value. `--<switch>=<anything>` is a
+  usage error, and so is a switch given twice. In the synopsis above a
+  switch is a flag shown without a value (`--stdin`, `--progress`,
+  `--from-user-version`, `--require-dir`, `--atomic`, `--exit-code`); a
+  switch counts only for a command that lists it, and is an unknown flag
+  (usage error) elsewhere.
 - `--base-dir` is the directory a relative database path is resolved
   against. Absent, the process working directory is used.
 - `--dir` is used exactly as given (not resolved against `--base-dir`).
@@ -34,7 +43,7 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   the engine waits indefinitely.
 - `--stdin` (Rust engine only, `peng-migrate` and the Node shim; issue
   #17) reads the migrations from standard input instead of a directory.
-  It is a switch: `--stdin=<value>` is a usage error. `--dir` and
+  It is a switch. `--dir` and
   `--stdin` are exclusive and one of them is required (usage error,
   exit 2). Standard input holds one JSON array, the shape of peng-node's
   `MigrationInput[]`: `[{"version": "...", "name": "...", "up": "...",
@@ -57,7 +66,7 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   the Go CLI reads its migrations from the directory its config names,
   so the corpus does not cover this flag.
 - `--progress` (`up`, Rust engine) writes progress events to stderr
-  (section 1.1). It is a switch: `--progress=<value>` is a usage error.
+  (section 1.1). It is a switch.
 - Stop signals: SIGINT, SIGTERM and SIGHUP (on Windows: Ctrl-C and
   Ctrl-Break) cancel the running operation instead of
   killing the process. The operation stops as section 5.5 says (category
@@ -106,6 +115,16 @@ usual. A single long migration shows nothing between its two events. An
 error writing to stderr is ignored. `down`, `status` and `drift` emit no
 events and do not accept the flag. Library and Node API: section 1.2.
 
+With `--atomic` (5.3 step 3) all pending migrations share one
+transaction: `migration_started` comes before each body as usual, and
+every `migration_applied` comes only after the single `COMMIT` succeeded,
+all of them then, in version order (`duration_ms` is still each
+migration's time from its `migration_started` to the end of its body). A
+failed atomic run emits no `migration_applied`; a refusal before the
+transaction (`atomic_unsupported`, a pre-flight failure) emits no
+`migration_started` either. `--require-dir`'s refusal (5.3 step 0) comes
+before the lock, so it emits no events at all.
+
 ### 1.2 Progress in the library and in Node
 
 - Rust: `Migrator::up_with_progress(&mut |p: Progress| ...)` calls the
@@ -128,11 +147,11 @@ Every object has `"schema": 1`, `"command"` (the command name) and
 
 | Command | Fields besides the envelope |
 |---|---|
-| `up` | `applied`: array of `{version, name}` in the order applied, present even when empty and even when `ok` is false (the migrations applied before the failure) |
+| `up` | `applied`: array of `{version, name}` in the order applied, present even when empty and even when `ok` is false (the migrations applied before the failure; with `--atomic` always empty when `ok` is false, since nothing is applied). `warnings`: array of error objects (section 4), one per guard set to `warn` that found its condition (5.3 step 2), in the order the guards run; present only when non-empty, also when `ok` is false |
 | `down` | `reverted`: `{version, name}` or `null` |
 | `adopt` | `adopted`: array of `{version, name}` in version order, the same shape as `up`'s `applied`; empty when adopt did nothing (5.11); present even when `ok` is false (then always empty: adopt is one transaction) |
 | `status` | `migrations`: array, see below |
-| `drift` | `issues`: array of `{kind, version, name, detail}`; `count`: integer. Drift found is still `ok: true` |
+| `drift` | `issues`: array of `{kind, version, name, detail}`; `count`: integer. Drift found is still `ok: true`, unless `--exit-code` is given: then any issue makes the operation fail with category `drift` (`issues` in the error, exit 1, no top-level `issues` or `count`), message `peng/sqlite: drift detected: <n> issue(s)`. With no issues `--exit-code` changes nothing |
 | `validate` | none; `ok` says whether the file passes. A `--file` that cannot be read fails the operation (`migrations_dir`, `path` = the file, exit 1), as in the Go engine's CLI; it is not a usage error |
 | `normalize-dsn` | `dsn`: the normalized DSN string |
 | `version` | `engine` (`"go"` or `"rust"`), `engine_version`, `sqlite_version`, `compile_options` (array of strings, as `PRAGMA compile_options` returns them) |
@@ -186,7 +205,7 @@ per maximal invalid subsequence. Rust code converts with
 | `usage` | bad command line, or `adopt` refusing its version or the migrations' versions (5.11) | — |
 | `dsn_invalid` | the DSN cannot be used | — |
 | `database_not_found` | read-only operation on a missing file (only for operations that must not create it and cannot treat it as empty) | `path` |
-| `migrations_dir` | the directory or a file in it cannot be read; `--stdin` input that cannot be read or has the wrong shape (section 1) | `path` (absent for `--stdin`) |
+| `migrations_dir` | the directory or a file in it cannot be read; `--stdin` input that cannot be read or has the wrong shape (section 1); with `--require-dir`, the directory is missing or the source holds no migrations (5.3 step 0) | `path` (absent for `--stdin` and other sources that are not a directory) |
 | `migration_pair` | a pair is incomplete, or two migrations share a version | `version`, `name`, `missing` (`"up"`/`"down"`) or `other_name` |
 | `out_of_order` | Up refused pending migrations older than the head | `head`, `migrations` (array of `<version>_<name>`) |
 | `empty_migration` | a body is effectively empty | `file` |
@@ -199,6 +218,9 @@ per maximal invalid subsequence. Rust code converts with
 | `bookkeeping` | reading or writing `peng_migrations` failed, including an unparseable `applied_at` | `sqlite_code` when from SQLite |
 | `missing_files` | Down: the last applied migration's files are gone | `version`, `name` |
 | `cancelled` | the operation was cancelled | — |
+| `newer_database` | `--newer error`: an applied version is above the highest migration (5.3 step 2) | `head` (the highest applied version), `migrations` (array of one `<version>_<name>`, the highest migration; absent when the source holds none) |
+| `drift` | `--checksum-changed error` (5.3 step 2), or `drift --exit-code` found issues | `issues`: array of `{kind, version, name, detail}` as `drift` reports them (5.10) |
+| `atomic_unsupported` | `--atomic` and a pending migration must run outside a transaction (5.3 step 3) | `version`, `name` (the first such pending migration) |
 | `internal` | anything else. **A conforming engine never produces it on the corpus** | — |
 
 `violations` entries: `{table, columns, values, parent, new_rows}`, plus
@@ -221,12 +243,16 @@ error message text without any driver prefix or numeric suffix (for
 
 `message` is the full error text. For categories `migration_pair`,
 `out_of_order`, `empty_migration`, `validation`, `directive`,
-`missing_files`, `dsn_invalid` and `database_not_found`, both engines must
+`missing_files`, `dsn_invalid`, `database_not_found`, `newer_database`,
+`drift` and `atomic_unsupported`, both engines must
 produce **byte-identical** messages, including the wrapping prefixes of
 section 6. For `migrations_dir` (whose message ends in the operating
 system's error text), `sql`, `fk_violation`, `lock`, `fk_toggle`,
 `bookkeeping` and `cancelled`, only the category and the extra fields are
-compared; the message is informational.
+compared; the message is informational. (The `--require-dir` messages of
+5.3 step 0 contain no operating system text and are the same in both
+engines.) Entries of `up`'s `warnings` are compared whole, message
+included.
 
 ## 5. Behavior
 
@@ -278,9 +304,16 @@ CREATE TABLE IF NOT EXISTS main.peng_seeds (
 
 ### 5.3 Up
 
+0. Only with `--require-dir`, before the lock is taken or anything is created: if the source is a directory that does not exist (Go `os.Stat` reports `fs.ErrNotExist`, symlinks followed), fail with `peng/sqlite: migrations directory <dir> does not exist`; otherwise collect migrations (5.2; a collection error is returned as it is, so here it happens before the file exists) and, if there are none, fail with `peng/sqlite: migrations directory <dir> holds no migrations`, or for a source that is not a directory `peng/sqlite: <description> hold no migrations` (`in-memory migrations`, `embedded migrations`; an empty list). Category `migrations_dir`, `path` = `<dir>` as given (absent for a non-directory source). `status --require-dir` runs the same check first.
 1. Take the lock (5.8), open the database creating it (5.9), execute the bookkeeping DDL, then collect migrations (5.2) — so a collection error happens after the file and tables exist.
-2. List applied rows. Out of order = pending and `version < head`. With `--out-of-order error` (default) any out-of-order migration fails the whole Up before anything runs: `peng/sqlite: out-of-order migration(s) rejected (current head: <head>): <v>_<n>, <v>_<n> — rebase them to a version > <head>, or construct the Provider with sqlite.WithOutOfOrder(peng.OutOfOrderWarn) to apply anyway`. With `warn` they are applied in version order like the others.
+2. List applied rows. Then the opt-in guards, in this order, each before anything is applied; with `error` the first that finds its condition fails Up, with `warn` its error goes to `warnings` and Up goes on:
+   - `--newer`: the head (largest applied version) is above the largest migration version (byte order, 5.2), or rows are applied and the source holds no migration: `peng/sqlite: the database is newer than the migrations: applied version <head> is above the highest migration, <v>_<n>` (`none` when there is no migration) (`newer_database`). Applied rows below the largest migration whose files are gone are not newer (they are drift `orphaned`).
+   - `--checksum-changed`: every migration, in version order, whose applied row has a non-empty checksum different from the current up file's (as 5.10 `checksum_changed`; checksums cover exact bytes, so a file rewritten with CRLF line endings is changed): `peng/sqlite: applied migration(s) changed since they were applied: <v>_<n>, <v>_<n>` (`drift`, `issues` the `checksum_changed` issues with 5.10's details).
+
+   Out of order = pending and `version < head`. With `--out-of-order error` (default) any out-of-order migration fails the whole Up before anything runs: `peng/sqlite: out-of-order migration(s) rejected (current head: <head>): <v>_<n>, <v>_<n> — rebase them to a version > <head>, or construct the Provider with sqlite.WithOutOfOrder(peng.OutOfOrderWarn) to apply anyway`. With `warn` they are applied in version order like the others.
 3. Apply each pending migration in version order (5.5). On failure stop; `applied` lists those applied before; the error is wrapped `apply <v>_<n>: <cause>`.
+
+   With `--atomic`, instead: first run the pre-flight checks of 5.5 (empty, validator, directive) on every pending up body in version order; a failure is wrapped `apply <v>_<n>: <cause>` as usual, and a body with the FK-off directive (5.7, which must toggle foreign keys outside a transaction) fails with `peng/sqlite: an atomic up cannot apply <v>_<n>: its "-- peng:foreign_keys off" directive turns foreign keys off outside a transaction` (`atomic_unsupported`, `version`, `name`). The run is not split. Then one transaction on one connection, begun as 5.5 begins each migration's (`_txlock`, 5.9): for each pending migration in order, its body and its bookkeeping row (5.1, `duration_ms` that body's own time); then `COMMIT`. Any failure rolls everything back and `applied` is `[]`: in atomic mode "applied before the failure" is empty. Errors are wrapped `apply <v>_<n>: …` for the migration that failed; `begin tx: …` is reported against the first pending migration and `commit: …` (or a cancellation found before `COMMIT`) against the last. A cancellation at any point rolls everything back (`cancelled`). With nothing pending nothing is begun.
 
 ### 5.4 Down
 
@@ -380,6 +413,7 @@ directory, `sqlite3_open_v2`, a `_pragma` that fails): category
 
 - `checksum_changed` = applied and recorded checksum non-empty and different from the current file's checksum.
 - `out_of_order` = pending and `version < head`.
+- `drift --exit-code`: see section 2.
 - Drift issues, in this order: for each status entry in order, `checksum_changed` (detail `applied checksum <a>, current file <c>`, each checksum cut to its first 8 characters, or whole when shorter) then `out_of_order` (detail `version older than current head`); then each applied row with no up file on disk, in version order, `orphaned` (detail `applied row has no matching .up.sql file on disk`, `name` the recorded name).
 
 ### 5.11 Adopt

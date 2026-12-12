@@ -434,6 +434,9 @@ mod tests {
             ("dsn_invalid", true),
             ("database_not_found", true),
             ("missing_files", true),
+            ("newer_database", true),
+            ("drift", true),
+            ("atomic_unsupported", true),
         ] {
             let got = project(&json!({"error": {"category": cat, "message": "m"}}), &[]);
             assert_eq!(got["error"].get("message").is_some(), keep, "{cat}");

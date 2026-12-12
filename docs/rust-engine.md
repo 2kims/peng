@@ -124,6 +124,35 @@ for an installer to show; stdout does not change:
 `duration_ms` is the migration's wall time including its commit. The
 schema is in [contract section 1.1](rust-compat-contract.md#11-progress-events);
 ignore events and fields you do not know.
+### Guards for install and upgrade time
+
+`up` takes opt-in guards, off by default (contract 5.3). An installer that
+runs `up` before the app opens the database can use them to stop at states
+it should not migrate through:
+
+| CLI flag | Rust `Options` | Node option | Effect |
+|---|---|---|---|
+| `--require-dir` (also on `status`) | `require_migrations` | `requireMigrations` | fail `migrations_dir` when the directory is missing or holds no migrations (an empty `migrations` list in Node), before the database or the lock file is created |
+| `--newer error\|warn` | `newer` | `newer` | an applied version above the highest migration (an older build on a newer database): `newer_database` with `head` and `migrations` |
+| `--checksum-changed error\|warn` | `checksum_changed` | `checksumChanged` | an applied migration whose up file changed: `drift` with the issues |
+| `--atomic` | `atomic` | `atomic` | all pending migrations and their bookkeeping rows in one transaction; on failure nothing is applied and `applied` is `[]`. A pending migration with `-- peng:foreign_keys off` or `off-strict` is refused (`atomic_unsupported`) before anything runs. With `--progress`, every `migration_applied` comes after the one commit |
+
+With `warn` the condition is reported in the result's `warnings` array (each
+entry an error object) and `up` goes on; `warnings` is absent when nothing
+was found. `drift --exit-code` fails with category `drift` (exit 1) when
+drift finds issues.
+
+Checksums cover the exact bytes of each up file. A checkout or packaging
+step that rewrites line endings (git `core.autocrlf`, a zip tool) changes
+every rewritten file's checksum, so `--checksum-changed error` refuses a
+database whose migrations were applied from the LF files (corpus scenario
+`up_checksum_changed_crlf_rewrite`). Ship the files byte for byte, for
+example with `*.sql -text` in `.gitattributes`, or embed them
+(`embed_migrations!`).
+
+The Go engine has the same guards: `sqlite.WithRequireMigrations`,
+`WithNewer`, `WithChecksumChanged`, `WithAtomic` and `WithWarnFunc`, and the
+`peng up` flags of the same names (SQLite only).
 
 Node and Electron (main process):
 

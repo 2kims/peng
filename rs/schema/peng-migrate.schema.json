@@ -29,6 +29,9 @@
             "bookkeeping",
             "missing_files",
             "cancelled",
+            "newer_database",
+            "drift",
+            "atomic_unsupported",
             "internal"
           ]
         },
@@ -140,6 +143,12 @@
         },
         "cancelled": {
           "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/drift_issue"
+          }
         }
       }
     },
@@ -200,6 +209,34 @@
           "pattern": "^([0-9a-f]{64})?$"
         }
       }
+    },
+    "drift_issue": {
+      "type": "object",
+      "required": [
+        "kind",
+        "version",
+        "name",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "checksum_changed",
+            "orphaned",
+            "out_of_order"
+          ]
+        },
+        "version": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
     }
   },
   "anyOf": [
@@ -229,6 +266,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/id"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/error"
           }
         }
       },
