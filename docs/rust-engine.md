@@ -108,7 +108,7 @@ error), 2 a usage error.
 SIGINT, SIGTERM and SIGHUP (Ctrl-C and Ctrl-Break on Windows) stop a run
 gracefully: the running migration rolls back, the JSON result (category
 `cancelled`) is still printed and the exit status is 1. Use one of them,
-not SIGKILL, to stop an install step.
+not SIGKILL, to stop an install step. Under `nohup` SIGHUP stays ignored.
 
 `up --progress` reports progress as one JSON object per line on stderr,
 for an installer to show; stdout does not change:
@@ -121,7 +121,8 @@ for an installer to show; stdout does not change:
 ```
 
 `timeout_ms` is the `--lock-timeout-ms` value (`null` without one), and
-`duration_ms` is the migration's wall time including its commit. The
+`duration_ms` is the migration's wall time including its commit (with
+`--atomic`, the body's own time: the single commit is in none of them). The
 schema is in [contract section 1.1](rust-compat-contract.md#11-progress-events);
 ignore events and fields you do not know.
 ### Guards for install and upgrade time

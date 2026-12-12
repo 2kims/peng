@@ -187,7 +187,9 @@ pub enum Progress<'a> {
     /// A migration's transaction is about to start.
     MigrationStarted { version: &'a str, name: &'a str },
     /// A migration's transaction committed. `duration` is the wall time
-    /// from its start event to the commit.
+    /// from its start event to the commit; with `atomic`, which commits
+    /// once after every body, it is the body's own time and the commit is
+    /// in no event's duration.
     MigrationApplied {
         version: &'a str,
         name: &'a str,
