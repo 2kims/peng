@@ -1201,3 +1201,125 @@ fn up_with_progress_reports_each_step_in_order() {
     let m = migrator(dir.path(), vec![mig("1", "a", "CREATE TABLE a(x);", "")]);
     assert_eq!(m.up(), with);
 }
+
+const STRICT_REBUILD: &str = "-- peng:foreign_keys off-strict
+CREATE TABLE notes_new (author_id INTEGER REFERENCES authors (id), body TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0);
+INSERT INTO notes_new (author_id, body) SELECT author_id, body FROM notes;
+DROP TABLE notes;
+ALTER TABLE notes_new RENAME TO notes;
+";
+
+/// Applies `ORPHAN_SCHEMA` as migration 1, then plants `orphans` outside
+/// peng, then runs `up` with migration 2 (`up2`).
+fn strict_up(orphans: &[&str], up2: &str) -> (tempfile::TempDir, UpOutcomeAndDb) {
+    let dir = tempfile::tempdir().unwrap();
+    let one = mig("1", "schema", ORPHAN_SCHEMA, "SELECT 1;");
+    let m = migrator(dir.path(), vec![one.clone()]);
+    assert!(m.up().error.is_none());
+    insert_orphans(&helper(&m), orphans);
+    let m = migrator(dir.path(), vec![one, mig("2", "b", up2, "SELECT 1;")]);
+    let out = m.up();
+    let h = helper(&m);
+    (dir, (out, h))
+}
+
+type UpOutcomeAndDb = (crate::UpOutcome, Connection);
+
+/// Contract 5.7: `off-strict` fails on an orphan that was already there.
+#[test]
+fn fk_off_strict_rejects_preexisting_orphan() {
+    let (_d, (out, h)) = strict_up(
+        &["INSERT INTO notes (author_id, body) VALUES (777, 'orphan')"],
+        STRICT_REBUILD,
+    );
+    let e = out.error.expect("off-strict must fail");
+    assert_eq!(e.category, Category::FkViolation, "{e:?}");
+    assert_eq!(
+        e.message,
+        "apply 2_b: m/2_b.up.sql ran with foreign keys off-strict and left foreign key violation(s): notes(author_id) = (777) → authors (existing rows: 1, new rows: 0); the migration was rolled back"
+    );
+    assert_eq!(e.fields.file.as_deref(), Some("m/2_b.up.sql"));
+    assert_eq!(e.fields.more, Some(0));
+    assert_eq!(e.fields.violations.len(), 1);
+    assert_eq!(e.fields.violations[0].new_rows, 0);
+    assert_eq!(e.fields.violations[0].existing_rows, Some(1));
+    assert_eq!(
+        query_i64(
+            &h,
+            "SELECT count(*) FROM pragma_table_info('notes') WHERE name = 'pinned'"
+        ),
+        0
+    );
+    assert_eq!(
+        query_i64(
+            &h,
+            "SELECT count(*) FROM peng_migrations WHERE version = '2'"
+        ),
+        0
+    );
+}
+
+/// The same rebuild under plain `off` passes, and its report shape has no
+/// `existing_rows`.
+#[test]
+fn fk_off_plain_has_no_existing_rows() {
+    let plain = STRICT_REBUILD.replace("off-strict", "off");
+    let (_d, (out, _h)) = strict_up(
+        &["INSERT INTO notes (author_id, body) VALUES (777, 'orphan')"],
+        &plain,
+    );
+    assert!(out.error.is_none(), "{:?}", out.error);
+    let (_d, (out, _h)) = strict_up(
+        &["INSERT INTO notes (author_id, body) VALUES (777, 'orphan')"],
+        "-- peng:foreign_keys off\nINSERT INTO notes (author_id, body) VALUES (888, 'new');",
+    );
+    let e = out.error.unwrap();
+    assert_eq!(e.fields.violations[0].existing_rows, None);
+}
+
+#[test]
+fn fk_off_strict_counts_existing_and_new() {
+    let (_d, (out, _h)) = strict_up(
+        &["INSERT INTO notes (author_id, body) VALUES (777, 'orphan')"],
+        "-- PENG:FOREIGN_KEYS OFF-STRICT\nINSERT INTO notes (author_id, body) VALUES (777, 'again'), (888, 'new');",
+    );
+    let e = out.error.unwrap();
+    assert!(
+        e.message.ends_with("left foreign key violation(s): notes(author_id) = (777) → authors (existing rows: 1, new rows: 1); notes(author_id) = (888) → authors (existing rows: 0, new rows: 1); the migration was rolled back"),
+        "{}",
+        e.message
+    );
+    let got: Vec<(u32, Option<u32>)> = e
+        .fields
+        .violations
+        .iter()
+        .map(|v| (v.new_rows, v.existing_rows))
+        .collect();
+    assert_eq!(got, [(1, Some(1)), (1, Some(0))]);
+}
+
+#[test]
+fn fk_off_strict_clean_database_passes() {
+    let (_d, (out, h)) = strict_up(&[], STRICT_REBUILD);
+    assert!(out.error.is_none(), "{:?}", out.error);
+    assert_eq!(
+        query_i64(
+            &h,
+            "SELECT count(*) FROM pragma_table_info('notes') WHERE name = 'pinned'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn fk_off_strict_fixing_the_orphan_passes() {
+    let (_d, (out, h)) = strict_up(
+        &["INSERT INTO notes (author_id, body) VALUES (777, 'orphan')"],
+        "-- peng:foreign_keys off-strict\nDELETE FROM notes WHERE author_id = 777;",
+    );
+    assert!(out.error.is_none(), "{:?}", out.error);
+    assert_eq!(
+        query_i64(&h, "SELECT count(*) FROM pragma_foreign_key_check"),
+        0
+    );
+}

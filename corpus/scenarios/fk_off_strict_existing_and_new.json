@@ -1,0 +1,97 @@
+{
+  "id": "fk_off_strict_existing_and_new",
+  "description": "off-strict lists every key left violating, with the rows that were already there and the rows the migration added",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGF1dGhvcnMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpDUkVBVEUgVEFCTEUgbm90ZXMgKGF1dGhvcl9pZCBJTlRFR0VSIFJFRkVSRU5DRVMgYXV0aG9ycyAoaWQpLCBib2R5IFRFWFQgTk9UIE5VTEwpOwpJTlNFUlQgSU5UTyBhdXRob3JzIChpZCkgVkFMVUVTICgxKTsKSU5TRVJUIElOVE8gbm90ZXMgKGF1dGhvcl9pZCwgYm9keSkgVkFMVUVTICgxLCAnb2snKTsK",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gbm90ZXMgKGF1dGhvcl9pZCwgYm9keSkgVkFMVUVTICg3NzcsICdvcnBoYW4nKTsKUFJBR01BIGZvcmVpZ25fa2V5cyA9IE9OOwo="
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLXN0cmljdApDUkVBVEUgVEFCTEUgbWFya2VyIChpZCBJTlRFR0VSKTsKSU5TRVJUIElOVE8gbm90ZXMgKGF1dGhvcl9pZCwgYm9keSkgVkFMVUVTICg3NzcsICdhZ2FpbicpLCAoODg4LCAnbmV3Jyk7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_more_orphans.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_more_orphans.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/20260101000002_more_orphans.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "author_id",
+              "existing_rows": 1,
+              "new_rows": 1,
+              "parent": "authors",
+              "table": "notes",
+              "values": "(777)"
+            },
+            {
+              "columns": "author_id",
+              "existing_rows": 0,
+              "new_rows": 1,
+              "parent": "authors",
+              "table": "notes",
+              "values": "(888)"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "marker"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 2,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gbm90ZXM="
+      }
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "schema",
+          "e155ec2dce92a232fe25530071edb625d55525c41b21629460b2c79719da1332"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "foreign_keys_on_next_connection": true,
+      "op": "assert"
+    }
+  ]
+}

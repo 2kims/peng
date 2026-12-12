@@ -37,6 +37,7 @@ mod validate;
 
 use std::path::Path;
 
+pub use directive::FkMode;
 pub use error::{Category, Error, Fields, Violation};
 pub use types::{
     DirSource, Direction, EmbeddedMigration, FileNameMatch, FkValue, MemorySource, Migration,
@@ -88,6 +89,12 @@ pub fn validate_migration_sql(label: &str, sql: &[u8]) -> Result<(), Error> {
 /// when the body asks for foreign keys off.
 pub fn foreign_keys_directive(label: &str, sql: &[u8]) -> Result<bool, Error> {
     directive::foreign_keys_directive(label, sql)
+}
+
+/// Reads the `-- peng:foreign_keys` directive (contract 5.7), telling
+/// `off` from `off-strict`.
+pub fn foreign_keys_directive_mode(label: &str, sql: &[u8]) -> Result<FkMode, Error> {
+    directive::foreign_keys_directive_mode(label, sql)
 }
 
 /// Normalizes a DSN (contract 5.9). A relative path is resolved against

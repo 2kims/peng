@@ -29,6 +29,13 @@ func TestOracle_SchemaValidatorRejects(t *testing.T) {
 		"items":            `{"schema":1,"command":"up","ok":true,"applied":[{"version":1,"name":"a"}]}`,
 		"integer":          `{"schema":1,"command":"drift","ok":true,"issues":[],"count":1.5}`,
 		"usage branch":     `{"schema":1,"command":"x","ok":false,"error":{"category":"sql","message":"m"}}`,
+		"new_rows 0":       `{"schema":1,"command":"up","ok":false,"applied":[],"error":{"category":"fk_violation","message":"m","violations":[{"table":"t","columns":"c","values":"(1)","parent":"p","new_rows":0}]}}`,
+		"existing_rows -1": `{"schema":1,"command":"up","ok":false,"applied":[],"error":{"category":"fk_violation","message":"m","violations":[{"table":"t","columns":"c","values":"(1)","parent":"p","new_rows":0,"existing_rows":-1}]}}`,
+	}
+	// off-strict: new_rows may be 0 when existing_rows is present.
+	strict := `{"schema":1,"command":"up","ok":false,"applied":[],"error":{"category":"fk_violation","message":"m","file":"f","more":0,"violations":[{"table":"t","columns":"c","values":"(1)","parent":"p","new_rows":0,"existing_rows":1}]}}`
+	if err := s.ValidateJSON([]byte(strict)); err != nil {
+		t.Fatalf("off-strict violation rejected: %v", err)
 	}
 	for name, doc := range bad {
 		if err := s.ValidateJSON([]byte(doc)); err == nil {

@@ -292,3 +292,28 @@ test('a relative dir and baseDir resolve as the CLI resolves them', async t => {
   assert.ok(fs.existsSync(path.join(base, 'app.db')))
   valid(await peng.status(o))
 })
+
+test('fk_violation carries existing_rows only under off-strict', async t => {
+  const dsn = path.join(tmpdir(t), 'db.sqlite')
+  const schema = {
+    version: '1',
+    name: 'schema',
+    up: 'CREATE TABLE p (id INTEGER PRIMARY KEY);\nCREATE TABLE c (pid INTEGER REFERENCES p(id));\n',
+    down: 'SELECT 1;\n'
+  }
+  ok(await peng.up({ dsn, migrations: [schema] }))
+  const orphan = mode => ({
+    version: '2',
+    name: 'orphan',
+    up: `-- peng:foreign_keys ${mode}\nINSERT INTO c VALUES (7);\n`,
+    down: 'SELECT 1;\n'
+  })
+  const plain = failed(await peng.up({ dsn, migrations: [schema, orphan('off')] }), 'fk_violation')
+  assert.deepEqual(plain.error.violations,
+    [{ table: 'c', columns: 'pid', values: '(7)', parent: 'p', new_rows: 1 }])
+  const strict = failed(await peng.up({ dsn, migrations: [schema, orphan('off-strict')] }), 'fk_violation')
+  assert.deepEqual(strict.error.violations,
+    [{ table: 'c', columns: 'pid', values: '(7)', parent: 'p', new_rows: 1, existing_rows: 0 }])
+  assert.match(strict.error.message,
+    /ran with foreign keys off-strict and left foreign key violation\(s\): c\(pid\) = \(7\) → p \(existing rows: 0, new rows: 1\); the migration was rolled back$/)
+})

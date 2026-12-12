@@ -59,6 +59,14 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
   SIGTERM and SIGHUP as on SIGINT: the operation is cancelled, the JSON
   result is written and the exit status is 1. Before, SIGTERM killed
   `peng-migrate` with no output.
+- SQLite, Go and Rust engines: `-- peng:foreign_keys off-strict`
+  ([#12](https://github.com/2kims/peng/issues/12)). It runs like `off`
+  but fails the migration, rolling it back, if `PRAGMA
+  foreign_key_check` reports any row before commit, including orphans
+  that were already there. Its `fk_violation` entries carry a new
+  `existing_rows` field next to `new_rows` (which can then be 0); plain
+  `off` output is unchanged. Older engines reject `off-strict` as an
+  unknown directive value.
 - `peng.DialectFromDSN` infers the dialect from a connection string;
   `peng serve --live-dsn` uses it.
 - Library: new `peng/sqlite` package; `peng.SQLRunner`,

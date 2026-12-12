@@ -267,7 +267,7 @@ func (p *Provider) runMigration(ctx context.Context, db *sql.DB, m peng.Migratio
 	if err := ValidateMigrationSQL(path, body); err != nil {
 		return err
 	}
-	fkOff, err := foreignKeysDirective(path, body)
+	fkMode, err := foreignKeysDirectiveMode(path, body)
 	if err != nil {
 		return err
 	}
@@ -295,8 +295,8 @@ func (p *Provider) runMigration(ctx context.Context, db *sql.DB, m peng.Migratio
 		}
 		return nil
 	}
-	if fkOff {
-		return p.withForeignKeysOff(ctx, conn, path, step)
+	if fkMode != fkOn {
+		return p.withForeignKeysOff(ctx, conn, path, fkMode == fkOffStrict, step)
 	}
 	return inTx(ctx, conn, step)
 }

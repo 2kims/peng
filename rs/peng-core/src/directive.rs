@@ -16,6 +16,23 @@ use crate::{Category, Error};
 /// `on` is an explicit no-op and scanning continues for a misplaced
 /// directive; any other value is an error.
 pub(crate) fn foreign_keys_directive(label: &str, sql: &[u8]) -> Result<bool, Error> {
+    Ok(foreign_keys_directive_mode(label, sql)? != FkMode::On)
+}
+
+/// What a body's `-- peng:foreign_keys` directive asks for (Go `fkMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FkMode {
+    /// No directive, or `on`.
+    On,
+    /// `off`: fail on new violations only.
+    Off,
+    /// `off-strict`: fail on any violation left before commit.
+    OffStrict,
+}
+
+/// [`foreign_keys_directive`], telling `off` from `off-strict` (Go
+/// `foreignKeysDirectiveMode`).
+pub(crate) fn foreign_keys_directive_mode(label: &str, sql: &[u8]) -> Result<FkMode, Error> {
     let body = sql.strip_prefix(BOM).unwrap_or(sql);
     let mut first = true;
     for (i, line) in body.split(|&b| b == b'\n').enumerate() {
@@ -36,20 +53,23 @@ pub(crate) fn foreign_keys_directive(label: &str, sql: &[u8]) -> Result<bool, Er
         }
         first = false;
         if lower_is(value, "off") {
-            return Ok(true);
+            return Ok(FkMode::Off);
+        }
+        if lower_is(value, "off-strict") {
+            return Ok(FkMode::OffStrict);
         }
         if !lower_is(value, "on") {
             return Err(directive_error(
                 label,
                 i + 1,
                 &format!(
-                    "unknown value {} in peng:foreign_keys directive (want off)",
+                    "unknown value {} in peng:foreign_keys directive (want off or off-strict)",
                     crate::go_quote(value)
                 ),
             ));
         }
     }
-    Ok(false)
+    Ok(FkMode::On)
 }
 
 fn directive_error(label: &str, line: usize, message: &str) -> Error {
@@ -164,27 +184,27 @@ mod tests {
         // Needs crate::go_quote (R-a2).
         assert_eq!(
             message(b"-- peng:foreign_keys of\nSELECT 1;"),
-            "m.up.sql:1: unknown value \"of\" in peng:foreign_keys directive (want off)"
+            "m.up.sql:1: unknown value \"of\" in peng:foreign_keys directive (want off or off-strict)"
         );
         assert_eq!(
             message(b"-- peng:foreign_keys"),
-            "m.up.sql:1: unknown value \"\" in peng:foreign_keys directive (want off)"
+            "m.up.sql:1: unknown value \"\" in peng:foreign_keys directive (want off or off-strict)"
         );
         assert_eq!(
             message(b"\n\n-- peng:foreign_keys\x0boff"),
-            "m.up.sql:3: unknown value \"\\voff\" in peng:foreign_keys directive (want off)"
+            "m.up.sql:3: unknown value \"\\voff\" in peng:foreign_keys directive (want off or off-strict)"
         );
         assert_eq!(
             message("-- peng:foreign_keys\u{a0}off".as_bytes()),
-            "m.up.sql:1: unknown value \"\\u00a0off\" in peng:foreign_keys directive (want off)"
+            "m.up.sql:1: unknown value \"\\u00a0off\" in peng:foreign_keys directive (want off or off-strict)"
         );
         assert_eq!(
             message(b"-- peng:foreign_keys off\xff"),
-            "m.up.sql:1: unknown value \"off\\xff\" in peng:foreign_keys directive (want off)"
+            "m.up.sql:1: unknown value \"off\\xff\" in peng:foreign_keys directive (want off or off-strict)"
         );
         assert_eq!(
             message(b"-- peng:foreign_keys \"x\\"),
-            "m.up.sql:1: unknown value \"\\\"x\\\\\" in peng:foreign_keys directive (want off)"
+            "m.up.sql:1: unknown value \"\\\"x\\\\\" in peng:foreign_keys directive (want off or off-strict)"
         );
     }
 
@@ -319,5 +339,65 @@ mod tests {
         assert!(is_re_word(b'a') && is_re_word(b'Z') && is_re_word(b'0') && is_re_word(b'_'));
         assert!(!is_re_word(b':') && !is_re_word(0xC5) && !is_re_word(b'$'));
         assert!(!is_re_space(0x0B) && is_re_space(0x0C) && is_re_space(b'\r'));
+    }
+
+    /// Contract 5.7: `off-strict` is accepted exactly as `off` is.
+    #[test]
+    fn off_strict() {
+        let mode = |s: &str| foreign_keys_directive_mode("m", s.as_bytes());
+        assert_eq!(
+            mode("-- peng:foreign_keys off-strict\nSELECT 1;"),
+            Ok(FkMode::OffStrict)
+        );
+        assert_eq!(
+            mode("-- PENG:FOREIGN_KEYS OFF-STRICT"),
+            Ok(FkMode::OffStrict)
+        );
+        assert_eq!(
+            mode("\n  --peng:foreign_keys\tOff-Strict  \n"),
+            Ok(FkMode::OffStrict)
+        );
+        assert_eq!(
+            mode("\u{feff}-- peng:foreign_keys off-strict"),
+            Ok(FkMode::OffStrict)
+        );
+        assert_eq!(
+            mode("-- peng:foreign_keys off-str\u{130}ct"),
+            Ok(FkMode::OffStrict)
+        );
+        assert_eq!(mode("-- peng:foreign_keys off"), Ok(FkMode::Off));
+        assert_eq!(mode("-- peng:foreign_keys on"), Ok(FkMode::On));
+        assert_eq!(mode("-- peng:foreign_keys off strict"), Ok(FkMode::On));
+        assert_eq!(
+            mode("-- peng:foreign_keys off-strict please"),
+            Ok(FkMode::On)
+        );
+        assert_eq!(
+            foreign_keys_directive("m", b"-- peng:foreign_keys off-strict"),
+            Ok(true)
+        );
+        for v in [
+            "off-strict2",
+            "offstrict",
+            "off_strict",
+            "off-",
+            "strict",
+            "off-ſtrict",
+        ] {
+            let e = mode(&format!("-- peng:foreign_keys {v}")).unwrap_err();
+            assert_eq!(
+                e.message,
+                format!(
+                    "m:1: unknown value {} in peng:foreign_keys directive (want off or off-strict)",
+                    crate::go_quote(v.as_bytes())
+                )
+            );
+        }
+        let e = mode("SELECT 1;\n-- peng:foreign_keys off-strict").unwrap_err();
+        assert!(
+            e.message.contains("must be the first line"),
+            "{}",
+            e.message
+        );
     }
 }

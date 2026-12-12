@@ -186,18 +186,23 @@ per maximal invalid subsequence. Rust code converts with
 | `directive` | a bad `-- peng:foreign_keys` directive | `file`, `line` |
 | `lock` | the lock could not be taken (timeout, cancellation, I/O) | `path` (the sidecar; when its directory cannot be created, the directory component Go's `os.MkdirAll` reports, e.g. `<root>/f` when `f` is a file), `cancelled` |
 | `sql` | executing a migration body failed | `version`, `name`, `direction`, `sqlite_code`, `sqlite_message` |
-| `fk_violation` | an FK-off migration left new violations | `file`, `violations` (array, below), `more` (integer, always present, 0 when every violation is listed) |
+| `fk_violation` | an FK-off migration left new violations, or an `off-strict` one left any | `file`, `violations` (array, below), `more` (integer, always present, 0 when every violation is listed) |
 | `fk_toggle` | foreign keys could not be turned off or back on | — |
 | `bookkeeping` | reading or writing `peng_migrations` failed, including an unparseable `applied_at` | `sqlite_code` when from SQLite |
 | `missing_files` | Down: the last applied migration's files are gone | `version`, `name` |
 | `cancelled` | the operation was cancelled | — |
 | `internal` | anything else. **A conforming engine never produces it on the corpus** | — |
 
-`violations` entries: `{table, columns, values, parent, new_rows}`;
+`violations` entries: `{table, columns, values, parent, new_rows}`, plus
+`existing_rows` under `off-strict` only (section 5.7);
 `columns` is the FK's child columns joined with `", "`; `values` is the
 encoded key (section 5.7); `new_rows` is how many more rows have that key
-than before (at least 1). At most 5 are listed, sorted by table, FK id,
-then encoded values; `more` counts the rest.
+than before (at least 1 under `off`; 0 or more under `off-strict`);
+`existing_rows` is how many of its rows were already there (the smaller
+of the counts before and after the migration). Under `off` the entry has
+no `existing_rows` key at all, so its output is unchanged. At most 5 are
+listed, sorted by table, FK id, then encoded values; `more` counts the
+rest.
 
 `sqlite_message` is present only on `sql` errors; `sqlite_code` only on `sql` and `bookkeeping` errors. `sqlite_code` is the extended result code name, e.g. `SQLITE_ERROR`,
 `SQLITE_CONSTRAINT_UNIQUE`, `SQLITE_BUSY`. `sqlite_message` is the SQLite
@@ -319,12 +324,12 @@ PRAGMA reasons: `foreign_keys`: ``it is a no-op inside a transaction; put `-- pe
 
 ### 5.7 Foreign-key directive and FK-off runs
 
-Directive: strip one leading BOM, split on `\n`, trim each line, skip blank lines. A line (trimmed with Go `strings.TrimSpace`, Unicode white space) matches Go's regexp `(?i)^--\s*peng:foreign_keys\b\s*(\S*)\s*$` with RE2 semantics: `\s` is `[\t\n\f\r ]` (not `\v`, not U+00A0), `\b` is an ASCII word boundary, and `(?i)` uses Unicode simple folding (U+212A KELVIN SIGN matches `k`, U+017F LONG S matches `s`). Only the first non-blank line may hold it: a later match is `<file>:<line>: the "-- peng:foreign_keys off" directive must be the first line of the file` (`directive`). Value `off` enables FK-off and ends the scan (later lines, even another directive, are not examined); `on` is a no-op and scanning continues; anything else, including an empty value (`-- peng:foreign_keys` alone), is `<file>:<line>: unknown value "<v>" in peng:foreign_keys directive (want off)`. `-- peng:foreign_keys off please` does not match, so it is an ordinary comment. Up and down bodies are checked independently.
+Directive: strip one leading BOM, split on `\n`, trim each line, skip blank lines. A line (trimmed with Go `strings.TrimSpace`, Unicode white space) matches Go's regexp `(?i)^--\s*peng:foreign_keys\b\s*(\S*)\s*$` with RE2 semantics: `\s` is `[\t\n\f\r ]` (not `\v`, not U+00A0), `\b` is an ASCII word boundary, and `(?i)` uses Unicode simple folding (U+212A KELVIN SIGN matches `k`, U+017F LONG S matches `s`). Only the first non-blank line may hold it: a later match is `<file>:<line>: the "-- peng:foreign_keys off" directive must be the first line of the file` (`directive`). Value `off` enables FK-off and ends the scan (later lines, even another directive, are not examined); `off-strict` does the same with the strict check below; both are compared after Go `strings.ToLower` (so `OFF-STRICT` and `Off-Strict` are accepted, U+0130 lower-cases to `i`, U+017F stays `ſ`); `on` is a no-op and scanning continues; anything else, including an empty value (`-- peng:foreign_keys` alone), is `<file>:<line>: unknown value "<v>" in peng:foreign_keys directive (want off or off-strict)`. `-- peng:foreign_keys off please` does not match, so it is an ordinary comment, and so is `-- peng:foreign_keys off strict` (two words): `off-strict` is one token on purpose, so an engine that predates it fails the file with `unknown value "off-strict"` (`directive`) instead of running it with foreign keys on. (Engines that predate `off-strict` end that message `(want off)`.) Up and down bodies are checked independently.
 
 FK-off run:
 1. `PRAGMA foreign_keys = OFF` outside any transaction; read it back; if still on, fail (`fk_toggle`). Restoring is guaranteed from here on.
 2. `BEGIN IMMEDIATE`; snapshot violations; run body and bookkeeping; snapshot again.
-3. If any violation key's count rose: roll back; `<file> ran with foreign keys off and left new foreign key violation(s): <list>; the migration was rolled back` (`fk_violation`).
+3. If any violation key's count rose: roll back; `<file> ran with foreign keys off and left new foreign key violation(s): <list>; the migration was rolled back` (`fk_violation`). Under `off-strict`, instead: if the second snapshot has any key at all, roll back; `<file> ran with foreign keys off-strict and left foreign key violation(s): <list>; the migration was rolled back` (`fk_violation`), where `<list>` has every key of the second snapshot and each item ends ` (existing rows: E, new rows: N)` (both always present, E = min(before, after), N = max(after − before, 0)) in place of the `off` form's optional ` (N new rows)`.
 4. Always `PRAGMA foreign_keys = ON` and verify it, even if the operation was cancelled; if that fails the error is `fk_toggle`.
 
 Violations come from `PRAGMA foreign_key_check`, which reports tables of `main` only; every definition the check reads is read from `main` as well (`pragma_foreign_key_list(?, 'main')`, and `pragma_table_info(?, 'main')` for a parent's implicit primary key), so a `TEMP` table of the same name never stands in for it. A key is (child table, parent table, FK id, encoded values of the FK's child columns); rowids are not part of the key, so moving an orphan to another rowid is not new, while a second row with the same orphan value is. For a rowid child table, each reported row's FK values are read with `SELECT +c1, … FROM main."<table>" WHERE <alias> = ?` bound to the reported rowid, where `<alias>` is the first of `rowid`, `_rowid_`, `oid` that the table does not declare as a column: a declared column hides the alias of the same name, compared case-insensitively (ASCII), with hidden and generated columns counted (`pragma_table_xinfo`). Both engines pick it with the same query (Go `rowidNameQuery`). If the table declares all three, the check fails (`sql`) with `read <table> rowid <n>: the table declares columns named rowid, _rowid_ and oid, so its rowid cannot be selected`, wrapped as any snapshot error (`foreign key check before migration: ` or `foreign key check: `). Table, parent and column names are bytes, as SQLite returns them (Go strings): every lookup and every SQL text built from them uses the bytes unchanged (quoted with `"` doubled), so a name that is not UTF-8 works as in Go; only the report (violation fields, messages) converts them as section 2 describes. For WITHOUT ROWID child tables the rows are re-derived with a `NOT EXISTS` join against the parent (every non-NULL row when the parent table does not exist).

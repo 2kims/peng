@@ -104,7 +104,7 @@ impl fmt::Display for Category {
     }
 }
 
-/// One new foreign-key violation (contract section 4, `violations`).
+/// One foreign-key violation (contract section 4, `violations`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Violation {
     pub table: String,
@@ -113,7 +113,12 @@ pub struct Violation {
     /// The encoded key, see [`crate::encode_fk_values`].
     pub values: String,
     pub parent: String,
+    /// Rows with this key that were not there before the migration; 0 is
+    /// possible only under `off-strict`.
     pub new_rows: u32,
+    /// Rows with this key that were there before: set only under
+    /// `off-strict` (contract 5.7).
+    pub existing_rows: Option<u32>,
 }
 
 /// Typed fields; which are set depends on the category (contract 4).

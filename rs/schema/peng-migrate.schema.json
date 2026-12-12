@@ -113,7 +113,23 @@
               },
               "new_rows": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 0
+              },
+              "existing_rows": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "if": {
+              "required": [
+                "existing_rows"
+              ]
+            },
+            "else": {
+              "properties": {
+                "new_rows": {
+                  "minimum": 1
+                }
               }
             }
           }

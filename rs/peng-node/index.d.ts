@@ -55,7 +55,10 @@ export interface Violation {
   columns: string
   values: string
   parent: string
+  /** Rows with this key not there before the migration; 0 only under `off-strict`. */
   new_rows: number
+  /** Rows with this key that were already there; present only under `off-strict`. */
+  existing_rows?: number
 }
 
 export interface EngineError {

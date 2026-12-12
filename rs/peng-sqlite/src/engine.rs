@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use peng_core::faults::{self, Fault};
-use peng_core::{Category, Direction, Error, Migration};
+use peng_core::{Category, Direction, Error, FkMode, Migration};
 
 use crate::conn::{self, Conn, exec_error, sqlite_error};
 use crate::store::{self, Record};
@@ -192,14 +192,22 @@ fn run_migration(conn: &mut Conn, x: &Migration, dir: Direction) -> Result<(), E
         .with(|f| f.file = Some(label.clone())));
     }
     peng_core::validate_migration_sql(label, body)?;
-    let fk_off = peng_core::foreign_keys_directive(label, body)?;
-    execute(conn, x, dir, fk_off)
+    let fk = peng_core::foreign_keys_directive_mode(label, body)?;
+    execute_mode(conn, x, dir, fk)
 }
 
 /// Runs one body after its pre-flight checks: `BEGIN`, the body, the
 /// bookkeeping change, `COMMIT`; with `fk_off`, inside an FK-off run.
 /// `sql` errors get the migration's `version`, `name` and `direction`.
+#[cfg(test)]
 fn execute(conn: &mut Conn, x: &Migration, dir: Direction, fk_off: bool) -> Result<(), Error> {
+    let fk = if fk_off { FkMode::Off } else { FkMode::On };
+    execute_mode(conn, x, dir, fk)
+}
+
+/// [`execute`] with the directive's mode: `off-strict` fails on any
+/// violation left before commit.
+fn execute_mode(conn: &mut Conn, x: &Migration, dir: Direction, fk: FkMode) -> Result<(), Error> {
     let (body, label) = match dir {
         Direction::Up => (&x.up, &x.up_label),
         Direction::Down => (&x.down, &x.down_label),
@@ -235,10 +243,10 @@ fn execute(conn: &mut Conn, x: &Migration, dir: Direction, fk_off: bool) -> Resu
             }
         }
     };
-    let result = if fk_off {
-        fk::run_fk_off(conn, label, step)
-    } else {
-        conn.in_tx(step)
+    let result = match fk {
+        FkMode::On => conn.in_tx(step),
+        FkMode::Off => fk::run_fk_off(conn, label, step),
+        FkMode::OffStrict => fk::run_fk_off_strict(conn, label, step),
     };
     result.map_err(|e| {
         if e.category != Category::Sql {

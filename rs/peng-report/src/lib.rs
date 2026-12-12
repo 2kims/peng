@@ -45,13 +45,19 @@ pub fn error_json(e: &Error) -> Value {
             f.violations
                 .iter()
                 .map(|v| {
-                    json!({
+                    let mut o = json!({
                         "table": v.table,
                         "columns": v.columns,
                         "values": v.values,
                         "parent": v.parent,
                         "new_rows": v.new_rows,
-                    })
+                    });
+                    // Only under off-strict (contract 5.7), so plain off
+                    // output is unchanged.
+                    if let Some(n) = v.existing_rows {
+                        o["existing_rows"] = Value::from(n);
+                    }
+                    o
                 })
                 .collect::<Vec<_>>()
                 .into()

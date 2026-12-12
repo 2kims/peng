@@ -299,8 +299,8 @@ func errorSiteCases() []siteCase {
 			}),
 			fields: func(p *project) map[string]any {
 				return map[string]any{"file": p.label("1_a.up.sql"), "more": 1, "violations": []Violation{
-					{"c", "pid", "(1)", "p", 2}, {"c", "pid", "(2)", "p", 1}, {"c", "pid", "(3)", "p", 1},
-					{"c", "pid", "(4)", "p", 1}, {"c", "pid", "(5)", "p", 1},
+					{"c", "pid", "(1)", "p", 2, nil}, {"c", "pid", "(2)", "p", 1, nil}, {"c", "pid", "(3)", "p", 1, nil},
+					{"c", "pid", "(4)", "p", 1, nil}, {"c", "pid", "(5)", "p", 1, nil},
 				}}
 			},
 		},
@@ -311,8 +311,28 @@ func errorSiteCases() []siteCase {
 			}),
 			fields: func(p *project) map[string]any {
 				return map[string]any{"file": p.label("1_a.up.sql"), "more": 0, "violations": []Violation{
-					{"c (x)", "k, l", `("a; b → c) = (", x'00ff')`, "p", 1},
-					{"c (x)", "k, l", `(42, 1.5)`, "p", 1},
+					{"c (x)", "k, l", `("a; b → c) = (", x'00ff')`, "p", 1, nil},
+					{"c (x)", "k, l", `(42, 1.5)`, "p", 1, nil},
+				}}
+			},
+		},
+		{
+			// off-strict fails on an orphan that was already there and
+			// reports both counts (contract 5.7).
+			name: "fk-violation-strict", category: CatFKViolation,
+			run: func(t *testing.T, p *project) (map[string]any, string) {
+				p.mig("1", "a", "CREATE TABLE p (id INTEGER PRIMARY KEY);\nCREATE TABLE c (pid INTEGER REFERENCES p(id));\n", "SELECT 1;\n")
+				if r := p.run("up"); r.exit != ExitOK {
+					t.Fatalf("up: %s", r.raw)
+				}
+				p.exec("INSERT INTO c VALUES (1)")
+				p.mig("2", "b", "-- peng:foreign_keys off-strict\nINSERT INTO c VALUES (1), (2), (2);\n", "SELECT 1;\n")
+				return cliErr("up")(t, p)
+			},
+			fields: func(p *project) map[string]any {
+				one, zero := 1, 0
+				return map[string]any{"file": p.label("2_b.up.sql"), "more": 0, "violations": []Violation{
+					{"c", "pid", "(1)", "p", 1, &one}, {"c", "pid", "(2)", "p", 2, &zero},
 				}}
 			},
 		},

@@ -105,6 +105,26 @@ if it **introduced** new violations; rows that were already orphaned
 don't block it. peng turns foreign keys back on afterwards, even when
 the migration fails. The directive works in `.down.sql` files too.
 
+To fail on **any** violation, including orphans the database already
+had, use `off-strict` instead:
+
+```sql
+-- peng:foreign_keys off-strict
+CREATE TABLE books_new (...);
+...
+```
+
+It runs exactly like `off`, but the migration is rolled back if
+`PRAGMA foreign_key_check` reports any row before commit. The error
+lists each violating key with how many of its rows were already there
+and how many the migration added, for example
+`books(author_id) = (42) → authors (existing rows: 1, new rows: 0)`.
+A migration that deletes or fixes the old orphans passes. The value is
+case-insensitive and must be written as one word: `off strict` is an
+ordinary comment, so the file would run with foreign keys on. Engines
+older than `off-strict` reject it as an unknown value rather than
+running the rebuild with foreign keys on.
+
 ### Locking
 
 Concurrent `peng up` runs, for example two deploys at once, are
