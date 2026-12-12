@@ -3,6 +3,7 @@ title: "adopt a SQLite database that predates peng, from PRAGMA user_version or 
 owns:
   - "internal/oracle/**"
   - "rs/schema/**"
+  - "rs/peng-report/**"
   - "sqlite/**"
   - "cli/**"
   - "rs/peng-core/src/**"

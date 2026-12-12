@@ -3,6 +3,7 @@ title: "up guards: --require-dir (#13), --newer / --checksum-changed and drift -
 owns:
   - "internal/oracle/**"
   - "rs/schema/**"
+  - "rs/peng-report/**"
   - "sqlite/**"
   - "cli/**"
   - "peng/**"
