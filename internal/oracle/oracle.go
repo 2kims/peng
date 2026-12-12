@@ -20,8 +20,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -299,6 +301,22 @@ func waitForLock(ctx context.Context, p *sqlite.Provider, timeout time.Duration)
 	return l.Release()
 }
 
+// requireMigrations is sqlite.WithRequireMigrations' check
+// (Provider.checkRequired), which the oracle runs before waitForLock.
+func requireMigrations(dir string) error {
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return &sqlite.MigrationsRequiredError{Dir: dir, Missing: true}
+	}
+	all, err := peng.CollectMigrations(dir)
+	if err != nil {
+		return err
+	}
+	if len(all) == 0 {
+		return &sqlite.MigrationsRequiredError{Dir: dir}
+	}
+	return nil
+}
+
 type migrationID struct {
 	Version string `json:"version"`
 	Name    string `json:"name"`
@@ -325,6 +343,14 @@ func upCmd(ctx context.Context, flags map[string]string, lockTimeout time.Durati
 		return done(err)
 	}
 	defer p.Close()
+	// --require-dir fails before the lock is taken or anything is
+	// created (contract 5.3 step 0), so it is checked before the bounded
+	// lock wait, as Provider.Up checks it before its own lock.
+	if _, ok := flags["require-dir"]; ok {
+		if err := requireMigrations(flags["dir"]); err != nil {
+			return done(err)
+		}
+	}
 	if err := waitForLock(ctx, p, lockTimeout); err != nil {
 		return done(err)
 	}
