@@ -44,6 +44,16 @@ export type ProgressEvent =
   | { event: 'migration_started'; version: string; name: string }
   | { event: 'migration_applied'; version: string; name: string; duration_ms: number }
 
+/**
+ * `adopt` (contract 5.11): exactly one of `fromUserVersion: true` (read
+ * `PRAGMA user_version`) and `through` (an integer version from 0 to
+ * 2147483647). Anything else is misuse (TypeError).
+ */
+export type AdoptOptions = Options & (
+  | { fromUserVersion: true; through?: undefined }
+  | { through: number; fromUserVersion?: undefined }
+)
+
 export type Category =
   | 'usage' | 'dsn_invalid' | 'database_not_found' | 'migrations_dir'
   | 'migration_pair' | 'out_of_order' | 'empty_migration' | 'validation'
@@ -92,6 +102,8 @@ interface Envelope<C extends string> {
 }
 
 export interface UpResult extends Envelope<'up'> { applied: MigrationId[] }
+/** `adopted` has the shape of `up`'s `applied`; empty for a no-op. */
+export interface AdoptResult extends Envelope<'adopt'> { adopted: MigrationId[] }
 export interface DownResult extends Envelope<'down'> { reverted?: MigrationId | null }
 
 export interface MigrationStatus {
@@ -129,6 +141,14 @@ export interface EngineInfo {
 export function up(o: Options, signal?: AbortSignal): Promise<UpResult>
 /** Reverts the most recently applied migration. */
 export function down(o: Options, signal?: AbortSignal): Promise<DownResult>
+/**
+ * Records, without running them, the migrations a database built by another
+ * runner already has, through `PRAGMA user_version` or `through`. A no-op
+ * (`adopted: []`) when the file is missing or empty (nothing is created),
+ * when bookkeeping already has rows, or at version 0, so `adopt` then `up`
+ * can run on every start.
+ */
+export function adopt(o: AdoptOptions, signal?: AbortSignal): Promise<AdoptResult>
 /** Never creates the database and never takes the lock. */
 export function status(o: Options): Promise<StatusResult>
 export function drift(o: Options): Promise<DriftResult>

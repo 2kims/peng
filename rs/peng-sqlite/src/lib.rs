@@ -20,6 +20,7 @@
 //! # Ok::<(), peng_sqlite::Error>(())
 //! ```
 
+mod adopt;
 mod conn;
 mod engine;
 mod ffi;
@@ -179,6 +180,23 @@ pub struct UpOutcome {
     pub error: Option<Error>,
 }
 
+/// What [`Migrator::adopt`] records migrations through (contract 5.11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adopt {
+    /// The database's `PRAGMA user_version`.
+    FromUserVersion,
+    /// This version, as an integer.
+    Through(u32),
+}
+
+/// Result of [`Migrator::adopt`]: the migrations recorded as applied, in
+/// version order (empty for a no-op), or the error.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AdoptOutcome {
+    pub adopted: Vec<MigrationId>,
+    pub error: Option<Error>,
+}
+
 /// Result of [`Migrator::down`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DownOutcome {
@@ -304,6 +322,16 @@ impl Migrator {
     /// Reverts the most recently applied migration (contract 5.4).
     pub fn down(&self) -> DownOutcome {
         engine::down(self)
+    }
+
+    /// Takes over a database another runner built with counter versions
+    /// (contract 5.11): under the lock, in one transaction, records every
+    /// migration whose version is at most N (`PRAGMA user_version` or the
+    /// given version) as applied, with the checksum Up records, without
+    /// running it. A no-op when the file is missing or empty (nothing is
+    /// created), when bookkeeping already has rows, or when N is 0.
+    pub fn adopt(&self, how: Adopt) -> AdoptOutcome {
+        adopt::adopt(self, how)
     }
 
     /// Every migration with its applied state (contract 5.10). Never

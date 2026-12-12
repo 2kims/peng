@@ -159,6 +159,14 @@ func (r *sideRunner) engineArgs(op string, s *Step) []string {
 	if s.LockTimeoutMS > 0 && (op == "up" || op == "down") {
 		args = append(args, "--lock-timeout-ms", strconv.Itoa(s.LockTimeoutMS))
 	}
+	if op == "adopt" {
+		if s.FromUserVersion != nil && *s.FromUserVersion {
+			args = append(args, "--from-user-version")
+		}
+		if s.Through != nil {
+			args = append(args, "--through", *s.Through)
+		}
+	}
 	return args
 }
 
@@ -226,7 +234,7 @@ func (r *sideRunner) runStep(ctx context.Context, i int, s *Step) (StepResult, e
 			return res, err
 		}
 		res.Assert = a
-	case "up", "down", "status", "drift":
+	case "up", "down", "status", "drift", "adopt":
 		e, which := r.pick(s)
 		res.Engine = which
 		before := listFiles(r.root, nil)

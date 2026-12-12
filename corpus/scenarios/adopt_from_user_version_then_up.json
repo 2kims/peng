@@ -1,0 +1,131 @@
+{
+  "id": "adopt_from_user_version_then_up",
+  "description": "adopt records migrations 1..user_version with up's checksums; up then applies only the rest and drift is clean",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/0001_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/0001_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/0002_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/0002_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/0003_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/0003_c.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwpDUkVBVEUgVEFCTEUgYiAoeCk7ClBSQUdNQSB1c2VyX3ZlcnNpb24gPSAyOwo="
+    },
+    {
+      "expect": {
+        "adopted": [
+          {
+            "name": "a",
+            "version": "0001"
+          },
+          {
+            "name": "b",
+            "version": "0002"
+          }
+        ],
+        "ok": true
+      },
+      "from_user_version": true,
+      "op": "adopt"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "0001",
+          "a",
+          "7d862b9d7b6880c11d236645cb0091f2fa70c6157b8e83a2a9af420a96135098"
+        ],
+        [
+          "0002",
+          "b",
+          "eae99a915683bedac4fad871a8e868b83fbbbd324c80140eff33fef720f444be"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "7d862b9d7b6880c11d236645cb0091f2fa70c6157b8e83a2a9af420a96135098",
+            "current_checksum": "7d862b9d7b6880c11d236645cb0091f2fa70c6157b8e83a2a9af420a96135098",
+            "name": "a",
+            "version": "0001"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "eae99a915683bedac4fad871a8e868b83fbbbd324c80140eff33fef720f444be",
+            "current_checksum": "eae99a915683bedac4fad871a8e868b83fbbbd324c80140eff33fef720f444be",
+            "name": "b",
+            "version": "0002"
+          },
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "80ecdf2745e00473e4aee9a6de5132b5285ed8dd5db0dbcb1e511064cc7c2385",
+            "name": "c",
+            "version": "0003"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "c",
+            "version": "0003"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "op": "assert",
+      "table_exists": "c"
+    }
+  ]
+}

@@ -59,6 +59,9 @@ type Step struct {
 	N          int             `json:"n,omitempty"`
 	ExpectSum  *int            `json:"expect_total_applied,omitempty"`
 	MS         int             `json:"ms,omitempty"`
+	// FromUserVersion and Through are the adopt op's fields.
+	FromUserVersion *bool   `json:"from_user_version,omitempty"`
+	Through         *string `json:"through,omitempty"`
 
 	TableExists     *string        `json:"table_exists,omitempty"`
 	TableAbsent     *string        `json:"table_absent,omitempty"`
@@ -101,7 +104,7 @@ func (s *Step) SQL() (string, error) {
 // IsEngineStep reports whether the step runs an engine.
 func (s *Step) IsEngineStep() bool {
 	switch s.Op {
-	case "up", "down", "status", "drift", "concurrent_up", "up_kill":
+	case "up", "down", "status", "drift", "concurrent_up", "up_kill", "adopt":
 		return true
 	}
 	return false
@@ -110,7 +113,7 @@ func (s *Step) IsEngineStep() bool {
 // Writes reports whether the step can change the database.
 func (s *Step) Writes() bool {
 	switch s.Op {
-	case "up", "down", "concurrent_up", "up_kill", "exec_sql":
+	case "up", "down", "concurrent_up", "up_kill", "exec_sql", "adopt":
 		return true
 	}
 	return false
@@ -209,7 +212,7 @@ func validateStep(s *Step) error {
 		if _, err := s.SQL(); err != nil {
 			return fmt.Errorf("sql_b64: %w", err)
 		}
-	case "delete", "mkdir", "symlink", "chmod", "up", "down", "status", "drift", "hold_lock":
+	case "delete", "mkdir", "symlink", "chmod", "up", "down", "status", "drift", "hold_lock", "adopt":
 	case "concurrent_up":
 		if s.N < 2 {
 			return fmt.Errorf("concurrent_up needs n >= 2")

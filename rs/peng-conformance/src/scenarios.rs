@@ -332,6 +332,12 @@ enum Step {
         out_of_order: Option<String>,
         expect: Map<String, Value>,
     },
+    /// `adopt`: the engine flags its `from_user_version` and `through`
+    /// fields give (corpus/README.md).
+    Adopt {
+        flags: Vec<String>,
+        expect: Map<String, Value>,
+    },
     ConcurrentUp {
         n: usize,
         total: u64,
@@ -387,6 +393,26 @@ fn parse_step(v: &Value) -> Result<Step, String> {
                 out_of_order,
                 expect,
             }
+        }
+        "adopt" => {
+            only_fields(m, &["from_user_version", "through", "expect"])?;
+            let expect = m
+                .get("expect")
+                .and_then(Value::as_object)
+                .ok_or("missing object field \"expect\"")?
+                .clone();
+            let mut flags = Vec::new();
+            match m.get("from_user_version") {
+                None => {}
+                Some(Value::Bool(true)) => flags.push("--from-user-version".to_owned()),
+                Some(other) => return Err(format!("bad from_user_version {other}")),
+            }
+            match m.get("through") {
+                None => {}
+                Some(Value::String(v)) => flags.extend(["--through".to_owned(), v.clone()]),
+                Some(other) => return Err(format!("bad through {other}")),
+            }
+            Step::Adopt { flags, expect }
         }
         "concurrent_up" => {
             only_fields(m, &["n", "expect_total_applied"])?;
@@ -558,7 +584,10 @@ fn run_case(engine: &dyn Engine, s: &Scenario) -> Result<CaseResult, EngineError
         .filter(|st| {
             matches!(
                 st,
-                Step::Engine { .. } | Step::ConcurrentUp { .. } | Step::Assert { .. }
+                Step::Engine { .. }
+                    | Step::Adopt { .. }
+                    | Step::ConcurrentUp { .. }
+                    | Step::Assert { .. }
             )
         })
         .count();
@@ -569,8 +598,10 @@ fn run_case(engine: &dyn Engine, s: &Scenario) -> Result<CaseResult, EngineError
     let mut holder: Option<Holder> = None;
     for (i, step) in s.steps.iter().enumerate() {
         let r = c.step(step, &mut holder);
-        if matches!(step, Step::Engine { .. } | Step::ConcurrentUp { .. })
-            && let Some(h) = holder.take()
+        if matches!(
+            step,
+            Step::Engine { .. } | Step::Adopt { .. } | Step::ConcurrentUp { .. }
+        ) && let Some(h) = holder.take()
         {
             h.finish();
         }
@@ -627,6 +658,7 @@ impl Case<'_> {
                 out_of_order,
                 expect,
             } => self.engine_step(op, out_of_order.as_deref(), expect),
+            Step::Adopt { flags, expect } => self.adopt_step(flags, expect),
             Step::ConcurrentUp { n, total } => self.concurrent_up(*n, *total),
             Step::HoldLock(ms) => {
                 if let Some(h) = holder.take() {
@@ -681,6 +713,27 @@ impl Case<'_> {
         let projected = project(&res.json, &self.roots);
         if let Err(e) = check_expect(expect, &res, &projected) {
             self.failures.push(format!("{op}: {e}"));
+        }
+        self.results.push(projected);
+        Ok(())
+    }
+
+    /// An `adopt` step: [`Case::engine_step`] with the adopt flags.
+    fn adopt_step(
+        &mut self,
+        flags: &[String],
+        expect: &Map<String, Value>,
+    ) -> Result<(), StepError> {
+        let mut args = self.args("adopt", None);
+        args.extend_from_slice(flags);
+        let res = self.engine.command(&args, &self.root)?;
+        self.internal |= is_internal(&res.json);
+        if let Err(e) = check_envelope(&res.json, "adopt") {
+            self.failures.push(format!("adopt: {e}"));
+        }
+        let projected = project(&res.json, &self.roots);
+        if let Err(e) = check_expect(expect, &res, &projected) {
+            self.failures.push(format!("adopt: {e}"));
         }
         self.results.push(projected);
         Ok(())
@@ -1254,6 +1307,31 @@ mod tests {
         assert!(parse_dsn("sqlite::memory:", root).is_err());
         assert!(parse_dsn("file:x.db?mode=memory", root).is_err());
         assert!(parse_dsn("sqlite:", root).is_err());
+    }
+
+    #[test]
+    fn adopt_steps_carry_their_flags() {
+        let flags = |v: Value| match parse_step(&v).unwrap() {
+            Step::Adopt { flags, .. } => flags,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            flags(json!({"op": "adopt", "from_user_version": true, "expect": {"ok": true}})),
+            ["--from-user-version"]
+        );
+        assert_eq!(
+            flags(json!({"op": "adopt", "through": "0003", "expect": {"ok": true}})),
+            ["--through", "0003"]
+        );
+        assert!(flags(json!({"op": "adopt", "expect": {"ok": false}})).is_empty());
+        for bad in [
+            json!({"op": "adopt", "from_user_version": false, "expect": {}}),
+            json!({"op": "adopt", "through": 3, "expect": {}}),
+            json!({"op": "adopt", "out_of_order": "warn", "expect": {}}),
+            json!({"op": "adopt", "through": "1"}),
+        ] {
+            assert!(parse_step(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

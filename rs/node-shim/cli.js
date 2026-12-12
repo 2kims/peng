@@ -29,6 +29,7 @@ function fail (command, message, code) {
 const COMMANDS = {
   up: ['dsn', 'dir', 'stdin', 'base-dir', 'out-of-order', 'lock-timeout-ms'],
   down: ['dsn', 'dir', 'stdin', 'base-dir', 'lock-timeout-ms'],
+  adopt: ['dsn', 'dir', 'base-dir', 'from-user-version', 'through', 'lock-timeout-ms'],
   status: ['dsn', 'dir', 'stdin', 'base-dir'],
   drift: ['dsn', 'dir', 'stdin', 'base-dir'],
   validate: ['label', 'file'],
@@ -38,14 +39,16 @@ const COMMANDS = {
 const REQUIRED = {
   up: ['dsn', 'dir'],
   down: ['dsn', 'dir'],
+  adopt: ['dsn', 'dir'],
   status: ['dsn', 'dir'],
   drift: ['dsn', 'dir'],
   validate: ['label', 'file'],
   'normalize-dsn': ['dsn'],
   version: []
 }
-// Switch flags take no value (issue #17: --stdin stands in for --dir).
-const SWITCHES = ['stdin']
+// Switch flags take no value (issue #17: --stdin stands in for --dir;
+// adopt's --from-user-version).
+const SWITCHES = ['stdin', 'from-user-version']
 
 function parseFlags (command, args) {
   const allowed = COMMANDS[command]
@@ -186,6 +189,23 @@ async function main () {
   switch (command) {
     case 'up': result = await addon.up(options(command, flags)); break
     case 'down': result = await addon.down(options(command, flags)); break
+    case 'adopt': {
+      // As peng-migrate: exactly one of the two; --through is digits for
+      // a version from 0 to 2147483647. Engine refusals are usage (exit 2).
+      const o = options(command, flags)
+      const fromUV = 'from-user-version' in flags
+      if (fromUV === ('through' in flags)) fail(command, 'adopt: give exactly one of --from-user-version and --through <version>', 2)
+      if (fromUV) {
+        o.fromUserVersion = true
+      } else {
+        const v = flags.through
+        if (!/^[0-9]+$/.test(v) || BigInt(v) > 2147483647n) fail(command, '--through must be a version from 0 to 2147483647', 2)
+        o.through = Number(v)
+      }
+      result = await addon.adopt(o)
+      print(result)
+      return result.ok ? 0 : (result.error.category === 'usage' ? 2 : 1)
+    }
     case 'status': result = await addon.status(options(command, flags)); break
     case 'drift': result = await addon.drift(options(command, flags)); break
     case 'validate': {

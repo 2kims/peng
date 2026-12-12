@@ -12,7 +12,9 @@ use napi::Env;
 use napi::ScopedTask;
 use napi::bindgen_prelude::{Object, Unknown};
 use peng_core::Error;
-use peng_sqlite::{DirSource, DownOutcome, MemorySource, Migrator, Options, UpOutcome};
+use peng_sqlite::{
+    Adopt, AdoptOutcome, DirSource, DownOutcome, MemorySource, Migrator, Options, UpOutcome,
+};
 use serde_json::Value;
 
 use crate::args::{Parsed, Source};
@@ -23,6 +25,7 @@ use crate::progress::Sink;
 pub(crate) enum Command {
     Up,
     Down,
+    Adopt(Adopt),
     Status,
     Drift,
 }
@@ -61,7 +64,7 @@ impl<'task> ScopedTask<'task> for Operation {
     }
 }
 
-/// Starts an `up` or `down` on a thread of its own and returns its promise.
+/// Starts an `up`, `down` or `adopt` on a thread of its own and returns its promise.
 pub(crate) fn spawn<'e>(env: &'e Env, command: Command, input: Parsed) -> napi::Result<Object<'e>> {
     spawn_with(env, command, input, None)
 }
@@ -165,6 +168,13 @@ pub(crate) fn run(command: Command, input: Parsed) -> Value {
                 error: Some(e),
             },
         }),
+        Command::Adopt(how) => peng_report::adopt(&match migrator(input) {
+            Ok(m) => m.adopt(how),
+            Err(e) => AdoptOutcome {
+                adopted: Vec::new(),
+                error: Some(e),
+            },
+        }),
         Command::Status => peng_report::status(&migrator(input).and_then(|m| m.status())),
         Command::Drift => peng_report::drift(&migrator(input).and_then(|m| m.drift())),
     }
@@ -188,6 +198,7 @@ mod tests {
         for (command, name) in [
             (Command::Up, "up"),
             (Command::Down, "down"),
+            (Command::Adopt(Adopt::FromUserVersion), "adopt"),
             (Command::Status, "status"),
             (Command::Drift, "drift"),
         ] {

@@ -77,6 +77,21 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
   to set the version of the generated migration (the squashed or adopted
   baseline). It must be ASCII digits, unused, and sort above the current
   head in byte order ([docs/migrations.md](docs/migrations.md#versions-of-generated-migrations)).
+- **Adopt a SQLite database that predates peng** (#8):
+  `peng-migrate adopt --dsn … --dir … (--from-user-version | --through <version>)`,
+  `adopt(options)` in `peng-node` and `sqlite.Provider.Adopt` in Go. For a
+  database another runner built with counter versions, it records
+  migrations 1..N as applied (N from `PRAGMA user_version` or
+  `--through`) with the checksums `up` records, without running them, so
+  `up` applies only the rest and drift works. It does nothing when the
+  file is missing or empty (and does not create it), when peng already
+  has bookkeeping rows, or when N is 0, so an installer can run
+  `adopt && up` on every start. Versions that are not a gapless 1..N
+  counter sequence, counters whose byte order (the order `up` applies
+  them in) is not their numeric order (unpadded `1`..`12`: zero-pad them
+  to one width), or N beyond the highest migration, are refused with
+  category `usage` (exit 2). The output lists `adopted` in the shape of
+  `up`'s `applied`.
 
 ### Changed
 

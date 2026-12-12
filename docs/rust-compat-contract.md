@@ -13,6 +13,7 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 ```
 <engine> up            --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--out-of-order error|warn] [--lock-timeout-ms N] [--progress]
 <engine> down          --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--lock-timeout-ms N]
+<engine> adopt         --dsn <dsn> --dir <path> [--base-dir <p>] (--from-user-version | --through <version>) [--lock-timeout-ms N]
 <engine> status        --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>]
 <engine> drift         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>]
 <engine> validate      --label <label> --file <path>
@@ -64,6 +65,10 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   lock), the one JSON object is still written and the exit status is 1.
   Later stop signals are absorbed. SIGKILL cannot be caught: stdout is
   then empty and a hot journal may remain, which the next open rolls back.
+- `adopt` (5.11) takes exactly one of `--from-user-version` and `--through`;
+  neither or both is a usage error. `--from-user-version` is a switch.
+  `--through` is ASCII digits for a value from 0 to 2147483647 (leading
+  zeros allowed); anything else is a usage error.
 - Exactly one JSON object is written to stdout, followed by `\n`, for every
   command except `vectors --stdio` (section 7). Nothing else is written to
   stdout. Diagnostics may go to stderr.
@@ -72,7 +77,9 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   missing required flag). On exit 2 the JSON is
   `{"schema":1,"command":"<the first argument, or empty>","ok":false,"error":{"category":"usage","message":"..."}}`
   (`command` echoes the first argument even when it is not a known
-  command). Usage messages are informational. An argument that is not
+  command). `adopt` also exits 2 when the engine refuses the migrations'
+  versions (category `usage`, 5.11); that JSON carries `adopted: []` as
+  well. Usage messages are informational. An argument that is not
   valid UTF-8 is a usage error (command `""`) in the Rust engine.
 
 ### 1.1 Progress events
@@ -123,6 +130,7 @@ Every object has `"schema": 1`, `"command"` (the command name) and
 |---|---|
 | `up` | `applied`: array of `{version, name}` in the order applied, present even when empty and even when `ok` is false (the migrations applied before the failure) |
 | `down` | `reverted`: `{version, name}` or `null` |
+| `adopt` | `adopted`: array of `{version, name}` in version order, the same shape as `up`'s `applied`; empty when adopt did nothing (5.11); present even when `ok` is false (then always empty: adopt is one transaction) |
 | `status` | `migrations`: array, see below |
 | `drift` | `issues`: array of `{kind, version, name, detail}`; `count`: integer. Drift found is still `ok: true` |
 | `validate` | none; `ok` says whether the file passes. A `--file` that cannot be read fails the operation (`migrations_dir`, `path` = the file, exit 1), as in the Go engine's CLI; it is not a usage error |
@@ -175,7 +183,7 @@ per maximal invalid subsequence. Rust code converts with
 
 | Category | Meaning | Extra fields (present when known) |
 |---|---|---|
-| `usage` | bad command line | — |
+| `usage` | bad command line, or `adopt` refusing its version or the migrations' versions (5.11) | — |
 | `dsn_invalid` | the DSN cannot be used | — |
 | `database_not_found` | read-only operation on a missing file (only for operations that must not create it and cannot treat it as empty) | `path` |
 | `migrations_dir` | the directory or a file in it cannot be read; `--stdin` input that cannot be read or has the wrong shape (section 1) | `path` (absent for `--stdin`) |
@@ -224,7 +232,7 @@ compared; the message is informational.
 
 ### 5.1 Bookkeeping
 
-On every writing operation (up, down) the engine executes exactly this SQL
+On every writing operation (up, down; adopt only when it records rows, inside its transaction, 5.11) the engine executes exactly this SQL
 text (byte for byte, including leading and trailing newlines) before
 reading or writing bookkeeping, so `sqlite_schema` is identical whichever
 engine touched the file first (the text ends with `);` and one newline, as Go's `ensureTablesSQL`; the blank line before the closing fence is not part of it):
@@ -342,7 +350,7 @@ converts a DATE-typed column's text into a time). Value encoding (the
 
 - Sidecar `<resolved database path>.peng-lock`, created with mode 0600 (directories 0755) and never deleted. Resolution: resolve symlinks in the whole path; if that fails (the file does not exist yet), follow a dangling symlink chain by hand (up to 40 hops, relative targets joined to the link's directory); otherwise resolve only the directory; otherwise use the path unchanged.
 - Unix: `flock(2)` exclusive, non-blocking, retried every 50 ms. Windows: `LockFileEx` exclusive on a range that includes byte 0, retried every 50 ms. A Go engine and a Rust engine therefore exclude each other.
-- Only up and down take the lock, before opening the database, and hold it for the whole operation. Status and drift take no lock and never wait for it.
+- Only up, down and adopt take the lock, before opening the database, and hold it for the whole operation (adopt takes none when the file is missing or empty, 5.11). Status and drift take no lock and never wait for it.
 - Timeout or cancellation: `lock` with `cancelled: true` for cancellation.
 
 ### 5.9 DSN and opening
@@ -374,6 +382,52 @@ directory, `sqlite3_open_v2`, a `_pragma` that fails): category
 - `out_of_order` = pending and `version < head`.
 - Drift issues, in this order: for each status entry in order, `checksum_changed` (detail `applied checksum <a>, current file <c>`, each checksum cut to its first 8 characters, or whole when shorter) then `out_of_order` (detail `version older than current head`); then each applied row with no up file on disk, in version order, `orphaned` (detail `applied row has no matching .up.sql file on disk`, `name` the recorded name).
 
+### 5.11 Adopt
+
+For a database another runner built and versioned with counters (migrations
+`1`, `2`, … , often zero-padded as `0001`), `adopt` records the migrations it
+already has without running them, so `up` applies only the rest. Steps:
+
+1. If the database file does not exist or is empty (0 bytes): success,
+   `adopted: []`. Nothing is created, not even the lock sidecar or the
+   directory. (A path that cannot be examined goes on, so opening it
+   reports the error.)
+2. Take the lock (5.8); check the file again as in step 1; open it without
+   creating it (as status does, 5.9).
+3. `BEGIN IMMEDIATE`. Everything below runs in this one transaction, so an
+   interrupted adopt (crash, cancellation) leaves the database as it was and
+   a retry starts over.
+4. If `main.peng_migrations` exists and has rows: success, `adopted: []`
+   (peng already manages the database; so `adopt && up` can run on every
+   start).
+5. N is `PRAGMA main.user_version` (`--from-user-version`) or the
+   `--through` value. A negative user_version fails. N = 0: success,
+   `adopted: []`, nothing written (not even the bookkeeping tables).
+6. Collect the migrations (5.2; collection errors are reported as for up).
+   Each version, read as a decimal integer (leading zeros ignored), must fit
+   in a 32-bit signed integer, and their byte order (the order up applies
+   them in, 5.2) must be their numeric order; N must not be above the highest; the
+   migrations whose integer is at most N must be exactly 1..N, once each.
+7. Execute the bookkeeping DDL (5.1), then insert one row per migration
+   whose integer is at most N, in version order, with `duration_ms` 0 and
+   the checksum up records (5.1), so drift works afterwards. `COMMIT`.
+
+Refusals are category `usage` (exit 2), checked in this order, with these
+messages (both engines produce them byte for byte, though usage messages
+are not compared by the corpus):
+
+- `peng/sqlite: adopt: PRAGMA user_version is <n>; adopt needs a version of 0 or more`
+- `peng/sqlite: adopt: migration <v>_<n> has version <v>, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …` (the first such migration in version order, whatever N is)
+- `peng/sqlite: adopt: migrations <v>_<a> and <w>_<b> are out of numeric order: up applies them in byte order (<v> sorts before <w>), so counter versions must be zero-padded to one width` (the first adjacent pair in version order whose integer decreases, whatever N is; for example `10` and `2` among unpadded counters 1..12, or `0003` and `2`). Checked in the same pass as the previous one, migration by migration in version order
+- `peng/sqlite: adopt: version <N> is beyond the highest migration, <v>_<n>`, or `… beyond the highest migration: there are no migrations`
+- `peng/sqlite: adopt: migration <v>_<n> has version 0; adopt needs counter versions starting at 1`
+- `peng/sqlite: adopt: migrations <v>_<a> and <w>_<b> are both version <k>; adopt needs one migration per counter value` (for example `0002` and `2`)
+- `peng/sqlite: adopt: no migration has version <k>; adopt needs migrations 1 to <N> without gaps` (the smallest missing k)
+
+Versions are compared as integers only here: up still orders them byte-wise
+(5.2), which is why adopt refuses a set whose byte order is not its numeric
+order. Mixed widths that sort correctly (`0002`, `10`) are accepted.
+
 ## 6. Error wrapping summary
 
 | Operation | Wrapping (outermost first) |
@@ -383,6 +437,7 @@ directory, `sqlite3_open_v2`, a `_pragma` that fails): category
 | list applied | `list applied: …` |
 | up body | `apply <v>_<n>: <cause>` where cause is the empty/validator/directive message, `exec up: …`, `record applied: …`, the FK-off messages, `begin tx: …`, `commit: …` |
 | down body | `revert <v>_<n>: …` (same causes, `exec down`, `remove applied row`) |
+| adopt | `acquire lock: …`, `list applied: …`, `read user_version: …`, `ensure tables: …`, `record <v>_<n> as applied: …`, and a failed `BEGIN`/`COMMIT` as `begin tx: …` / `commit: …` (all `bookkeeping`, except `lock` and `cancelled`); refusals (5.11) are not wrapped |
 
 Collection, out-of-order and missing-files errors are not wrapped.
 

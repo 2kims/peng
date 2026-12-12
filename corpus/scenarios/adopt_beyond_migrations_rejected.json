@@ -1,0 +1,72 @@
+{
+  "id": "adopt_beyond_migrations_rejected",
+  "description": "adopt through a version above the highest migration is a usage error that writes nothing",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/0001_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/0001_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/0002_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/0002_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/0003_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/0003_c.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwpDUkVBVEUgVEFCTEUgYiAoeCk7ClBSQUdNQSB1c2VyX3ZlcnNpb24gPSAyOwpQUkFHTUEgdXNlcl92ZXJzaW9uID0gNDsK"
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "error": {
+          "category": "usage"
+        },
+        "exit": 2,
+        "ok": false
+      },
+      "from_user_version": true,
+      "op": "adopt"
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "error": {
+          "category": "usage"
+        },
+        "exit": 2,
+        "ok": false
+      },
+      "op": "adopt",
+      "through": "4"
+    },
+    {
+      "op": "assert",
+      "table_absent": "peng_migrations"
+    }
+  ]
+}

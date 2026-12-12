@@ -161,7 +161,7 @@ fn with_write_lock<'o>(
 /// Category rules applied to every error an operation returns: after a
 /// cancellation every error is `cancelled` (contract 5.5), except a lock
 /// error, which carries `cancelled: true` itself.
-fn settle(m: &Migrator, mut e: Error) -> Error {
+pub(crate) fn settle(m: &Migrator, mut e: Error) -> Error {
     let cancelled = m
         .options
         .cancel

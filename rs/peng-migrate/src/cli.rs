@@ -13,7 +13,8 @@ use std::time::Duration;
 use peng_core::faults::Fault;
 use peng_core::{Category, Error};
 use peng_sqlite::{
-    CancelToken, DirSource, DownOutcome, MemorySource, Migrator, Options, OutOfOrder, UpOutcome,
+    Adopt, AdoptOutcome, CancelToken, DirSource, DownOutcome, MemorySource, Migrator, Options,
+    OutOfOrder, UpOutcome,
 };
 use serde_json::Value;
 
@@ -51,6 +52,18 @@ const SPECS: &[Spec] = &[
         required: &["dsn", "dir"],
     },
     Spec {
+        name: "adopt",
+        allowed: &[
+            "dsn",
+            "dir",
+            "base-dir",
+            "from-user-version",
+            "through",
+            "lock-timeout-ms",
+        ],
+        required: &["dsn", "dir"],
+    },
+    Spec {
         name: "status",
         allowed: &["dsn", "dir", "stdin", "base-dir"],
         required: &["dsn", "dir"],
@@ -79,7 +92,7 @@ const SPECS: &[Spec] = &[
 
 /// Flags that take no value (switches): `--name` alone, never
 /// `--name=value`, and the next argument is not consumed.
-const SWITCHES: &[&str] = &["progress", "stdin"];
+const SWITCHES: &[&str] = &["progress", "stdin", "from-user-version"];
 
 /// A usage error: the message of a `usage` category error.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,7 +123,7 @@ pub(crate) fn run(args: &[String], cancel: Option<CancelToken>) -> (Value, i32) 
     let cmd = args.first().map(String::as_str).unwrap_or_default();
     let Some(spec) = SPECS.iter().find(|s| s.name == cmd) else {
         let msg = if cmd.is_empty() {
-            "missing command; want one of up, down, status, drift, validate, normalize-dsn, version, vectors".to_owned()
+            "missing command; want one of up, down, adopt, status, drift, validate, normalize-dsn, version, vectors".to_owned()
         } else {
             format!("unknown command {cmd:?}")
         };
@@ -136,10 +149,14 @@ fn usage(cmd: &str, msg: String) -> (Value, i32) {
     )
 }
 
-/// 0 when the operation succeeded, 1 when it failed.
+/// 0 when the operation succeeded, 1 when it failed, 2 when the engine
+/// refused it as a usage error (`adopt`'s version checks).
 fn exit_status(json: &Value) -> i32 {
     if peng_report::is_ok(json) {
         return EXIT_OK;
+    }
+    if json["error"]["category"] == "usage" {
+        return EXIT_USAGE;
     }
     if peng_core::faults::active(Fault::CliExitZeroOnFailure) {
         return EXIT_OK;
@@ -215,6 +232,9 @@ fn parse_flags(spec: &Spec, args: &[String]) -> Result<Flags, Usage> {
     if let Some(v) = flags.get("lock-timeout-ms") {
         lock_timeout(v)?;
     }
+    if spec.name == "adopt" {
+        adopt_how(&flags)?;
+    }
     Ok(flags)
 }
 
@@ -240,6 +260,36 @@ fn lock_timeout(v: &str) -> Result<Duration, Usage> {
     v.parse::<u64>()
         .map(Duration::from_millis)
         .map_err(|_| bad())
+}
+
+/// What `adopt` records through: exactly one of `--from-user-version` and
+/// `--through <version>`, a version from 0 to 2147483647 (leading zeros
+/// allowed).
+fn adopt_how(flags: &Flags) -> Result<Adopt, Usage> {
+    match (flags.get("from-user-version"), flags.get("through")) {
+        (Some(_), Some(_)) => Err(Usage(
+            "adopt: --from-user-version and --through cannot be used together".to_owned(),
+        )),
+        (None, None) => Err(Usage(
+            "adopt: give --from-user-version or --through <version>".to_owned(),
+        )),
+        (Some(_), None) => Ok(Adopt::FromUserVersion),
+        (None, Some(v)) => {
+            let bad = || {
+                Usage(format!(
+                    "adopt: --through must be a version from 0 to 2147483647, not {v:?}"
+                ))
+            };
+            if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(bad());
+            }
+            let n: u32 = v.parse().map_err(|_| bad())?;
+            if i32::try_from(n).is_err() {
+                return Err(bad());
+            }
+            Ok(Adopt::Through(n))
+        }
+    }
 }
 
 /// The migrator options from the flags (already checked by `parse_flags`).
@@ -287,6 +337,16 @@ fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Valu
                 error: Some(e),
             },
         }),
+        "adopt" => {
+            let how = adopt_how(flags)?;
+            peng_report::adopt(&match migrator(flags, cancel)? {
+                Ok(m) => m.adopt(how),
+                Err(e) => AdoptOutcome {
+                    adopted: Vec::new(),
+                    error: Some(e),
+                },
+            })
+        }
         "status" => peng_report::status(&migrator(flags, cancel)?.and_then(|m| m.status())),
         "drift" => peng_report::drift(&migrator(flags, cancel)?.and_then(|m| m.drift())),
         "validate" => {

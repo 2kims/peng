@@ -134,8 +134,32 @@ if (!res.ok) console.error(res.error.category, res.error.message)
 ```
 
 Every function resolves with the same JSON the CLI prints; a failed
-migration resolves with `ok: false` rather than rejecting. `up` and `down`
-accept an `AbortSignal`.
+migration resolves with `ok: false` rather than rejecting. `up`, `down`
+and `adopt` accept an `AbortSignal`.
+
+### Taking over a database that predates peng
+
+An app whose database was built by another runner, which kept its version
+in `PRAGMA user_version`, runs `adopt` before `up`:
+
+```
+peng-migrate adopt --dsn sqlite:app.db --dir migrations --from-user-version
+peng-migrate up    --dsn sqlite:app.db --dir migrations
+```
+
+```js
+await peng.adopt({ dsn, migrations: bundledMigrations, fromUserVersion: true })
+await peng.up({ dsn, migrations: bundledMigrations })
+```
+
+`adopt` records migrations 1..N as applied without running them (N is
+`user_version`, or `--through <version>` / `through: n`), with the checksums
+`up` would record. It needs counter versions (`0001_…`, `0002_…`, no gaps, zero-padded so
+that byte order is numeric order)
+and refuses anything else with category `usage`. It does nothing when the
+file is missing or empty, when peng already manages the database, or when N
+is 0, so the pair can run on every start, and a crash between them is safe
+to retry. Contract section 5.11 has the details.
 
 `up` takes an `onProgress` callback, called on the JavaScript thread with
 the same objects `peng-migrate up --progress` writes, all before the

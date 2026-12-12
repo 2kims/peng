@@ -1,0 +1,80 @@
+{
+  "id": "adopt_through_ignores_user_version",
+  "description": "--through adopts up to the given version (leading zeros allowed), whatever user_version says",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/0001_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/0001_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/0002_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/0002_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/0003_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/0003_c.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwpDUkVBVEUgVEFCTEUgYiAoeCk7ClBSQUdNQSB1c2VyX3ZlcnNpb24gPSAyOwo="
+    },
+    {
+      "expect": {
+        "adopted": [
+          {
+            "name": "a",
+            "version": "0001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "adopt",
+      "through": "001"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "0001",
+          "a",
+          "7d862b9d7b6880c11d236645cb0091f2fa70c6157b8e83a2a9af420a96135098"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "b",
+          "version": "0002"
+        },
+        "ok": false
+      },
+      "op": "up"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "id": "adopt_user_version_zero_is_noop",
+  "description": "adopt with PRAGMA user_version 0, or --through 0, adopts nothing and creates no bookkeeping tables",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/0001_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/0001_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/0002_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/0002_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/0003_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/0003_c.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIG90aGVyICh4KTsK"
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "ok": true
+      },
+      "from_user_version": true,
+      "op": "adopt"
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "ok": true
+      },
+      "op": "adopt",
+      "through": "0"
+    },
+    {
+      "op": "assert",
+      "table_absent": "peng_migrations"
+    }
+  ]
+}

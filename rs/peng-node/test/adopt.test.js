@@ -1,0 +1,67 @@
+// adopt (contract 5.11): a database another runner built, then up.
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const { peng, tmpdir, ok, failed, simple, versions } = require('./helpers')
+
+// node:sqlite builds the "other runner's" database (Node 22.5 and later).
+let DatabaseSync
+try {
+  ({ DatabaseSync } = require('node:sqlite'))
+} catch {}
+
+const migrations = ['0001', '0002', '0003'].map(v => simple(v))
+
+test('adopt from user_version, then up applies only the rest', { skip: !DatabaseSync && 'no node:sqlite' }, async t => {
+  const root = tmpdir(t)
+  const dsn = `sqlite:${path.join(root, 'db', 'app.db')}`
+
+  // A missing file: a no-op that creates nothing.
+  let r = ok(await peng.adopt({ dsn, migrations, fromUserVersion: true }))
+  assert.equal(r.command, 'adopt')
+  assert.deepEqual(r.adopted, [])
+  assert.equal(fs.existsSync(path.join(root, 'db')), false)
+
+  fs.mkdirSync(path.join(root, 'db'))
+  const db = new DatabaseSync(path.join(root, 'db', 'app.db'))
+  db.exec('CREATE TABLE t0001 (id INTEGER PRIMARY KEY); CREATE TABLE t0002 (id INTEGER PRIMARY KEY); PRAGMA user_version = 2;')
+  db.close()
+
+  r = ok(await peng.adopt({ dsn, migrations, fromUserVersion: true, lockTimeoutMs: 5000 }))
+  assert.deepEqual(r.adopted, [{ version: '0001', name: 'm' }, { version: '0002', name: 'm' }])
+  // A rerun is a no-op.
+  assert.deepEqual(ok(await peng.adopt({ dsn, migrations, through: 3 })).adopted, [])
+  assert.deepEqual(versions(ok(await peng.up({ dsn, migrations })).applied), ['0003'])
+})
+
+test('adopt refusals resolve with usage', async t => {
+  const root = tmpdir(t)
+  const file = path.join(root, 'app.db')
+  // Any non-empty database file: the version checks run before it is read.
+  await peng.up({ dsn: `sqlite:${file}`, migrations: [] })
+  const r = failed(await peng.adopt({ dsn: `sqlite:${file}`, migrations, through: 4 }), 'usage')
+  assert.deepEqual(r.adopted, [])
+  assert.equal(r.error.message, 'peng/sqlite: adopt: version 4 is beyond the highest migration, 0003_m')
+})
+
+test('adopt misuse rejects with a TypeError', async t => {
+  const dsn = `sqlite:${path.join(tmpdir(t), 'app.db')}`
+  for (const extra of [
+    {},
+    { fromUserVersion: true, through: 1 },
+    { fromUserVersion: false },
+    { fromUserVersion: 1 },
+    { through: -1 },
+    { through: 1.5 },
+    { through: 2 ** 31 },
+    { through: '1' },
+    { through: NaN }
+  ]) {
+    await assert.rejects(peng.adopt({ dsn, migrations, ...extra }), TypeError, JSON.stringify(extra))
+  }
+  await assert.rejects(peng.adopt({ dsn, migrations, through: 1 }, null), TypeError)
+})

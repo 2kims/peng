@@ -102,6 +102,7 @@ Steps (`op`):
 | `exec_sql` | `sql_b64` | run SQL on the database out of band, through the runner's own SQLite connection (foreign keys on, no transaction added) |
 | `up` | `out_of_order?` (`error`/`warn`), `expect` | engine command |
 | `down` | `expect` | engine command |
+| `adopt` | `from_user_version?` (`true`), `through?` (string), `expect` | engine command: `adopt` with `--from-user-version` and/or `--through <through>` as given (neither, to test the usage error) |
 | `status` | `expect` | engine command |
 | `drift` | `expect` | engine command |
 | `concurrent_up` | `n`, `expect_total_applied` | run `up` from `n` processes at once; the sum of `applied` lengths must equal `expect_total_applied` and every process must exit 0 |
@@ -157,7 +158,7 @@ Both runners follow these, so their digests agree:
   a scenario must contain at least one engine step or assertion. A case
   that breaks these rules fails as `mismatch` (it cannot pass by accident).
 - Every engine envelope must have `schema` 1 and `command` equal to the
-  step's op (`up`, `down`, `status`, `drift`); otherwise the step fails.
+  step's op (`up`, `down`, `adopt`, `status`, `drift`); otherwise the step fails.
 - Results that enter a scenario's digest list, in step order: each engine
   step's projected JSON (not its exit status, which the expectation checks);
   each assertion as `{"assert": <field>, "pass": bool}`; each

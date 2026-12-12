@@ -173,6 +173,8 @@ var (
 	reDirFirst     = regexp.MustCompile(`^the "-- peng:foreign_keys off" directive must be the first line of the file$`)
 	reDirValue     = regexp.MustCompile(`^(?s)unknown value ".*" in peng:foreign_keys directive \(want off or off-strict\)$`)
 	reLineHead     = regexp.MustCompile(`^:(\d+): `)
+	// adopt_counter.go "record %s_%s as applied: %w".
+	reAdoptRecord = regexp.MustCompile(`^record \d+_[a-zA-Z0-9_]+ as applied: `)
 )
 
 // classifyLock handles "acquire lock: <rest>" (provider.go:212).
@@ -481,7 +483,10 @@ func classifyTop(e *Error, err error, msg, file string) {
 		m = re.FindStringSubmatch(msg)
 		return m != nil
 	}
+	var adoptErr *sqlite.AdoptError
 	switch {
+	case errors.As(err, &adoptErr): // adopt_counter.go: refused options or versions
+		e.Category = CatUsage
 	case errors.Is(err, sqlite.ErrDatabaseNotFound): // dsn.go:182
 		e.Category = CatDatabaseNotFound
 		if match(reNotFound) {
@@ -510,9 +515,13 @@ func classifyTop(e *Error, err error, msg, file string) {
 		e.Category = CatMissingFiles
 		e.Version, e.Name = m[1], m[2]
 	case strings.HasPrefix(msg, "ensure tables: "), // provider.go:224
-		strings.HasPrefix(msg, "list applied: "),  // migrate.go:33, 89, 154, 161
-		strings.HasPrefix(msg, "begin read tx: "), // provider.go:278
-		reAppliedAt.MatchString(msg):              // store.go:181
+		strings.HasPrefix(msg, "list applied: "),      // migrate.go:33, 89, 154, 161
+		strings.HasPrefix(msg, "begin read tx: "),     // provider.go:278
+		reAppliedAt.MatchString(msg),                  // store.go:181
+		strings.HasPrefix(msg, "read user_version: "), // adopt_counter.go
+		reAdoptRecord.MatchString(msg),                // adopt_counter.go
+		strings.HasPrefix(msg, "begin tx: "),          // adopt_counter.go (inTx outside apply/revert)
+		strings.HasPrefix(msg, "commit: "):
 		e.Category = CatBookkeeping
 		setSQLite(e, err, false)
 	case match(reDSN): // dsn.go:56-150

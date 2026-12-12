@@ -1,0 +1,162 @@
+{
+  "id": "adopt_unpadded_counters_rejected",
+  "description": "counters 1..12 without zero padding sort 10 before 2, so up would apply them out of order: adopt refuses them with usage, whatever N is",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQxICh4KTsK",
+      "op": "write",
+      "path": "m/1_m1.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0MTsK",
+      "op": "write",
+      "path": "m/1_m1.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQyICh4KTsK",
+      "op": "write",
+      "path": "m/2_m2.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0MjsK",
+      "op": "write",
+      "path": "m/2_m2.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQzICh4KTsK",
+      "op": "write",
+      "path": "m/3_m3.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0MzsK",
+      "op": "write",
+      "path": "m/3_m3.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQ0ICh4KTsK",
+      "op": "write",
+      "path": "m/4_m4.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0NDsK",
+      "op": "write",
+      "path": "m/4_m4.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQ1ICh4KTsK",
+      "op": "write",
+      "path": "m/5_m5.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0NTsK",
+      "op": "write",
+      "path": "m/5_m5.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQ2ICh4KTsK",
+      "op": "write",
+      "path": "m/6_m6.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0NjsK",
+      "op": "write",
+      "path": "m/6_m6.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQ3ICh4KTsK",
+      "op": "write",
+      "path": "m/7_m7.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0NzsK",
+      "op": "write",
+      "path": "m/7_m7.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQ4ICh4KTsK",
+      "op": "write",
+      "path": "m/8_m8.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0ODsK",
+      "op": "write",
+      "path": "m/8_m8.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQ5ICh4KTsK",
+      "op": "write",
+      "path": "m/9_m9.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0OTsK",
+      "op": "write",
+      "path": "m/9_m9.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQxMCAoeCk7Cg==",
+      "op": "write",
+      "path": "m/10_m10.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0MTA7Cg==",
+      "op": "write",
+      "path": "m/10_m10.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQxMSAoeCk7Cg==",
+      "op": "write",
+      "path": "m/11_m11.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0MTE7Cg==",
+      "op": "write",
+      "path": "m/11_m11.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQxMiAoeCk7Cg==",
+      "op": "write",
+      "path": "m/12_m12.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0MTI7Cg==",
+      "op": "write",
+      "path": "m/12_m12.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIHQxICh4KTsKQ1JFQVRFIFRBQkxFIHQyICh4KTsKQ1JFQVRFIFRBQkxFIHQzICh4KTsKQ1JFQVRFIFRBQkxFIHQ0ICh4KTsKQ1JFQVRFIFRBQkxFIHQ1ICh4KTsKQ1JFQVRFIFRBQkxFIHQ2ICh4KTsKQ1JFQVRFIFRBQkxFIHQ3ICh4KTsKQ1JFQVRFIFRBQkxFIHQ4ICh4KTsKQ1JFQVRFIFRBQkxFIHQ5ICh4KTsKQ1JFQVRFIFRBQkxFIHQxMCAoeCk7CkNSRUFURSBUQUJMRSB0MTEgKHgpOwpDUkVBVEUgVEFCTEUgdDEyICh4KTsKUFJBR01BIHVzZXJfdmVyc2lvbiA9IDEyOwo="
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "error": {
+          "category": "usage"
+        },
+        "exit": 2,
+        "ok": false
+      },
+      "from_user_version": true,
+      "op": "adopt"
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "error": {
+          "category": "usage"
+        },
+        "exit": 2,
+        "ok": false
+      },
+      "op": "adopt",
+      "through": "2"
+    },
+    {
+      "op": "assert",
+      "table_absent": "peng_migrations"
+    }
+  ]
+}

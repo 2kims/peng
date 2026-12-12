@@ -5,7 +5,7 @@
 //! except that `up` and `down` take an optional `CancelHandle` where the
 //! wrapper takes a signal.
 //!
-//! - `up` and `down` run on a thread of their own (they can wait for the
+//! - `up`, `down` and `adopt` run on a thread of their own (they can wait for the
 //!   lock indefinitely); `status` and `drift` run on the libuv pool. All
 //!   four resolve with the JSON object `peng-migrate` prints (contract
 //!   section 2); operation failures resolve with `ok: false`.
@@ -117,6 +117,21 @@ pub fn down<'e>(
 ) -> napi::Result<Object<'e>> {
     let input = input(env, o, cancel)?;
     ops::spawn(env, Command::Down, input)
+}
+
+/// Records the migrations a database built by another runner already has
+/// (contract 5.11): `fromUserVersion: true` or `through: <version>` in the
+/// options. Runs on a thread of its own, as `up`: it takes the lock.
+#[napi(ts_return_type = "Promise<AdoptResult>")]
+pub fn adopt<'e>(
+    env: &'e Env,
+    o: Either<Object, Unknown>,
+    cancel: Option<&CancelHandle>,
+) -> napi::Result<Object<'e>> {
+    let o = args::object(env, o, "options must be an object")?;
+    let how = args::adopt_how(env, &o)?;
+    let input = input(env, Either::A(o), cancel)?;
+    ops::spawn(env, Command::Adopt(how), input)
 }
 
 /// Every migration with its applied state. Never creates the database and

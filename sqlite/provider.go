@@ -30,7 +30,8 @@ var (
 // behave as on an empty database. Methods that write (Up, Down,
 // ApplySeed, ApplyAllSeeds, MarkApplied, ReplaceAppliedMigrations)
 // create it, and hold the cross-process file lock (see AcquireLock)
-// for the whole operation.
+// for the whole operation. Adopt writes under the lock too, but never
+// creates the file: on a missing or empty one it does nothing.
 type Provider struct {
 	// mu serializes the Provider's own operations, as in pg.Provider.
 	mu sync.Mutex

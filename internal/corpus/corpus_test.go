@@ -378,10 +378,10 @@ func TestCorpusCaseCounts(t *testing.T) {
 
 // unreachableCategories are the contract categories no corpus case can
 // make the Go engine produce through the CLI (coordinator ruling on
-// R-c): internal and usage by definition, and these three.
+// R-c): internal by definition, and these. usage was here too until adopt
+// (contract 5.11) made it an engine outcome.
 var unreachableCategories = map[string]string{
 	"internal":           "a conforming engine never produces it",
-	"usage":              "the runner builds every command line itself",
 	"database_not_found": "status and drift treat a missing file as empty and up and down create it, so no CLI operation reports it",
 	"fk_toggle":          "PRAGMA foreign_keys cannot be made to fail or stick from a migration or the DSN",
 	"cancelled":          "scenarios have no way to cancel or signal an engine process",
@@ -444,7 +444,10 @@ func TestCorpusCoversErrorCategories(t *testing.T) {
 		if !contains(contractCategories, cat) {
 			t.Errorf("unknown error category %q in the corpus", cat)
 		}
-		if cat == "internal" || cat == "usage" {
+		// usage is expected only from adopt, whose engine refusals are
+		// usage errors (contract 5.11); the runner builds every other
+		// command line itself.
+		if cat == "internal" {
 			t.Errorf("the corpus expects category %s", cat)
 		}
 	}

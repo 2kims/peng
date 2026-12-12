@@ -1,0 +1,88 @@
+{
+  "id": "adopt_retry_after_interrupted",
+  "description": "an adopt that did not commit leaves at most empty bookkeeping tables; the retry adopts everything",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/0001_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/0001_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/0002_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/0002_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/0003_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/0003_c.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwpDUkVBVEUgVEFCTEUgYiAoeCk7ClBSQUdNQSB1c2VyX3ZlcnNpb24gPSAyOwoKQ1JFQVRFIFRBQkxFIElGIE5PVCBFWElTVFMgbWFpbi5wZW5nX21pZ3JhdGlvbnMgKAogICAgdmVyc2lvbiAgICAgVEVYVCBQUklNQVJZIEtFWSBOT1QgTlVMTCwKICAgIG5hbWUgICAgICAgIFRFWFQgTk9UIE5VTEwsCiAgICBhcHBsaWVkX2F0ICBURVhUIE5PVCBOVUxMIERFRkFVTFQgKHN0cmZ0aW1lKCclWS0lbS0lZFQlSDolTTolZlonLCAnbm93JykpLAogICAgZHVyYXRpb25fbXMgSU5URUdFUiBOT1QgTlVMTCwKICAgIGNoZWNrc3VtICAgIFRFWFQgTk9UIE5VTEwgREVGQVVMVCAnJwopOwoKQ1JFQVRFIFRBQkxFIElGIE5PVCBFWElTVFMgbWFpbi5wZW5nX3NlZWRzICgKICAgIHZlcnNpb24gICAgIFRFWFQgUFJJTUFSWSBLRVkgTk9UIE5VTEwsCiAgICBuYW1lICAgICAgICBURVhUIE5PVCBOVUxMLAogICAgYXBwbGllZF9hdCAgVEVYVCBOT1QgTlVMTCBERUZBVUxUIChzdHJmdGltZSgnJVktJW0tJWRUJUg6JU06JWZaJywgJ25vdycpKSwKICAgIGR1cmF0aW9uX21zIElOVEVHRVIgTk9UIE5VTEwKKTsK"
+    },
+    {
+      "expect": {
+        "adopted": [
+          {
+            "name": "a",
+            "version": "0001"
+          },
+          {
+            "name": "b",
+            "version": "0002"
+          }
+        ],
+        "ok": true
+      },
+      "from_user_version": true,
+      "op": "adopt"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "0001",
+          "a",
+          "7d862b9d7b6880c11d236645cb0091f2fa70c6157b8e83a2a9af420a96135098"
+        ],
+        [
+          "0002",
+          "b",
+          "eae99a915683bedac4fad871a8e868b83fbbbd324c80140eff33fef720f444be"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "c",
+            "version": "0003"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    }
+  ]
+}

@@ -75,6 +75,28 @@ func (r *Runner) RunScenario(ctx context.Context, sc Scenario) (res CaseResult) 
 			for _, f := range checkEngineStep(op, ProjectExpect(st["expect"], r.windows()).(map[string]any), out, projected) {
 				res.fail("%s: %s", step, f)
 			}
+		case "adopt":
+			checked++
+			args := []string{op, "--dsn", sc.DSN, "--dir", sc.Dir, "--base-dir", root}
+			if st["from_user_version"] == true {
+				args = append(args, "--from-user-version")
+			}
+			if v, ok := st["through"].(string); ok {
+				args = append(args, "--through", v)
+			}
+			out, err := r.Engine.Command(ctx, args, root)
+			if err != nil {
+				res.fail("%s: %v", step, err)
+				return res
+			}
+			if isInternal(out.JSON) {
+				internal = true
+			}
+			projected := Project(out.JSON, s.roots, r.windows())
+			res.Results = append(res.Results, projected)
+			for _, f := range checkEngineStep(op, ProjectExpect(st["expect"], r.windows()).(map[string]any), out, projected) {
+				res.fail("%s: %s", step, f)
+			}
 		case "concurrent_up":
 			checked++
 			n, _ := st["n"].(json.Number).Int64()

@@ -1,0 +1,80 @@
+{
+  "id": "adopt_flags_usage",
+  "description": "adopt needs exactly one of --from-user-version and --through, and --through a version from 0 to 2147483647",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/0001_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/0001_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/0002_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/0002_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/0003_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/0003_c.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwpDUkVBVEUgVEFCTEUgYiAoeCk7ClBSQUdNQSB1c2VyX3ZlcnNpb24gPSAyOwo="
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "usage"
+        },
+        "exit": 2,
+        "ok": false
+      },
+      "op": "adopt"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "usage"
+        },
+        "exit": 2,
+        "ok": false
+      },
+      "op": "adopt",
+      "through": "x"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "usage"
+        },
+        "exit": 2,
+        "ok": false
+      },
+      "op": "adopt",
+      "through": "2147483648"
+    },
+    {
+      "op": "assert",
+      "table_absent": "peng_migrations"
+    }
+  ]
+}

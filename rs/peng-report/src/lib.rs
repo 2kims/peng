@@ -6,7 +6,9 @@
 //! same shapes; `tests/schema.rs` checks they agree.
 
 use peng_core::{Error, MigrationId};
-use peng_sqlite::{DownOutcome, DriftReport, EngineInfo, MigrationStatus, Progress, UpOutcome};
+use peng_sqlite::{
+    AdoptOutcome, DownOutcome, DriftReport, EngineInfo, MigrationStatus, Progress, UpOutcome,
+};
 use serde_json::{Map, Value, json};
 
 /// The envelope's schema version.
@@ -94,6 +96,16 @@ pub fn up(o: &UpOutcome) -> Value {
     m.insert(
         "applied".into(),
         o.applied.iter().map(id_json).collect::<Vec<_>>().into(),
+    );
+    Value::Object(m)
+}
+
+/// `adopt` (contract 5.11): `adopted` in the shape of `up`'s `applied`.
+pub fn adopt(o: &AdoptOutcome) -> Value {
+    let mut m = envelope("adopt", o.error.as_ref());
+    m.insert(
+        "adopted".into(),
+        o.adopted.iter().map(id_json).collect::<Vec<_>>().into(),
     );
     Value::Object(m)
 }
@@ -295,6 +307,28 @@ mod tests {
         assert_eq!(v["error"]["category"], "sql");
         assert_eq!(v["error"]["version"], "2");
         assert!(v["error"].get("line").is_none());
+    }
+
+    #[test]
+    fn adopt_lists_adopted_like_up_lists_applied() {
+        let id = MigrationId {
+            version: "0001".into(),
+            name: "a".into(),
+        };
+        let v = adopt(&AdoptOutcome {
+            adopted: vec![id.clone()],
+            error: None,
+        });
+        assert_eq!(v["command"], "adopt");
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["adopted"], json!([{"version": "0001", "name": "a"}]));
+        let v = adopt(&AdoptOutcome {
+            adopted: Vec::new(),
+            error: Some(Error::new(Category::Usage, "peng/sqlite: adopt: x")),
+        });
+        assert_eq!(v["ok"], false);
+        assert_eq!(v["adopted"], json!([]));
+        assert_eq!(v["error"]["category"], "usage");
     }
 
     #[test]

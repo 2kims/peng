@@ -1,0 +1,63 @@
+{
+  "id": "adopt_gap_rejected",
+  "description": "the migrations up to N must be exactly 1..N: a missing counter is a usage error",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/3_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/3_c.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwpQUkFHTUEgdXNlcl92ZXJzaW9uID0gMzsK"
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "error": {
+          "category": "usage"
+        },
+        "exit": 2,
+        "ok": false
+      },
+      "from_user_version": true,
+      "op": "adopt"
+    },
+    {
+      "op": "assert",
+      "table_absent": "peng_migrations"
+    },
+    {
+      "expect": {
+        "adopted": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "adopt",
+      "through": "1"
+    }
+  ]
+}

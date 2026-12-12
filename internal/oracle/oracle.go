@@ -128,6 +128,7 @@ func success(cmd string, fields map[string]any) result {
 var commandFlags = map[string]struct{ allowed, required []string }{
 	"up":            {[]string{"dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms"}, []string{"dsn", "dir"}},
 	"down":          {[]string{"dsn", "dir", "base-dir", "lock-timeout-ms"}, []string{"dsn", "dir"}},
+	"adopt":         {[]string{"dsn", "dir", "base-dir", "from-user-version", "through", "lock-timeout-ms"}, []string{"dsn", "dir"}},
 	"status":        {[]string{"dsn", "dir", "base-dir"}, []string{"dsn", "dir"}},
 	"drift":         {[]string{"dsn", "dir", "base-dir"}, []string{"dsn", "dir"}},
 	"validate":      {[]string{"label", "file"}, []string{"label", "file"}},
@@ -135,7 +136,10 @@ var commandFlags = map[string]struct{ allowed, required []string }{
 	"version":       {nil, nil},
 }
 
-// parseFlags reads "--name value" and "--name=value" pairs.
+// switchFlags take no value: present or absent.
+var switchFlags = map[string]bool{"from-user-version": true}
+
+// parseFlags reads "--name value" and "--name=value" pairs, and switches.
 func parseFlags(cmd string, args []string) (map[string]string, *Error) {
 	spec := commandFlags[cmd]
 	allowed := map[string]bool{}
@@ -150,9 +154,15 @@ func parseFlags(cmd string, args []string) (map[string]string, *Error) {
 			return nil, ptr(usageError("%s: unexpected argument %q", cmd, a))
 		}
 		var value string
-		if n, v, hasEq := strings.Cut(name, "="); hasEq {
+		n, v, hasEq := strings.Cut(name, "=")
+		switch {
+		case hasEq && switchFlags[n]:
+			return nil, ptr(usageError("%s: flag --%s takes no value", cmd, n))
+		case hasEq:
 			name, value = n, v
-		} else {
+		case switchFlags[name]:
+			// A switch: present, no value.
+		default:
 			if i+1 >= len(args) {
 				return nil, ptr(usageError("%s: flag --%s needs a value", cmd, name))
 			}
@@ -180,7 +190,7 @@ func parseFlags(cmd string, args []string) (map[string]string, *Error) {
 
 func command(ctx context.Context, args []string) result {
 	if len(args) == 0 {
-		return failure("", usageError("usage: pengoracle <up|down|status|drift|validate|normalize-dsn|version|vectors> [flags]"))
+		return failure("", usageError("usage: pengoracle <up|down|adopt|status|drift|validate|normalize-dsn|version|vectors> [flags]"))
 	}
 	cmd := args[0]
 	if _, ok := commandFlags[cmd]; !ok {
@@ -229,6 +239,8 @@ func command(ctx context.Context, args []string) result {
 		return upCmd(ctx, flags, lockTimeout, opts)
 	case "down":
 		return downCmd(ctx, flags, lockTimeout)
+	case "adopt":
+		return adoptCmd(ctx, flags, lockTimeout)
 	case "status":
 		return statusCmd(ctx, flags)
 	default:
@@ -318,6 +330,54 @@ func downCmd(ctx context.Context, flags map[string]string, lockTimeout time.Dura
 	m, err := p.Down(ctx)
 	if m != nil {
 		reverted = &migrationID{m.Version, m.Name}
+	}
+	return done(err)
+}
+
+// adoptCmd runs `adopt` (contract 5.11): exactly one of
+// --from-user-version and --through, whose value is a version of 0 to
+// 2147483647 (leading zeros allowed).
+func adoptCmd(ctx context.Context, flags map[string]string, lockTimeout time.Duration) result {
+	_, fromUV := flags["from-user-version"]
+	through, hasThrough := flags["through"]
+	switch {
+	case fromUV && hasThrough:
+		return failure("adopt", usageError("adopt: --from-user-version and --through cannot be used together"))
+	case !fromUV && !hasThrough:
+		return failure("adopt", usageError("adopt: give --from-user-version or --through <version>"))
+	}
+	opts := sqlite.AdoptOptions{FromUserVersion: fromUV}
+	if hasThrough {
+		n, err := strconv.ParseUint(through, 10, 31)
+		if err != nil || strings.ContainsAny(through, "+-") {
+			return failure("adopt", usageError("adopt: --through must be a version from 0 to 2147483647, not %q", through))
+		}
+		opts.Through = int64(n)
+	}
+	adopted := []migrationID{}
+	done := func(err error) result {
+		r := success("adopt", map[string]any{"adopted": adopted})
+		if err != nil {
+			r = failure("adopt", Classify(err))
+			r.obj["adopted"] = adopted
+		}
+		return r
+	}
+	p, err := provider(flags)
+	if err != nil {
+		return done(err)
+	}
+	defer p.Close()
+	// Bound the lock wait only when Adopt will take the lock: on a
+	// missing or empty file it takes none and creates nothing.
+	if fi, err := os.Stat(p.Path()); err == nil && fi.Size() > 0 {
+		if err := waitForLock(ctx, p, lockTimeout); err != nil {
+			return done(err)
+		}
+	}
+	ms, err := p.Adopt(ctx, opts)
+	for _, m := range ms {
+		adopted = append(adopted, migrationID{m.Version, m.Name})
 	}
 	return done(err)
 }

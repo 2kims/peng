@@ -70,7 +70,9 @@ function normalizeOptions (o) {
     baseDir: o.baseDir,
     outOfOrder: o.outOfOrder,
     lockTimeoutMs: o.lockTimeoutMs,
-    onProgress: o.onProgress
+    onProgress: o.onProgress,
+    fromUserVersion: o.fromUserVersion,
+    through: o.through
   }
   if (out.onProgress !== undefined && typeof out.onProgress !== 'function') {
     throw new TypeError('options.onProgress must be a function')
@@ -166,6 +168,15 @@ async function down (o, signal) {
   return cancellable(native.down, o, signal)
 }
 
+/**
+ * Records the migrations a database built by another runner already has
+ * (`fromUserVersion: true` or `through`); a no-op on a missing or empty
+ * file, on a database with bookkeeping rows, and at version 0.
+ */
+async function adopt (o, signal) {
+  return cancellable(native.adopt, o, signal)
+}
+
 /** Never creates the database and never takes the lock. */
 async function status (o) {
   return native.status(normalizeOptions(o))
@@ -191,4 +202,4 @@ function vector (request) {
   return native.vector(request)
 }
 
-module.exports = { up, down, status, drift, validate, normalizeDsn, engineInfo, vector }
+module.exports = { up, down, adopt, status, drift, validate, normalizeDsn, engineInfo, vector }
