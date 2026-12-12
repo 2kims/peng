@@ -204,7 +204,8 @@ async function main () {
       // version (one or more ASCII digits). Engine refusals are usage (exit 2).
       const o = options(command, flags)
       const fromUV = 'from-user-version' in flags
-      if (fromUV === ('through' in flags)) fail(command, 'adopt: give exactly one of --from-user-version and --through <version>', 2)
+      if (fromUV && 'through' in flags) fail(command, 'adopt: --from-user-version and --through cannot be used together', 2)
+      if (!fromUV && !('through' in flags)) fail(command, 'adopt: give --from-user-version or --through <version>', 2)
       if (fromUV) {
         o.fromUserVersion = true
       } else {
