@@ -1,0 +1,8 @@
+{
+  "kind": "fk_encode",
+  "cases": [
+    {"id": "numeric-text-is-a-number",
+     "request": {"values": [{"type": "integer", "value": "42"}, {"type": "text", "value_b64": "NDI="}, {"type": "null"}]},
+     "expect": {"ok": true, "encoded": "(42, 42, NULL)"}}
+  ]
+}

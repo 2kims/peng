@@ -1,0 +1,99 @@
+{
+  "id": "fk_numeric_text_keys",
+  "description": "42 and '42' are one key; '042' is another",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHBhcmVudHMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpDUkVBVEUgVEFCTEUga2lkcyAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSwgcGFyZW50X2lkIFJFRkVSRU5DRVMgcGFyZW50cyAoaWQpKTsK",
+      "op": "write",
+      "path": "m/1_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8ga2lkcyAocGFyZW50X2lkKSBWQUxVRVMgKDQyKTsKUFJBR01BIGZvcmVpZ25fa2V5cyA9IE9OOwo="
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmClVQREFURSBraWRzIFNFVCBwYXJlbnRfaWQgPSAnNDInOwo=",
+      "op": "write",
+      "path": "m/2_as_text.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_as_text.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "as_text",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00ga2lkcyBXSEVSRSB0eXBlb2YocGFyZW50X2lkKSA9ICd0ZXh0Jw=="
+      }
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmClVQREFURSBraWRzIFNFVCBwYXJlbnRfaWQgPSAnMDQyJzsK",
+      "op": "write",
+      "path": "m/3_padded.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/3_padded.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/3_padded.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "parent_id",
+              "new_rows": 1,
+              "parent": "parents",
+              "table": "kids",
+              "values": "(\"042\")"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00ga2lkcyBXSEVSRSBwYXJlbnRfaWQgPSAnNDIn"
+      }
+    }
+  ]
+}

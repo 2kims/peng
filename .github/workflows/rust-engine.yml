@@ -1,0 +1,231 @@
+name: rust-engine
+
+# The Rust port of the SQLite engine (rs/), graded against the Go engine.
+# Plan: docs/rust-engine-plan-WIP.md section 5.8; contract:
+# docs/rust-compat-contract.md. Separate from test.yml so a red Rust job
+# never hides a Go failure and vice versa.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: '1.26.12'
+  CARGO_TERM_COLOR: always
+  # Failing tests must fail, never skip, when a tool is missing.
+  PENG_REQUIRE_TOOLS: '1'
+
+jobs:
+  # Lint, docs, tests, dependency policy and size on the reference host.
+  rust-engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Toolchain (pinned by rs/rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-deny
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets --features peng-migrate/faults -- -D warnings
+      - run: RUSTDOCFLAGS=-Dwarnings cargo doc --locked --workspace --no-deps
+      - run: cargo nextest run --locked --workspace --no-fail-fast --no-tests=fail --profile ci
+      - run: cargo deny check
+      - name: Size budgets (rs/size-budgets.toml)
+        run: |
+          cargo build --release --locked -p peng-migrate
+          size=$(stat -c %s target/release/peng-migrate)
+          echo "peng-migrate: $size bytes (budget 1835008)"
+          test "$size" -le 1835008
+          cargo build --profile release-node --locked -p peng-node
+          size=$(stat -c %s target/release-node/libpeng_node.so)
+          echo "peng-node: $size bytes (budget 2621440)"
+          test "$size" -le 2621440
+      - name: Bundled SQLite matches the Go engine (version and compile options)
+        working-directory: .
+        run: sh rs/spike/run.sh
+
+  # Every supported target runs the unit tests and the whole corpus
+  # against the Rust CLI.
+  rust-engine-cross:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-latest, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: rs
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Toolchain (pinned by rs/rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+          key: ${{ matrix.os }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --locked --workspace --no-fail-fast --no-tests=fail
+      - name: Corpus against the Rust engine
+        run: |
+          cargo build --locked -p peng-migrate -p peng-conformance
+          target/debug/peng-conformance run --engine cmd:target/debug/peng-migrate --corpus ../corpus
+
+  # The Go side of the corpus, and Go/Rust runner parity: both runners
+  # must print identical per-case digests.
+  corpus-go:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+          key: ${{ matrix.os }}
+      - run: go test -count=1 -race -tags=pengoracle ./internal/oracle/... ./internal/tools/pengoracle/... ./internal/corpus/...
+      - run: go run -tags=pengoracle ./internal/tools/corpusmanifest -check
+      - name: Go and Rust runners agree on every case
+        run: |
+          go run -tags=pengoracle ./internal/tools/corpusdigest > go-digest.txt
+          (cd rs && cargo build --locked -p peng-migrate -p peng-conformance)
+          rs/target/debug/peng-conformance digest --engine cmd:rs/target/debug/peng-migrate --corpus corpus > rust-digest.txt
+          diff -u go-digest.txt rust-digest.txt
+
+  # Differential and interop harness: Go and Rust engines on the same
+  # inputs and the same database files, debug and release builds.
+  difftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        profile: [debug, release]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+          key: ${{ matrix.os }}-${{ matrix.profile }}
+      - run: go test -count=1 -timeout 30m -tags=pengoracle,difftest_rust ./internal/difftest/... -difftest.profile=${{ matrix.profile }}
+
+  # Blind acceptance tests (written from the contract only) against both
+  # engines, and the planted-fault canaries.
+  acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - name: Build engines
+        run: |
+          go build -tags=pengoracle -o pengoracle ./internal/tools/pengoracle
+          (cd rs && cargo build --locked -p peng-migrate -p peng-conformance)
+          (cd rs && cargo build --locked -p peng-migrate --features faults --target-dir target/faults)
+      - name: Blind suite against the Go engine
+        run: cd rs/acceptance && PENG_BIN=$GITHUB_WORKSPACE/pengoracle npm test
+      - name: Blind suite against the Rust engine
+        run: cd rs/acceptance && PENG_BIN=$GITHUB_WORKSPACE/rs/target/debug/peng-migrate npm test
+      - name: Every planted fault is caught
+        working-directory: rs
+        run: |
+          target/debug/peng-conformance mutants --engine cmd:target/faults/debug/peng-migrate --corpus ../corpus --faults all
+          target/debug/peng-conformance output-mutants --engine cmd:target/debug/peng-migrate --corpus ../corpus
+
+  fuzz-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - name: Validator token soup (fixed seed and count)
+        working-directory: rs
+        run: PROPTEST_CASES=50000 PROPTEST_RNG_SEED=24301 cargo test -q --locked -p peng-core --test fuzz_validator --test a3_validate_prop
+      - name: Go-driven differential fuzz (fixed count)
+        run: go test -tags=pengoracle ./internal/difftest -run '^$' -fuzz FuzzValidateDiff -fuzztime 20000x
+
+  # The Node add-on on every target: build, Node tests, and the whole
+  # corpus through the Node shim.
+  napi-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest,    lib: libpeng_node.so }
+          - { runner: ubuntu-24.04-arm, lib: libpeng_node.so }
+          - { runner: macos-latest,     lib: libpeng_node.dylib }
+          - { runner: windows-latest,   lib: peng_node.dll }
+          - { runner: windows-11-arm,   lib: peng_node.dll }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: rs
+        shell: bash
+    # A hung test (a child left running) fails the job instead of using six hours.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+          key: napi-${{ matrix.runner }}
+      - name: Build the add-on
+        run: |
+          cargo build --profile release-node --locked -p peng-node
+          cp target/release-node/${{ matrix.lib }} peng-node/peng_node.node
+          size=$(wc -c < peng-node/peng_node.node)
+          echo "peng-node: $size bytes (budget 2621440)"
+          test "$size" -le 2621440
+      - run: node --test 'peng-node/test/*.test.js'
+      - name: Corpus through the Node shim
+        run: |
+          cargo build --locked -p peng-conformance
+          target/debug/peng-conformance run --engine node:peng-node/peng_node.node --corpus ../corpus

@@ -1,0 +1,24 @@
+{
+  "id": "locks-and-fk",
+  "description": "Harness self-test: hold_lock, concurrent_up, exec_sql orphans and an FK-off rebuild, on a file: DSN.",
+  "dsn": "file:data/fk.sqlite",
+  "dir": "migrations",
+  "steps": [
+    {"op": "write", "path": "migrations/001_pc.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIHAgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpJTlNFUlQgSU5UTyBwIFZBTFVFUyAoMSk7CkNSRUFURSBUQUJMRSBjIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZLCBwaWQgSU5URUdFUiBSRUZFUkVOQ0VTIHAgKGlkKSk7CklOU0VSVCBJTlRPIGMgKHBpZCkgVkFMVUVTICgxKTsK"},
+    {"op": "write", "path": "migrations/001_pc.down.sql", "body_b64": "RFJPUCBUQUJMRSBjOwpEUk9QIFRBQkxFIHA7Cg=="},
+    {"op": "hold_lock", "ms": 400},
+    {"op": "up", "expect": {"ok": true}},
+    {"op": "exec_sql", "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gYyAocGlkKSBWQUxVRVMgKDkpOwpQUkFHTUEgZm9yZWlnbl9rZXlzID0gT047Cg=="},
+    {"op": "write", "path": "migrations/002_rebuild.up.sql", "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSBjMiAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSwgcGlkIElOVEVHRVIgUkVGRVJFTkNFUyBwIChpZCkpOwpJTlNFUlQgSU5UTyBjMiBTRUxFQ1QgKiBGUk9NIGM7CkRST1AgVEFCTEUgYzsKQUxURVIgVEFCTEUgYzIgUkVOQU1FIFRPIGM7Cg=="},
+    {"op": "write", "path": "migrations/002_rebuild.down.sql", "body_b64": "U0VMRUNUIDE7Cg=="},
+    {"op": "write", "path": "migrations/003_noop.up.sql", "body_b64": "U0VMRUNUIDE7Cg=="},
+    {"op": "write", "path": "migrations/003_noop.down.sql", "body_b64": "U0VMRUNUIDE7Cg=="},
+    {"op": "concurrent_up", "n": 3, "expect_total_applied": 2},
+    {"op": "write", "path": "migrations/004_bad.up.sql", "body_b64": "Q09NTUlUOwo="},
+    {"op": "write", "path": "migrations/004_bad.down.sql", "body_b64": "U0VMRUNUIDE7Cg=="},
+    {"op": "up", "expect": {"ok": false}},
+    {"op": "delete", "path": "migrations/004_bad.up.sql"},
+    {"op": "up", "expect": {"ok": false}},
+    {"op": "status", "expect": {"ok": false}}
+  ]
+}

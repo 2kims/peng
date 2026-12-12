@@ -1,0 +1,92 @@
+{
+  "id": "fk_off_without_rowid",
+  "description": "WITHOUT ROWID child tables are keyed by content too",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGF1dGhvcnMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpDUkVBVEUgVEFCTEUgdGFncyAoYXV0aG9yX2lkIElOVEVHRVIgTk9UIE5VTEwgUkVGRVJFTkNFUyBhdXRob3JzLCB0YWcgVEVYVCBOT1QgTlVMTCwgUFJJTUFSWSBLRVkgKGF1dGhvcl9pZCwgdGFnKSkgV0lUSE9VVCBST1dJRDsKSU5TRVJUIElOVE8gYXV0aG9ycyAoaWQpIFZBTFVFUyAoMSk7CklOU0VSVCBJTlRPIHRhZ3MgVkFMVUVTICgxLCAnb2snKTsK",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gdGFncyBWQUxVRVMgKDc3NywgJ29ycGhhbicpOwpQUkFHTUEgZm9yZWlnbl9rZXlzID0gT047Cg=="
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSB0YWdzX25ldyAoYXV0aG9yX2lkIElOVEVHRVIgTk9UIE5VTEwgUkVGRVJFTkNFUyBhdXRob3JzLCB0YWcgVEVYVCBOT1QgTlVMTCwgbm90ZSBURVhULCBQUklNQVJZIEtFWSAoYXV0aG9yX2lkLCB0YWcpKSBXSVRIT1VUIFJPV0lEOwpJTlNFUlQgSU5UTyB0YWdzX25ldyAoYXV0aG9yX2lkLCB0YWcpIFNFTEVDVCBhdXRob3JfaWQsIHRhZyBGUk9NIHRhZ3M7CkRST1AgVEFCTEUgdGFnczsKQUxURVIgVEFCTEUgdGFnc19uZXcgUkVOQU1FIFRPIHRhZ3M7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_rebuild_tags.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_rebuild_tags.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "rebuild_tags",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkRFTEVURSBGUk9NIHRhZ3MgV0hFUkUgYXV0aG9yX2lkID0gNzc3OwpJTlNFUlQgSU5UTyB0YWdzIChhdXRob3JfaWQsIHRhZykgVkFMVUVTICg4ODgsICduZXcnKTsK",
+      "op": "write",
+      "path": "m/20260101000003_swap_tag_orphan.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000003_swap_tag_orphan.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/20260101000003_swap_tag_orphan.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "author_id",
+              "new_rows": 1,
+              "parent": "authors",
+              "table": "tags",
+              "values": "(888)"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gdGFncyBXSEVSRSBhdXRob3JfaWQgPSA3Nzc="
+      }
+    }
+  ]
+}

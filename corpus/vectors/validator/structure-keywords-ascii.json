@@ -1,0 +1,211 @@
+{
+  "kind": "validator",
+  "cases": [
+    {
+      "id": "repro-case-alias-hides-commit",
+      "description": "the R-v2 repro: U+017F makes caſe an identifier to SQLite, so the body's END closes the body and the COMMIT after it is checked: \"CREATE TABLE x(a); CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT 1 AS caſe; END; COMMIT;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRBQkxFIHgoYSk7IENSRUFURSBUUklHR0VSIHRyIEFGVEVSIElOU0VSVCBPTiB4IEJFR0lOIFNFTEVDVCAxIEFTIGNhxb9lOyBFTkQ7IENPTU1JVDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "case-position-long-s-column-hides-begin",
+      "description": "caſe (U+017F) as a column in a trigger body opens no CASE: \"CREATE TRIGGER tr AFTER INSERT ON x BEGIN\\n  SELECT caſe FROM x;\\nEND;\\nBEGIN;\\n\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHggQkVHSU4KICBTRUxFQ1QgY2HFv2UgRlJPTSB4OwpFTkQ7CkJFR0lOOwo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 4,
+          "message": "m/1_a.up.sql:4: BEGIN is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "BEGIN"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "case-position-long-s-in-when",
+      "description": "caſe (U+017F) in WHEN opens no CASE, so the BEGIN after it opens the body: \"CREATE TRIGGER tr AFTER INSERT ON x WHEN caſe BEGIN SELECT 1; END;\\nCOMMIT;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHggV0hFTiBjYcW/ZSBCRUdJTiBTRUxFQ1QgMTsgRU5EOwpDT01NSVQ7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "case-position-long-s-after-real-case",
+      "description": "CASE caſe WHEN ... END: only the ASCII CASE is open, its END closes it: \"CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT CASE caſe WHEN 1 THEN 2 END; END;\\nCOMMIT;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHggQkVHSU4gU0VMRUNUIENBU0UgY2HFv2UgV0hFTiAxIFRIRU4gMiBFTkQ7IEVORDsKQ09NTUlUOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "case-position-long-s-outside-trigger",
+      "description": "caſe (U+017F) outside a trigger changes nothing: \"SELECT 1 AS caſe;\\nCOMMIT;\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDEgQVMgY2HFv2U7CkNPTU1JVDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "case-position-long-s-outside-trigger-allowed",
+      "description": "caſe (U+017F) outside a trigger is an identifier: \"SELECT caſe FROM t;\\nSELECT CASE WHEN 1 THEN 2 END;\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIGNhxb9lIEZST00gdDsKU0VMRUNUIENBU0UgV0hFTiAxIFRIRU4gMiBFTkQ7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "begin-position-dotless-i-does-not-open-body",
+      "description": "begın (U+0131) is an identifier to SQLite and opens no trigger body: \"CREATE TRIGGER tr AFTER INSERT ON x begın SELECT 1;\\nEND;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHggYmVnxLFuIFNFTEVDVCAxOwpFTkQ7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: END is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "END"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "begin-position-dotless-i-in-body",
+      "description": "begın (U+0131) inside a trigger body changes nothing: \"CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT begın; END;\\nSELECT 2;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHggQkVHSU4gU0VMRUNUIGJlZ8SxbjsgRU5EOwpTRUxFQ1QgMjs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "begin-position-dotless-i-outside-trigger",
+      "description": "a first word begın (U+0131) is still rejected as BEGIN: Unicode case mapping there only rejects more: \"SELECT 1;\\nbegın;\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CmJlZ8Sxbjs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: BEGIN is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "BEGIN"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "end-position-dotless-i-does-not-close-body",
+      "description": "endı (U+0131) where the body's END could stand does not close it: \"CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT 1; endı; END;\\nSELECT 2;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRSSUdHRVIgdHIgQUZURVIgSU5TRVJUIE9OIHggQkVHSU4gU0VMRUNUIDE7IGVuZMSxOyBFTkQ7ClNFTEVDVCAyOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "end-position-long-s-outside-trigger",
+      "description": "endſ (U+017F) as a first word is not END: \"SELECT 1;\\nendſ;\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CmVuZMW/Ow==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "trigger-head-dotless-i",
+      "description": "trıgger (U+0131) does not make a CREATE TRIGGER, so its BEGIN opens no body: \"create trıgger t begin select 1;\\ncommit;\\nend;\"",
+      "request": {
+        "input_b64": "Y3JlYXRlIHRyxLFnZ2VyIHQgYmVnaW4gc2VsZWN0IDE7CmNvbW1pdDsKZW5kOw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "temp-trigger-head-dotless-i",
+      "description": "CREATE TEMP TRıGGER (U+0131) is not a trigger head: \"CREATE TEMP TRıGGER t BEGIN SELECT 1;\\nROLLBACK;\\nEND;\"",
+      "request": {
+        "input_b64": "Q1JFQVRFIFRFTVAgVFLEsUdHRVIgdCBCRUdJTiBTRUxFQ1QgMTsKUk9MTEJBQ0s7CkVORDs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: ROLLBACK is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "ROLLBACK"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

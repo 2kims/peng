@@ -1,0 +1,61 @@
+{
+  "id": "fk_off_without_rowid_parent_name_case",
+  "description": "SQLite resolves REFERENCES names case-insensitively: a valid row in a WITHOUT ROWID child of REFERENCES P (a), with table p, is not a violation even when a pre-existing orphan sends the check down the WITHOUT ROWID path",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHAgKGEgSU5URUdFUiBQUklNQVJZIEtFWSk7CkNSRUFURSBUQUJMRSB3IChrIFRFWFQgUFJJTUFSWSBLRVksIHggUkVGRVJFTkNFUyBQIChhKSkgV0lUSE9VVCBST1dJRDsKSU5TRVJUIElOVE8gcCBWQUxVRVMgKDEpOwo=",
+      "op": "write",
+      "path": "m/1_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gdyBWQUxVRVMgKCdvcnBoYW4nLCA5OSk7ClBSQUdNQSBmb3JlaWduX2tleXMgPSBPTjsK"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCklOU0VSVCBJTlRPIHcgVkFMVUVTICgnb2snLCAxKTsK",
+      "op": "write",
+      "path": "m/2_valid_row.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_valid_row.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "valid_row",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 2,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gdw=="
+      }
+    }
+  ]
+}

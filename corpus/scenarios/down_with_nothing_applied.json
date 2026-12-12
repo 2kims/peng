@@ -1,0 +1,65 @@
+{
+  "id": "down_with_nothing_applied",
+  "description": "Down with nothing applied reverts nothing; it creates the database and tables",
+  "steps": [
+    {
+      "expect": {
+        "ok": true,
+        "reverted": null
+      },
+      "op": "down"
+    },
+    {
+      "file_exists": "db/app.db",
+      "op": "assert"
+    },
+    {
+      "op": "assert",
+      "table_exists": "peng_migrations"
+    },
+    {
+      "op": "assert",
+      "table_exists": "peng_seeds"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGFscGhhIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhbHBoYTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.down.sql"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": null
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_absent": "alpha"
+    },
+    {
+      "bookkeeping_rows": [],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "39edefcb66d3104c2359188929f08003990a6079fbd9849ea4f218aec0ec0028",
+            "name": "create_alpha",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

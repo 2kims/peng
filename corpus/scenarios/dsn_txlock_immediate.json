@@ -1,0 +1,61 @@
+{
+  "id": "dsn_txlock_immediate",
+  "description": "_txlock=immediate selects the BEGIN mode",
+  "dsn": "sqlite:db/app.db?_txlock=immediate",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIpOwpJTlNFUlQgSU5UTyBiIFNFTEVDVCAxOwo=",
+      "op": "write",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          },
+          {
+            "name": "b",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "b",
+          "version": "2"
+        }
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_absent": "b"
+    },
+    {
+      "op": "assert",
+      "table_exists": "a"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+id: R-a2
+title: peng-core DSN normalize/parse, Go strconv ports, FK value encoding
+owns:
+  - "rs/peng-core/src/dsn.rs"
+  - "rs/peng-core/src/dsn/**"
+  - "rs/peng-core/src/gofmt.rs"
+  - "rs/peng-core/src/gofmt/**"
+  - "rs/peng-core/src/fkenc.rs"
+  - "rs/peng-core/tests/a2_*.rs"
+  - "internal/tools/gostrconvtables/**"
+required_tests:
+  - 'peng-core::.*normalize_is_idempotent$'
+  - 'peng-core::.*gofmt::.*quote_matches_go.*'
+  - 'peng-core::.*gofmt::.*format_float_matches_go.*'
+  - 'peng-core::.*dsn::.*unknown_underscore_key_rejected$'
+  - 'peng-core::.*dsn::.*pragma_order.*'
+  - 'peng-core::.*fkenc::.*'
+corpus_digest:
+  kinds: [dsn, fk_encode]
+canary_mutants:
+  names: [fk_key_quotes_numeric_text]
+mutants:
+  paths: ["rs/peng-core/src/dsn.rs", "rs/peng-core/src/fkenc.rs", "rs/peng-core/src/gofmt.rs"]
+  min_caught_pct: 85

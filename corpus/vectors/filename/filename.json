@@ -1,0 +1,473 @@
+{
+  "kind": "filename",
+  "cases": [
+    {
+      "id": "basic-up",
+      "description": "\"1_a.up.sql\"",
+      "request": {
+        "input": "1_a.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "a",
+        "ok": true,
+        "version": "1"
+      }
+    },
+    {
+      "id": "basic-down",
+      "description": "\"1_a.down.sql\"",
+      "request": {
+        "input": "1_a.down.sql"
+      },
+      "expect": {
+        "direction": "down",
+        "match": true,
+        "name": "a",
+        "ok": true,
+        "version": "1"
+      }
+    },
+    {
+      "id": "timestamp",
+      "description": "\"20260101000001_create_users.up.sql\"",
+      "request": {
+        "input": "20260101000001_create_users.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "create_users",
+        "ok": true,
+        "version": "20260101000001"
+      }
+    },
+    {
+      "id": "greedy-version",
+      "description": "\"1_2_a.up.sql\"",
+      "request": {
+        "input": "1_2_a.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "2_a",
+        "ok": true,
+        "version": "1"
+      }
+    },
+    {
+      "id": "multi-digit",
+      "description": "\"12_a.down.sql\"",
+      "request": {
+        "input": "12_a.down.sql"
+      },
+      "expect": {
+        "direction": "down",
+        "match": true,
+        "name": "a",
+        "ok": true,
+        "version": "12"
+      }
+    },
+    {
+      "id": "zero",
+      "description": "\"0_a.up.sql\"",
+      "request": {
+        "input": "0_a.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "a",
+        "ok": true,
+        "version": "0"
+      }
+    },
+    {
+      "id": "leading-zeros",
+      "description": "\"001_a.up.sql\"",
+      "request": {
+        "input": "001_a.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "a",
+        "ok": true,
+        "version": "001"
+      }
+    },
+    {
+      "id": "name-leading-underscore",
+      "description": "\"1__a.up.sql\"",
+      "request": {
+        "input": "1__a.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "_a",
+        "ok": true,
+        "version": "1"
+      }
+    },
+    {
+      "id": "name-trailing-underscore",
+      "description": "\"1_a_.up.sql\"",
+      "request": {
+        "input": "1_a_.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "a_",
+        "ok": true,
+        "version": "1"
+      }
+    },
+    {
+      "id": "upper-name",
+      "description": "\"1_A.up.sql\"",
+      "request": {
+        "input": "1_A.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "A",
+        "ok": true,
+        "version": "1"
+      }
+    },
+    {
+      "id": "name-up",
+      "description": "\"1_up.up.sql\"",
+      "request": {
+        "input": "1_up.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "up",
+        "ok": true,
+        "version": "1"
+      }
+    },
+    {
+      "id": "name-digits",
+      "description": "\"1_2.down.sql\"",
+      "request": {
+        "input": "1_2.down.sql"
+      },
+      "expect": {
+        "direction": "down",
+        "match": true,
+        "name": "2",
+        "ok": true,
+        "version": "1"
+      }
+    },
+    {
+      "id": "long-version",
+      "description": "\"99999999999999999999_a.up.sql\"",
+      "request": {
+        "input": "99999999999999999999_a.up.sql"
+      },
+      "expect": {
+        "direction": "up",
+        "match": true,
+        "name": "a",
+        "ok": true,
+        "version": "99999999999999999999"
+      }
+    },
+    {
+      "id": "empty-name",
+      "description": "\"1_.up.sql\"",
+      "request": {
+        "input": "1_.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "no-version",
+      "description": "\"_a.up.sql\"",
+      "request": {
+        "input": "_a.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "letter-version",
+      "description": "\"a_b.up.sql\"",
+      "request": {
+        "input": "a_b.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "upper-direction",
+      "description": "\"1_a.UP.sql\"",
+      "request": {
+        "input": "1_a.UP.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "upper-extension",
+      "description": "\"1_a.up.SQL\"",
+      "request": {
+        "input": "1_a.up.SQL"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "no-direction",
+      "description": "\"1_a.sql\"",
+      "request": {
+        "input": "1_a.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "backup-suffix",
+      "description": "\"1_a.up.sql.bak\"",
+      "request": {
+        "input": "1_a.up.sql.bak"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "dash-in-name",
+      "description": "\"1_a-b.up.sql\"",
+      "request": {
+        "input": "1_a-b.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "dot-in-name",
+      "description": "\"1_a.b.up.sql\"",
+      "request": {
+        "input": "1_a.b.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "non-ascii-name",
+      "description": "\"1_ä.up.sql\"",
+      "request": {
+        "input": "1_ä.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "arabic-digit",
+      "description": "\"١_a.up.sql\"",
+      "request": {
+        "input": "١_a.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "fullwidth-digit",
+      "description": "\"１_a.up.sql\"",
+      "request": {
+        "input": "１_a.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "trailing-space",
+      "description": "\"1_a.up.sql \"",
+      "request": {
+        "input": "1_a.up.sql "
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "leading-space",
+      "description": "\" 1_a.up.sql\"",
+      "request": {
+        "input": " 1_a.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "trailing-newline",
+      "description": "\"1_a.up.sql\\n\"",
+      "request": {
+        "input": "1_a.up.sql\n"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "missing-dot",
+      "description": "\"1_a.upsql\"",
+      "request": {
+        "input": "1_a.upsql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "dash-separator",
+      "description": "\"1-a.up.sql\"",
+      "request": {
+        "input": "1-a.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "double-direction",
+      "description": "\"1_a.up.up.sql\"",
+      "request": {
+        "input": "1_a.up.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "double-dot",
+      "description": "\"1_a..up.sql\"",
+      "request": {
+        "input": "1_a..up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "only-extension",
+      "description": "\".up.sql\"",
+      "request": {
+        "input": ".up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "empty",
+      "description": "\"\"",
+      "request": {
+        "input": ""
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "stem-only",
+      "description": "\"1_a\"",
+      "request": {
+        "input": "1_a"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "with-directory",
+      "description": "\"m/1_a.up.sql\"",
+      "request": {
+        "input": "m/1_a.up.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "trailing-slash",
+      "description": "\"1_a.up.sql/\"",
+      "request": {
+        "input": "1_a.up.sql/"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "readme",
+      "description": "\"README.md\"",
+      "request": {
+        "input": "README.md"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "schema-sql",
+      "description": "\"schema.sql\"",
+      "request": {
+        "input": "schema.sql"
+      },
+      "expect": {
+        "match": false,
+        "ok": true
+      }
+    }
+  ]
+}

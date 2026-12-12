@@ -1,0 +1,71 @@
+{
+  "id": "fk_restored_for_next_migration",
+  "description": "after a FK-off migration, the next migration in the same Up runs with foreign keys on",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHAgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpDUkVBVEUgVEFCTEUgYyAocF9pZCBJTlRFR0VSIFJFRkVSRU5DRVMgcCAoaWQpKTsK",
+      "op": "write",
+      "path": "m/1_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_schema.down.sql"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSBhIChpZCBJTlRFR0VSKTsK",
+      "op": "write",
+      "path": "m/2_fk_off.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_fk_off.down.sql"
+    },
+    {
+      "body_b64": "SU5TRVJUIElOVE8gYyAocF9pZCkgVkFMVUVTICg1KTsK",
+      "op": "write",
+      "path": "m/3_orphan.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/3_orphan.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "1"
+          },
+          {
+            "name": "fk_off",
+            "version": "2"
+          }
+        ],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "orphan",
+          "sqlite_code": "SQLITE_CONSTRAINT_FOREIGNKEY",
+          "sqlite_message": "FOREIGN KEY constraint failed",
+          "version": "3"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gYw=="
+      }
+    },
+    {
+      "foreign_keys_on_next_connection": true,
+      "op": "assert"
+    }
+  ]
+}

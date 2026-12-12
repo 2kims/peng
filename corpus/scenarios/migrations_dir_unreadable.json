@@ -1,0 +1,64 @@
+{
+  "id": "migrations_dir_unreadable",
+  "description": "an unreadable migrations directory",
+  "platform": "unix",
+  "steps": [
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "mode": "0000",
+      "op": "chmod",
+      "path": "m"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "migrations_dir",
+          "path": "m"
+        },
+        "ok": false
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "migrations_dir",
+          "path": "m"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_exists": "peng_migrations"
+    },
+    {
+      "mode": "0755",
+      "op": "chmod",
+      "path": "m"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    }
+  ]
+}

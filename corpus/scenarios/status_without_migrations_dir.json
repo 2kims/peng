@@ -1,0 +1,35 @@
+{
+  "id": "status_without_migrations_dir",
+  "description": "a missing migrations directory is an empty set",
+  "steps": [
+    {
+      "expect": {
+        "migrations": [],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "file_exists": "db/app.db",
+      "op": "assert"
+    },
+    {
+      "op": "assert",
+      "table_exists": "peng_migrations"
+    },
+    {
+      "expect": {
+        "migrations": [],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "basic-lifecycle",
+  "description": "Harness self-test: up, status, down, drift and every assertion kind on one database.",
+  "steps": [
+    {"op": "write", "path": "m/1_t.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIHQgKHggSU5URUdFUik7CklOU0VSVCBJTlRPIHQgVkFMVUVTICgxKSwgKCdhJyksICgyLjUpLCAoeCcwMCcpLCAoTlVMTCk7Cg=="},
+    {"op": "write", "path": "m/1_t.down.sql", "body_b64": "RFJPUCBUQUJMRSB0Owo="},
+    {"op": "status", "expect": {"ok": true}},
+    {"op": "assert", "database_absent": true},
+    {"op": "up", "expect": {"ok": true, "applied": [{"version": "1", "name": "t"}]}},
+    {"op": "assert", "table_exists": "t"},
+    {"op": "assert", "query_int": {"sql_b64": "U0VMRUNUIGNvdW50KCopIEZST00gdA==", "equals": 5}},
+    {"op": "assert", "file_exists": "db/app.db.peng-lock"},
+    {"op": "assert", "foreign_keys_on_next_connection": true},
+    {"op": "write", "path": "m/2_u.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIHUgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIHRpZCBSRUZFUkVOQ0VTIHQgKHgpKTsK"},
+    {"op": "write", "path": "m/2_u.down.sql", "body_b64": "RFJPUCBUQUJMRSB1Owo="},
+    {"op": "status", "expect": {"ok": true}},
+    {"op": "up", "out_of_order": "error", "expect": {"ok": true}},
+    {"op": "write", "path": "m/1_t.up.sql", "body_b64": "U0VMRUNUIDE7Cg=="},
+    {"op": "drift", "expect": {"ok": true}},
+    {"op": "down", "expect": {"ok": true}},
+    {"op": "assert", "table_absent": "u"},
+    {"op": "assert", "bookkeeping_rows": [["1", "t", "226e49d7254610be8f8e6b8e02ae21e9b2ba0b06ae8d8c3db2fb506a5fe0ffd9"]]},
+    {"op": "delete", "path": "m/1_t.down.sql"},
+    {"op": "down", "expect": {"ok": false}},
+    {"op": "status", "expect": {"ok": false}}
+  ]
+}

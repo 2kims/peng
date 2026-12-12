@@ -1,0 +1,61 @@
+{
+  "id": "fk_affinity_change_keeps_orphan_key",
+  "description": "a rebuild turning the orphan 777 into text '777' keeps the same key",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGF1dGhvcnMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpDUkVBVEUgVEFCTEUgbm90ZXMgKGF1dGhvcl9pZCBJTlRFR0VSIFJFRkVSRU5DRVMgYXV0aG9ycyAoaWQpLCBib2R5IFRFWFQgTk9UIE5VTEwpOwpJTlNFUlQgSU5UTyBhdXRob3JzIChpZCkgVkFMVUVTICgxKTsKSU5TRVJUIElOVE8gbm90ZXMgKGF1dGhvcl9pZCwgYm9keSkgVkFMVUVTICgxLCAnb2snKTsK",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gbm90ZXMgKGF1dGhvcl9pZCwgYm9keSkgVkFMVUVTICg3NzcsICdvcnBoYW4nKTsKUFJBR01BIGZvcmVpZ25fa2V5cyA9IE9OOwo="
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSBub3Rlc19uZXcgKGF1dGhvcl9pZCBURVhUIFJFRkVSRU5DRVMgYXV0aG9ycyAoaWQpLCBib2R5IFRFWFQgTk9UIE5VTEwpOwpJTlNFUlQgSU5UTyBub3Rlc19uZXcgKGF1dGhvcl9pZCwgYm9keSkgU0VMRUNUIGF1dGhvcl9pZCwgYm9keSBGUk9NIG5vdGVzOwpEUk9QIFRBQkxFIG5vdGVzOwpBTFRFUiBUQUJMRSBub3Rlc19uZXcgUkVOQU1FIFRPIG5vdGVzOwo=",
+      "op": "write",
+      "path": "m/20260101000002_text_author_id.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_text_author_id.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "text_author_id",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gbm90ZXMgV0hFUkUgdHlwZW9mKGF1dGhvcl9pZCkgPSAndGV4dCcgQU5EIGF1dGhvcl9pZCA9ICc3Nzcn"
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+id: R-v2
+title: validator trigger-body structure keywords fold ASCII-only, as SQLite's tokenizer (Go and Rust)
+owns:
+  - "sqlite/validate.go"
+  - "sqlite/validate_test.go"
+  - "rs/peng-core/src/validate/**"
+  - "rs/peng-core/tests/**"
+  - "corpus/vectors/validator/**"
+  - "corpus/MANIFEST"
+  - "CHANGELOG.md"
+  - "docs/rust-compat-contract.md"
+required_tests:
+  - 'peng-core::.*'
+corpus_digest:
+  kinds: [validator]

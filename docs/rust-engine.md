@@ -1,0 +1,140 @@
+# The Rust SQLite engine (`rs/`)
+
+peng's SQLite migration engine is also available in Rust, for apps that
+cannot ship a Go binary next to them, such as Electron apps. It runs the
+same migration files against the same database files as the Go engine,
+with the same bookkeeping table, lock file and error messages. A database
+can be migrated by Go peng one day and by the Rust engine the next.
+
+It covers migrations only: up, down, status and drift on SQLite. Seeds,
+schema dumps, the server, the TUI and Postgres stay in Go.
+
+## What is in `rs/`
+
+| Crate | What it is |
+|---|---|
+| `peng-core` | Pure functions with no SQLite: migration discovery, checksums, the validator that rejects `BEGIN`/`COMMIT`/`VACUUM` and transaction-hostile PRAGMAs, the `-- peng:foreign_keys off` directive, DSN normalization |
+| `peng-sqlite` | The engine: `Migrator::up/down/status/drift`, the `<db>.peng-lock` lock, foreign-keys-off runs, on a bundled SQLite 3.54.1 compiled with the same options as the Go driver |
+| `peng-embed` | `embed_migrations!("migrations")`: compile a migrations directory into the binary |
+| `peng-migrate` | A command-line tool that prints one JSON object per run (contract below) |
+| `peng-node` | A Node-API add-on for Node and Electron (`index.d.ts`) |
+| `peng-report` | The JSON shapes shared by the CLI and the add-on |
+| `peng-conformance` | The test runner that grades the Rust engine against the Go engine (not shipped) |
+
+## Using it
+
+Rust:
+
+```rust
+use peng_sqlite::{DirSource, Migrator, Options};
+
+let m = Migrator::new("sqlite:app.db", DirSource("migrations".into()), Options::default())?;
+let out = m.up();
+if let Some(err) = out.error {
+    eprintln!("{err}"); // err.category says what kind of failure it was
+}
+```
+
+Compiled-in migrations:
+
+```rust
+let m = Migrator::new("sqlite:app.db", peng_embed::embed_migrations!("migrations"), Options::default())?;
+```
+
+The macro expands to `peng_core` types, so the crate that calls it depends on `peng-core` as
+well as `peng-embed` and `peng-sqlite`:
+
+```toml
+[dependencies]
+peng-core = { path = "rs/peng-core" }
+peng-embed = { path = "rs/peng-embed" }
+peng-sqlite = { path = "rs/peng-sqlite" }
+```
+
+Without `peng-core`, the call fails to compile with ``use of undeclared crate `peng_core` ``.
+
+### SQLite build flags
+
+peng-sqlite needs SQLite built the way the Go engine's driver (modernc.org/sqlite) builds it, with
+math functions, `LIKE` that does not match BLOBs, no default foreign keys, and so on. Within
+`rs/` the flags come from `rs/.cargo/config.toml`. Cargo reads that file only for builds started
+under `rs/`, so a crate of your own that depends on `peng-sqlite` or `peng-embed` must set the
+same variable in its own `.cargo/config.toml`:
+
+```toml
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_DEFAULT_FOREIGN_KEYS -USQLITE_ENABLE_API_ARMOR -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_USE_URI -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_ENABLE_DBPAGE_VTAB -DSQLITE_ENABLE_GEOPOLY -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_MEMORY_MANAGEMENT -DSQLITE_ENABLE_OFFSET_SQL_FUNC -DSQLITE_ENABLE_PREUPDATE_HOOK -DSQLITE_ENABLE_RBU -DSQLITE_ENABLE_SESSION -DSQLITE_ENABLE_SNAPSHOT -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_LIKE_DOESNT_MATCH_BLOBS"
+```
+
+Without the flags, every operation fails before it touches the database, with category
+`bookkeeping` and the message `peng/sqlite: SQLite was built with different compile options than
+peng requires (missing …, unexpected …); set LIBSQLITE3_FLAGS as described in
+docs/rust-engine.md`. Setting or changing the variable rebuilds SQLite on the next build
+(libsqlite3-sys reruns when `LIBSQLITE3_FLAGS` changes), so no `cargo clean` is needed.
+
+Command line:
+
+```
+peng-migrate up --dsn sqlite:app.db --dir migrations
+peng-migrate status --dsn sqlite:app.db --dir migrations
+```
+
+Exit status 0 means success, 1 a failed operation (the JSON carries the
+error), 2 a usage error.
+
+Node and Electron (main process):
+
+```js
+const peng = require('peng-node')
+const res = await peng.up({ dsn: 'sqlite:' + dbPath, migrations: bundledMigrations })
+if (!res.ok) console.error(res.error.category, res.error.message)
+```
+
+Every function resolves with the same JSON the CLI prints; a failed
+migration resolves with `ok: false` rather than rejecting. `up` and `down`
+accept an `AbortSignal`.
+
+## Compatibility with the Go engine
+
+The behavior is specified in
+[rust-compat-contract.md](rust-compat-contract.md). In short:
+
+- Identical: file discovery and ordering, checksums, the bookkeeping DDL
+  and rows, the lock file, validator and directive messages, DSN
+  normalization, the out-of-order rule, foreign-keys-off checks.
+- Same category, different wording: SQL errors, lock timeouts and other
+  errors whose text comes from the operating system or the driver.
+- Rust only accepts the DSN parameters `_pragma` and `_txlock` (and
+  ignores `_time_*`); other `_`-prefixed parameters are rejected instead
+  of being passed to a driver.
+
+Platforms: Linux x64 and arm64 (glibc), macOS arm64 and x64, Windows x64
+and arm64. CI runs every suite on Linux x64 and arm64, macOS arm64 and
+Windows x64 and arm64; macOS x64 is tested locally, as GitHub has no
+Intel macOS runners left.
+
+## How it is tested
+
+Go is the reference. `pengoracle` (Go, test-only) speaks the same JSON
+contract as `peng-migrate`, and every suite runs against both:
+
+- a language-neutral corpus (`corpus/`) of vectors and scenarios, run by
+  a Go runner and a Rust runner that must print identical per-case digests;
+- a differential harness (`internal/difftest`) that runs both engines on
+  the same inputs and compares JSON, bookkeeping rows, the schema,
+  database header, data, connection state and files, plus interop runs
+  where Go and Rust take turns on one database file;
+- blind acceptance tests (`rs/acceptance/`) written from the contract
+  alone;
+- planted faults (`PENG_FAULT`, `--features faults`) that the suites must
+  catch, fuzzing, and mutation testing.
+
+CI: `.github/workflows/rust-engine.yml`.
+
+Build and test locally:
+
+```
+cd rs
+cargo nextest run --workspace
+cargo build --release -p peng-migrate     # 1.45–1.67 MB by platform, budget 1.75 MiB
+```

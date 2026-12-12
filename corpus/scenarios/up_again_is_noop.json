@@ -1,0 +1,78 @@
+{
+  "id": "up_again_is_noop",
+  "description": "a second Up applies nothing and changes nothing",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGNvdW50ZXIgKG4gSU5URUdFUiBOT1QgTlVMTCk7CklOU0VSVCBJTlRPIGNvdW50ZXIgKG4pIFZBTFVFUyAoMSk7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_create_counter.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjb3VudGVyOwo=",
+      "op": "write",
+      "path": "m/20260101000001_create_counter.down.sql"
+    },
+    {
+      "body_b64": "SU5TRVJUIElOVE8gY291bnRlciAobikgVkFMVUVTICgyKTsK",
+      "op": "write",
+      "path": "m/20260101000002_bump_counter.up.sql"
+    },
+    {
+      "body_b64": "REVMRVRFIEZST00gY291bnRlciBXSEVSRSBuID0gMjsK",
+      "op": "write",
+      "path": "m/20260101000002_bump_counter.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "create_counter",
+            "version": "20260101000001"
+          },
+          {
+            "name": "bump_counter",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 2,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gY291bnRlcg=="
+      }
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "create_counter",
+          "1563f32ca3d066934c5542a035a7dfa81d518dc7e5613db7078e54b1f6a56dca"
+        ],
+        [
+          "20260101000002",
+          "bump_counter",
+          "e17b58898196e1e60a94c8d2c07f7449186c0a708767ec2cf7c033b1c1c8a522"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

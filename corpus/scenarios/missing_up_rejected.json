@@ -1,0 +1,24 @@
+{
+  "id": "missing_up_rejected",
+  "steps": [
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "migration_pair",
+          "message": "migration 1_a is missing its .up.sql file",
+          "missing": "up",
+          "name": "a",
+          "version": "1"
+        },
+        "ok": false
+      },
+      "op": "up"
+    }
+  ]
+}

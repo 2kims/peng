@@ -1,0 +1,12 @@
+{
+  "kind": "validator",
+  "cases": [
+    {"id": "commit-after-comment", "request": {"label": "m/1_a.up.sql", "input_b64": "LS0geApDT01NSVQ7"},
+     "expect": {"ok": false, "error": {"category": "validation", "line": 2, "what": "COMMIT", "file": "m/1_a.up.sql",
+       "message": "m/1_a.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control"}}},
+    {"id": "bom-commit", "request": {"label": "x.sql", "input_b64": "77u/Q09NTUlUOw=="},
+     "expect": {"ok": false, "error": {"category": "validation", "line": 1, "what": "COMMIT"}}},
+    {"id": "select-passes", "request": {"label": "x.sql", "input_b64": "U0VMRUNUIDE7"},
+     "expect": {"ok": true}}
+  ]
+}

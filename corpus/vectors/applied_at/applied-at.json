@@ -1,0 +1,897 @@
+{
+  "kind": "applied_at",
+  "cases": [
+    {
+      "id": "default-form-millis",
+      "description": "\"2026-12-10T09:30:00.123Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.123Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.123Z"
+      }
+    },
+    {
+      "id": "utc-no-fraction",
+      "description": "\"2026-12-10T09:30:00Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "zero-fraction-dropped",
+      "description": "fractional zeros are removed: \"2026-12-10T09:30:00.000Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.000Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "trailing-zero-dropped",
+      "description": ": \"2026-12-10T09:30:00.100Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.100Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.1Z"
+      }
+    },
+    {
+      "id": "nanoseconds",
+      "description": "\"2026-12-10T09:30:00.123456789Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.123456789Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.123456789Z"
+      }
+    },
+    {
+      "id": "one-nanosecond",
+      "description": "\"2026-12-10T09:30:00.000000001Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.000000001Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.000000001Z"
+      }
+    },
+    {
+      "id": "micros",
+      "description": "\"2026-12-10T09:30:00.123456Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.123456Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.123456Z"
+      }
+    },
+    {
+      "id": "trailing-zero-twelve",
+      "description": "\"2026-12-10T09:30:00.120Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.120Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.12Z"
+      }
+    },
+    {
+      "id": "tokyo-offset",
+      "description": "non-UTC offsets convert to UTC: \"2026-12-10T09:30:00+09:00\"",
+      "request": {
+        "input": "2026-12-10T09:30:00+09:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T00:30:00Z"
+      }
+    },
+    {
+      "id": "new-york-offset",
+      "description": "\"2026-12-10T09:30:00-05:00\"",
+      "request": {
+        "input": "2026-12-10T09:30:00-05:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T14:30:00Z"
+      }
+    },
+    {
+      "id": "offset-crosses-day",
+      "description": "\"2026-12-10T00:30:00+01:00\"",
+      "request": {
+        "input": "2026-12-10T00:30:00+01:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-09T23:30:00Z"
+      }
+    },
+    {
+      "id": "offset-crosses-year",
+      "description": "\"1999-12-31T23:30:00-01:00\"",
+      "request": {
+        "input": "1999-12-31T23:30:00-01:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2000-01-01T00:30:00Z"
+      }
+    },
+    {
+      "id": "zero-offset",
+      "description": "\"2026-01-01T00:00:00+00:00\"",
+      "request": {
+        "input": "2026-01-01T00:00:00+00:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "id": "negative-zero-offset",
+      "description": "\"2026-01-01T00:00:00-00:00\"",
+      "request": {
+        "input": "2026-01-01T00:00:00-00:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "id": "half-hour-offset",
+      "description": "\"2026-12-10T09:30:00+05:30\"",
+      "request": {
+        "input": "2026-12-10T09:30:00+05:30"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T04:00:00Z"
+      }
+    },
+    {
+      "id": "nepal-offset",
+      "description": "\"2026-12-10T09:30:00+05:45\"",
+      "request": {
+        "input": "2026-12-10T09:30:00+05:45"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T03:45:00Z"
+      }
+    },
+    {
+      "id": "minus-twelve",
+      "description": "\"2026-12-10T09:30:00-12:00\"",
+      "request": {
+        "input": "2026-12-10T09:30:00-12:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T21:30:00Z"
+      }
+    },
+    {
+      "id": "plus-fourteen",
+      "description": "\"2026-12-10T09:30:00+14:00\"",
+      "request": {
+        "input": "2026-12-10T09:30:00+14:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-09T19:30:00Z"
+      }
+    },
+    {
+      "id": "plus-23-59",
+      "description": "\"2026-12-10T09:30:00+23:59\"",
+      "request": {
+        "input": "2026-12-10T09:30:00+23:59"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-09T09:31:00Z"
+      }
+    },
+    {
+      "id": "thirty-minute-offset",
+      "description": "\"2026-12-10T09:30:00+00:30\"",
+      "request": {
+        "input": "2026-12-10T09:30:00+00:30"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:00:00Z"
+      }
+    },
+    {
+      "id": "offset-with-fraction",
+      "description": "\"2026-12-10T09:30:00.123+02:00\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.123+02:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T07:30:00.123Z"
+      }
+    },
+    {
+      "id": "offset-with-nanos",
+      "description": "\"2026-12-10T09:30:00.123456789+09:00\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.123456789+09:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T00:30:00.123456789Z"
+      }
+    },
+    {
+      "id": "space-and-offset",
+      "description": "the fixture form peng's tests write: \"2026-01-01 00:00:00+00:00\"",
+      "request": {
+        "input": "2026-01-01 00:00:00+00:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "id": "space-and-z",
+      "description": "\"2026-12-10 09:30:00Z\"",
+      "request": {
+        "input": "2026-12-10 09:30:00Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "space-fraction-z",
+      "description": "\"2026-12-10 09:30:00.5Z\"",
+      "request": {
+        "input": "2026-12-10 09:30:00.5Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.5Z"
+      }
+    },
+    {
+      "id": "space-offset",
+      "description": "\"2026-12-10 09:30:00+05:30\"",
+      "request": {
+        "input": "2026-12-10 09:30:00+05:30"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T04:00:00Z"
+      }
+    },
+    {
+      "id": "no-zone-is-utc",
+      "description": "no zone means UTC: \"2026-12-10T09:30:00\"",
+      "request": {
+        "input": "2026-12-10T09:30:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "no-zone-fraction",
+      "description": "\"2026-12-10T09:30:00.25\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.25"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.25Z"
+      }
+    },
+    {
+      "id": "sqlite-datetime-form",
+      "description": "what SQLite's datetime() writes: \"2026-12-10 09:30:00\"",
+      "request": {
+        "input": "2026-12-10 09:30:00"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "sqlite-form-nanos",
+      "description": "\"2026-12-10 09:30:00.999999999\"",
+      "request": {
+        "input": "2026-12-10 09:30:00.999999999"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.999999999Z"
+      }
+    },
+    {
+      "id": "sqlite-form-zero-millis",
+      "description": "\"2026-12-10 09:30:00.000\"",
+      "request": {
+        "input": "2026-12-10 09:30:00.000"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "minutes-only-t",
+      "description": "\"2026-12-10T09:30\"",
+      "request": {
+        "input": "2026-12-10T09:30"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "minutes-only-space",
+      "description": "\"2026-12-10 09:30\"",
+      "request": {
+        "input": "2026-12-10 09:30"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "date-only",
+      "description": "\"2026-12-10\"",
+      "request": {
+        "input": "2026-12-10"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T00:00:00Z"
+      }
+    },
+    {
+      "id": "epoch-date",
+      "description": "\"1970-01-01\"",
+      "request": {
+        "input": "1970-01-01"
+      },
+      "expect": {
+        "ok": true,
+        "value": "1970-01-01T00:00:00Z"
+      }
+    },
+    {
+      "id": "leap-day",
+      "description": "\"2024-02-29\"",
+      "request": {
+        "input": "2024-02-29"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2024-02-29T00:00:00Z"
+      }
+    },
+    {
+      "id": "year-one",
+      "description": "\"0001-01-01T00:00:00Z\"",
+      "request": {
+        "input": "0001-01-01T00:00:00Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "0001-01-01T00:00:00Z"
+      }
+    },
+    {
+      "id": "year-9999",
+      "description": "\"9999-12-31T23:59:59.999999999Z\"",
+      "request": {
+        "input": "9999-12-31T23:59:59.999999999Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "9999-12-31T23:59:59.999999999Z"
+      }
+    },
+    {
+      "id": "surrounding-spaces-trimmed",
+      "description": "the input is trimmed: \"  2026-12-10T09:30:00Z  \"",
+      "request": {
+        "input": "  2026-12-10T09:30:00Z  "
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "tab-and-newline-trimmed",
+      "description": "\"\\t2026-12-10\\n\"",
+      "request": {
+        "input": "\t2026-12-10\n"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T00:00:00Z"
+      }
+    },
+    {
+      "id": "trailing-newline-trimmed",
+      "description": "\"2026-12-10T09:30:00Z\\n\"",
+      "request": {
+        "input": "2026-12-10T09:30:00Z\n"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "trailing-space-sqlite-form",
+      "description": "\"2026-12-10 09:30:00.5 \"",
+      "request": {
+        "input": "2026-12-10 09:30:00.5 "
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.5Z"
+      }
+    },
+    {
+      "id": "nbsp-trimmed",
+      "description": "trimming uses Unicode white space: \"\\u00a02026-12-10\"",
+      "request": {
+        "input": " 2026-12-10"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T00:00:00Z"
+      }
+    },
+    {
+      "id": "ideographic-space-trimmed",
+      "description": "trimming uses Unicode white space: \"\\u30002026-12-10\"",
+      "request": {
+        "input": "　2026-12-10"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T00:00:00Z"
+      }
+    },
+    {
+      "id": "single-digit-hour",
+      "description": "Go accepts a one-digit hour for layout 15: \"2026-12-10T9:30:00Z\"",
+      "request": {
+        "input": "2026-12-10T9:30:00Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "single-digit-hour-space",
+      "description": "Go accepts a one-digit hour for layout 15: \"2026-12-10 9:30\"",
+      "request": {
+        "input": "2026-12-10 9:30"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00Z"
+      }
+    },
+    {
+      "id": "comma-fraction",
+      "description": "Go accepts a comma before the fraction: \"2026-12-10T09:30:00,123Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00,123Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.123Z"
+      }
+    },
+    {
+      "id": "ten-fraction-digits",
+      "description": "fraction digits past nine are dropped: \"2026-12-10T09:30:00.1234567891Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.1234567891Z"
+      },
+      "expect": {
+        "ok": true,
+        "value": "2026-12-10T09:30:00.123456789Z"
+      }
+    },
+    {
+      "id": "empty",
+      "description": "\"\"",
+      "request": {
+        "input": ""
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "spaces",
+      "description": "\"   \"",
+      "request": {
+        "input": "   "
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "word",
+      "description": "\"now\"",
+      "request": {
+        "input": "now"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "yesterday",
+      "description": "\"yesterday\"",
+      "request": {
+        "input": "yesterday"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "month-13",
+      "description": "\"2026-13-01\"",
+      "request": {
+        "input": "2026-13-01"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "february-30",
+      "description": "\"2026-02-30\"",
+      "request": {
+        "input": "2026-02-30"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "not-leap-day",
+      "description": "\"2026-02-29\"",
+      "request": {
+        "input": "2026-02-29"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "hour-24",
+      "description": "\"2026-12-10T24:00:00Z\"",
+      "request": {
+        "input": "2026-12-10T24:00:00Z"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "minute-60",
+      "description": "\"2026-12-10T09:60:00Z\"",
+      "request": {
+        "input": "2026-12-10T09:60:00Z"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "second-60",
+      "description": "\"2026-12-10T09:30:60Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:60Z"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "lowercase-z",
+      "description": "\"2026-12-10T09:30:00z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00z"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "lowercase-t",
+      "description": "\"2026-12-10t09:30:00Z\"",
+      "request": {
+        "input": "2026-12-10t09:30:00Z"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "dot-without-digits",
+      "description": "\"2026-12-10T09:30:00.Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:00.Z"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "one-digit-month",
+      "description": "\"2026-1-10\"",
+      "request": {
+        "input": "2026-1-10"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "two-digit-year",
+      "description": "\"26-12-10\"",
+      "request": {
+        "input": "26-12-10"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "offset-without-colon",
+      "description": "\"2026-12-10T09:30:00+0900\"",
+      "request": {
+        "input": "2026-12-10T09:30:00+0900"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "offset-hours-only",
+      "description": "\"2026-12-10T09:30:00+09\"",
+      "request": {
+        "input": "2026-12-10T09:30:00+09"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "space-before-offset",
+      "description": "\"2026-12-10T09:30:00 +09:00\"",
+      "request": {
+        "input": "2026-12-10T09:30:00 +09:00"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "minutes-with-z",
+      "description": "\"2026-12-10T09:30Z\"",
+      "request": {
+        "input": "2026-12-10T09:30Z"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "date-with-z",
+      "description": "\"2026-12-10Z\"",
+      "request": {
+        "input": "2026-12-10Z"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "one-digit-second",
+      "description": "\"2026-12-10T09:30:5Z\"",
+      "request": {
+        "input": "2026-12-10T09:30:5Z"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "slashes",
+      "description": "\"2026/12/10\"",
+      "request": {
+        "input": "2026/12/10"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "fullwidth-digits",
+      "description": "\"２０２６-12-10\"",
+      "request": {
+        "input": "２０２６-12-10"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "zero-width-space",
+      "description": "\"2026-12-10\\u200b\"",
+      "request": {
+        "input": "2026-12-10​"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "trailing-text",
+      "description": "\"2026-12-10T09:30:00Z extra\"",
+      "request": {
+        "input": "2026-12-10T09:30:00Z extra"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unix-seconds",
+      "description": "\"1765359000\"",
+      "request": {
+        "input": "1765359000"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "named-zone",
+      "description": "\"2026-12-10T09:30:00 UTC\"",
+      "request": {
+        "input": "2026-12-10T09:30:00 UTC"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "plus-year",
+      "description": "\"+2026-12-10\"",
+      "request": {
+        "input": "+2026-12-10"
+      },
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

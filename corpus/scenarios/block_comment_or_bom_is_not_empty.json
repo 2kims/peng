@@ -1,0 +1,57 @@
+{
+  "id": "block_comment_or_bom_is_not_empty",
+  "description": "a block comment only or a BOM only is not empty and runs as a no-op",
+  "steps": [
+    {
+      "body_b64": "Lyogbm90aGluZyAqLwo=",
+      "op": "write",
+      "path": "m/1_block.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_block.down.sql"
+    },
+    {
+      "body_b64": "77u/",
+      "op": "write",
+      "path": "m/2_bom.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_bom.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "block",
+            "version": "1"
+          },
+          {
+            "name": "bom",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "block",
+          "630c64bd4723e415e9a69bd1ee58e7f204bdb5d455d264bfe4d8d2639dac3e26"
+        ],
+        [
+          "2",
+          "bom",
+          "f1945cd6c19e56b3c1c78943ef5ec18116907a4ca1efc40a57d48ab1db7adfc5"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

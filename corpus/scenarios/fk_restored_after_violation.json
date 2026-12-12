@@ -1,0 +1,84 @@
+{
+  "id": "fk_restored_after_violation",
+  "description": "after a rolled-back FK-off migration, the next one runs with foreign keys on",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHAgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpDUkVBVEUgVEFCTEUgYyAocF9pZCBJTlRFR0VSIFJFRkVSRU5DRVMgcCAoaWQpKTsK",
+      "op": "write",
+      "path": "m/1_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCklOU0VSVCBJTlRPIGMgKHBfaWQpIFZBTFVFUyAoNSk7Cg==",
+      "op": "write",
+      "path": "m/2_bad.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_bad.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/2_bad.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "p_id",
+              "new_rows": 1,
+              "parent": "p",
+              "table": "c",
+              "values": "(5)"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "SU5TRVJUIElOVE8gYyAocF9pZCkgVkFMVUVTICg2KTsK",
+      "op": "write",
+      "path": "m/2_bad.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/2_bad.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "bad",
+          "sqlite_code": "SQLITE_CONSTRAINT_FOREIGNKEY",
+          "sqlite_message": "FOREIGN KEY constraint failed",
+          "version": "2"
+        },
+        "ok": false
+      },
+      "op": "up"
+    }
+  ]
+}

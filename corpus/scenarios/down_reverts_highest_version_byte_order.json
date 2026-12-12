@@ -1,0 +1,60 @@
+{
+  "id": "down_reverts_highest_version_byte_order",
+  "description": "Down reverts the head by byte order: 9, not 10",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHRlbiAoaWQgSU5URUdFUik7Cg==",
+      "op": "write",
+      "path": "m/10_ten.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0ZW47Cg==",
+      "op": "write",
+      "path": "m/10_ten.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIG5pbmUgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/9_nine.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBuaW5lOwo=",
+      "op": "write",
+      "path": "m/9_nine.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "ten",
+            "version": "10"
+          },
+          {
+            "name": "nine",
+            "version": "9"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "ok": true,
+        "reverted": {
+          "name": "nine",
+          "version": "9"
+        }
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_absent": "nine"
+    },
+    {
+      "op": "assert",
+      "table_exists": "ten"
+    }
+  ]
+}

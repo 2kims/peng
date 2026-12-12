@@ -1,0 +1,395 @@
+//! Owned by task R-cli.
+//!
+//! Contract sections 1 and 2: parse arguments, run the command through
+//! `peng_sqlite::Migrator` / `peng_core`, encode with `peng_report`, and
+//! return the JSON object with the exit status (0 ok, 1 failed, 2 usage).
+//! Planted fault: `CliExitZeroOnFailure` returns 0 for a failed operation.
+//! An interrupt (SIGINT, Ctrl-C) cancels the running operation through the
+//! [`CancelToken`] `main` passes in, as the Go engine's context does.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use peng_core::faults::Fault;
+use peng_core::{Category, Error};
+use peng_sqlite::{CancelToken, DirSource, DownOutcome, Migrator, Options, OutOfOrder, UpOutcome};
+use serde_json::Value;
+
+/// Exit status of a successful operation.
+const EXIT_OK: i32 = 0;
+/// Exit status of a failed operation (`"ok": false`).
+const EXIT_FAILED: i32 = 1;
+/// Exit status of a usage error.
+const EXIT_USAGE: i32 = 2;
+
+/// The flags a command accepts, and which of them are required.
+struct Spec {
+    name: &'static str,
+    allowed: &'static [&'static str],
+    required: &'static [&'static str],
+}
+
+const SPECS: &[Spec] = &[
+    Spec {
+        name: "up",
+        allowed: &["dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms"],
+        required: &["dsn", "dir"],
+    },
+    Spec {
+        name: "down",
+        allowed: &["dsn", "dir", "base-dir", "lock-timeout-ms"],
+        required: &["dsn", "dir"],
+    },
+    Spec {
+        name: "status",
+        allowed: &["dsn", "dir", "base-dir"],
+        required: &["dsn", "dir"],
+    },
+    Spec {
+        name: "drift",
+        allowed: &["dsn", "dir", "base-dir"],
+        required: &["dsn", "dir"],
+    },
+    Spec {
+        name: "validate",
+        allowed: &["label", "file"],
+        required: &["label", "file"],
+    },
+    Spec {
+        name: "normalize-dsn",
+        allowed: &["dsn", "base-dir"],
+        required: &["dsn"],
+    },
+    Spec {
+        name: "version",
+        allowed: &[],
+        required: &[],
+    },
+];
+
+/// A usage error: the message of a `usage` category error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Usage(String);
+
+/// Parsed flags: each name at most once, in the order given.
+#[derive(Debug, Default)]
+struct Flags(Vec<(&'static str, String)>);
+
+impl Flags {
+    fn get(&self, name: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// A flag the spec marks required, so parsing already checked it.
+    fn required(&self, name: &str) -> &str {
+        self.get(name).unwrap_or_default()
+    }
+}
+
+/// Runs one command line (`args` excludes the program name); `cancel`
+/// cancels the operation when an interrupt arrives. Returns the JSON object
+/// to print and the exit status.
+pub(crate) fn run(args: &[String], cancel: Option<CancelToken>) -> (Value, i32) {
+    let cmd = args.first().map(String::as_str).unwrap_or_default();
+    let Some(spec) = SPECS.iter().find(|s| s.name == cmd) else {
+        let msg = if cmd.is_empty() {
+            "missing command; want one of up, down, status, drift, validate, normalize-dsn, version, vectors".to_owned()
+        } else {
+            format!("unknown command {cmd:?}")
+        };
+        return usage(cmd, msg);
+    };
+    let flags = match parse_flags(spec, &args[1..]) {
+        Ok(f) => f,
+        Err(Usage(msg)) => return usage(cmd, msg),
+    };
+    match execute(spec.name, &flags, cancel) {
+        Ok(json) => {
+            let code = exit_status(&json);
+            (json, code)
+        }
+        Err(Usage(msg)) => usage(cmd, msg),
+    }
+}
+
+fn usage(cmd: &str, msg: String) -> (Value, i32) {
+    (
+        peng_report::failure(cmd, &Error::new(Category::Usage, msg)),
+        EXIT_USAGE,
+    )
+}
+
+/// 0 when the operation succeeded, 1 when it failed.
+fn exit_status(json: &Value) -> i32 {
+    if peng_report::is_ok(json) {
+        return EXIT_OK;
+    }
+    if peng_core::faults::active(Fault::CliExitZeroOnFailure) {
+        return EXIT_OK;
+    }
+    EXIT_FAILED
+}
+
+/// Parses `--name value` and `--name=value` flags, in any order, each at
+/// most once, then checks the required flags and the flag values.
+fn parse_flags(spec: &Spec, args: &[String]) -> Result<Flags, Usage> {
+    let mut flags = Flags::default();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let Some(rest) = arg.strip_prefix("--") else {
+            return Err(Usage(format!("unexpected argument {arg:?}")));
+        };
+        let (name, value) = match rest.split_once('=') {
+            Some((n, v)) => (n, v.to_owned()),
+            None => match it.next() {
+                Some(v) => (rest, v.clone()),
+                None => return Err(Usage(format!("flag --{rest} needs a value"))),
+            },
+        };
+        let Some(&known) = spec.allowed.iter().find(|&&a| a == name) else {
+            return Err(Usage(format!(
+                "unknown flag --{name} for command {}",
+                spec.name
+            )));
+        };
+        if flags.get(known).is_some() {
+            return Err(Usage(format!("flag --{known} given twice")));
+        }
+        flags.0.push((known, value));
+    }
+    // Contract 1: an empty --dir or --file is missing too; an empty --dsn
+    // reaches the engine (dsn_invalid) and an empty --label is a label.
+    let missing = |r: &&&str| match flags.get(r) {
+        None => true,
+        Some(v) => v.is_empty() && matches!(**r, "dir" | "file"),
+    };
+    if let Some(missing) = spec.required.iter().find(missing) {
+        return Err(Usage(format!("missing required flag --{missing}")));
+    }
+    if let Some(v) = flags.get("out-of-order") {
+        out_of_order(v)?;
+    }
+    if let Some(v) = flags.get("lock-timeout-ms") {
+        lock_timeout(v)?;
+    }
+    Ok(flags)
+}
+
+fn out_of_order(v: &str) -> Result<OutOfOrder, Usage> {
+    match v {
+        "error" => Ok(OutOfOrder::Error),
+        "warn" => Ok(OutOfOrder::Warn),
+        _ => Err(Usage(format!(
+            "--out-of-order must be error or warn, not {v:?}"
+        ))),
+    }
+}
+
+fn lock_timeout(v: &str) -> Result<Duration, Usage> {
+    let bad = || {
+        Usage(format!(
+            "--lock-timeout-ms must be a non-negative integer, not {v:?}"
+        ))
+    };
+    if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad());
+    }
+    v.parse::<u64>()
+        .map(Duration::from_millis)
+        .map_err(|_| bad())
+}
+
+/// The migrator options from the flags (already checked by `parse_flags`).
+fn options(flags: &Flags, cancel: Option<CancelToken>) -> Result<Options, Usage> {
+    Ok(Options {
+        out_of_order: flags
+            .get("out-of-order")
+            .map(out_of_order)
+            .transpose()?
+            .unwrap_or_default(),
+        lock_timeout: flags.get("lock-timeout-ms").map(lock_timeout).transpose()?,
+        cancel,
+        base_dir: flags.get("base-dir").map(PathBuf::from),
+    })
+}
+
+fn migrator(flags: &Flags, cancel: Option<CancelToken>) -> Result<Result<Migrator, Error>, Usage> {
+    let opts = options(flags, cancel)?;
+    let dir = DirSource(PathBuf::from(flags.required("dir")));
+    Ok(Migrator::new(flags.required("dsn"), dir, opts))
+}
+
+/// Runs a parsed command and encodes its result. `Err` only for usage
+/// errors found while running (an unreadable `--file`).
+fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Value, Usage> {
+    Ok(match cmd {
+        "up" => peng_report::up(&match migrator(flags, cancel)? {
+            Ok(m) => m.up(),
+            Err(e) => UpOutcome {
+                applied: Vec::new(),
+                error: Some(e),
+            },
+        }),
+        "down" => peng_report::down(&match migrator(flags, cancel)? {
+            Ok(m) => m.down(),
+            Err(e) => DownOutcome {
+                reverted: None,
+                error: Some(e),
+            },
+        }),
+        "status" => peng_report::status(&migrator(flags, cancel)?.and_then(|m| m.status())),
+        "drift" => peng_report::drift(&migrator(flags, cancel)?.and_then(|m| m.drift())),
+        "validate" => {
+            let file = flags.required("file");
+            // As Go's oracle: an unreadable file is the operation failing
+            // (`migrations_dir` with `path`, exit 1), not a usage error.
+            let r = std::fs::read(file)
+                .map_err(|e| {
+                    peng_core::Error::new(
+                        peng_core::Category::MigrationsDir,
+                        format!("read {file}: {e}"),
+                    )
+                    .with(|f| f.path = Some(file.to_owned()))
+                })
+                .and_then(|body| peng_core::validate_migration_sql(flags.required("label"), &body));
+            peng_report::validate(&r)
+        }
+        "normalize-dsn" => {
+            let base = flags.get("base-dir").map(PathBuf::from);
+            peng_report::normalize_dsn(&peng_core::normalize_dsn(
+                flags.required("dsn"),
+                base.as_deref(),
+            ))
+        }
+        "version" => peng_report::version(&peng_sqlite::engine_info()),
+        other => return Err(Usage(format!("unknown command {other:?}"))),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn spec(name: &str) -> &'static Spec {
+        SPECS.iter().find(|s| s.name == name).unwrap()
+    }
+
+    #[test]
+    fn both_flag_forms_parse_to_the_same_value() {
+        let a = parse_flags(spec("up"), &args(&["--dsn", "x=y", "--dir=m=n"])).unwrap();
+        assert_eq!(a.get("dsn"), Some("x=y"));
+        assert_eq!(a.get("dir"), Some("m=n"));
+        let b = parse_flags(spec("up"), &args(&["--dir", "--dsn", "--dsn", "--dir"])).unwrap();
+        assert_eq!(b.get("dir"), Some("--dsn"));
+        assert_eq!(b.get("dsn"), Some("--dir"));
+        let c = parse_flags(spec("normalize-dsn"), &args(&["--dsn="])).unwrap();
+        assert_eq!(c.get("dsn"), Some(""));
+    }
+
+    #[test]
+    fn flag_values_are_checked() {
+        let up = spec("up");
+        for bad in [
+            &["--dsn", "d", "--dir", "m", "--out-of-order", "Warn"][..],
+            &["--dsn", "d", "--dir", "m", "--lock-timeout-ms", "-1"],
+            &["--dsn", "d", "--dir", "m", "--lock-timeout-ms", ""],
+            &["--dsn", "d", "--dir", "m", "--lock-timeout-ms", "1.5"],
+            &[
+                "--dsn",
+                "d",
+                "--dir",
+                "m",
+                "--lock-timeout-ms",
+                "99999999999999999999",
+            ],
+            &["--dsn", "d", "--dir", "m", "--dsn", "e"],
+            &["--dsn", "d", "--dir", "m", "-x"],
+            &["--dsn", "d", "--dir", "m", "--"],
+            &["--dsn", "d", "--dir"],
+            &["--dsn", "d"],
+            &["--dsn", "d", "--dir", ""],
+            &["--dsn", "d", "--dir="],
+        ] {
+            assert!(parse_flags(up, &args(bad)).is_err(), "{bad:?}");
+        }
+        assert_eq!(lock_timeout("0"), Ok(Duration::ZERO));
+        assert_eq!(lock_timeout("250"), Ok(Duration::from_millis(250)));
+        assert_eq!(out_of_order("warn"), Ok(OutOfOrder::Warn));
+        assert_eq!(out_of_order("error"), Ok(OutOfOrder::Error));
+    }
+
+    #[test]
+    fn options_carry_every_flag() {
+        let f = parse_flags(
+            spec("up"),
+            &args(&[
+                "--lock-timeout-ms=7",
+                "--out-of-order=warn",
+                "--base-dir",
+                "/b",
+                "--dir",
+                "m",
+                "--dsn",
+                "d",
+            ]),
+        )
+        .unwrap();
+        let token = CancelToken::new();
+        let o = options(&f, Some(token.clone())).unwrap();
+        token.cancel();
+        assert!(o.cancel.as_ref().is_some_and(CancelToken::is_cancelled));
+        assert_eq!(o.out_of_order, OutOfOrder::Warn);
+        assert_eq!(o.lock_timeout, Some(Duration::from_millis(7)));
+        assert_eq!(o.base_dir, Some(PathBuf::from("/b")));
+        let d = options(
+            &parse_flags(spec("up"), &args(&["--dsn", "d", "--dir", "m"])).unwrap(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(d.out_of_order, OutOfOrder::Error);
+        assert_eq!(d.lock_timeout, None);
+        assert_eq!(d.base_dir, None);
+        assert!(d.cancel.is_none());
+    }
+
+    #[test]
+    fn empty_dir_and_file_are_missing_but_empty_dsn_and_label_are_values() {
+        let missing = |cmd: &str, a: &[&str], flag: &str| {
+            assert_eq!(
+                parse_flags(spec(cmd), &args(a)).unwrap_err(),
+                Usage(format!("missing required flag --{flag}")),
+                "{cmd} {a:?}"
+            );
+        };
+        for cmd in ["up", "down", "status", "drift"] {
+            missing(cmd, &["--dsn", "d", "--dir", ""], "dir");
+            missing(cmd, &["--dir=", "--dsn=d"], "dir");
+            let f = parse_flags(spec(cmd), &args(&["--dsn", "", "--dir", "m"])).unwrap();
+            assert_eq!(f.get("dsn"), Some(""));
+        }
+        missing("validate", &["--label", "l", "--file", ""], "file");
+        let v = parse_flags(spec("validate"), &args(&["--label=", "--file", "f"])).unwrap();
+        assert_eq!(v.get("label"), Some(""));
+        let n = parse_flags(spec("normalize-dsn"), &args(&["--dsn="])).unwrap();
+        assert_eq!(n.get("dsn"), Some(""));
+    }
+
+    #[test]
+    fn exit_status_follows_ok() {
+        assert_eq!(exit_status(&serde_json::json!({"ok": true})), EXIT_OK);
+        let failed = serde_json::json!({"ok": false});
+        let want = if peng_core::faults::active(Fault::CliExitZeroOnFailure) {
+            EXIT_OK
+        } else {
+            EXIT_FAILED
+        };
+        assert_eq!(exit_status(&failed), want);
+    }
+}

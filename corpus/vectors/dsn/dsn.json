@@ -1,0 +1,1064 @@
+{
+  "kind": "dsn",
+  "cases": [
+    {
+      "id": "sqlite-colon",
+      "description": "\"sqlite:dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "sqlite-slashes",
+      "description": "\"sqlite://dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite://dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "sqlite3-colon",
+      "description": "\"sqlite3:dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite3:dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "sqlite3-slashes",
+      "description": "\"sqlite3://dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite3://dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "file-colon",
+      "description": "\"file:dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "file-slashes",
+      "description": "\"file://dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file://dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "bare-path",
+      "description": "\"dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "dot-slash",
+      "description": "\"./data/dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "./data/dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/data/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "upper-scheme",
+      "description": "schemes are case-insensitive: \"SQLITE:dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "SQLITE:dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "mixed-case-scheme",
+      "description": "\"Sqlite3://dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "Sqlite3://dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "upper-file-scheme",
+      "description": "\"FILE:dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "FILE:dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "sqlite-absolute",
+      "description": "\"sqlite:///nonexistent-peng/abs/x.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:///nonexistent-peng/abs/x.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/abs/x.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "file-absolute",
+      "description": "\"file:///nonexistent-peng/x.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:///nonexistent-peng/x.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/x.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "bare-absolute",
+      "description": "\"/nonexistent-peng/x.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "/nonexistent-peng/x.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/x.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "dot-dot",
+      "description": "the joined path is cleaned: \"sqlite:../up/dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:../up/dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/up/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "dot-dot-inside",
+      "description": "\"sqlite:a/../b/./dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:a/../b/./dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/b/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "trimmed",
+      "description": "\"  sqlite:dev.db  \"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "  sqlite:dev.db  "
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "user-foreign-keys-wins",
+      "description": "a user pragma is kept and its default not added: \"sqlite:dev.db?_pragma=foreign_keys(0)\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_pragma=foreign_keys(0)"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=foreign_keys%280%29&_pragma=busy_timeout%285000%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "user-busy-timeout-wins",
+      "description": "\"sqlite:dev.db?_pragma=busy_timeout(100)\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_pragma=busy_timeout(100)"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%28100%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-presence-is-case-insensitive",
+      "description": "\"sqlite:dev.db?_pragma=BUSY_TIMEOUT(1)\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_pragma=BUSY_TIMEOUT(1)"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=BUSY_TIMEOUT%281%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-presence-is-a-prefix-test",
+      "description": "foreign_keys_x(1) counts as a foreign_keys pragma: \"sqlite:dev.db?_pragma=foreign_keys_x(1)\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_pragma=foreign_keys_x(1)"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=foreign_keys_x%281%29&_pragma=busy_timeout%285000%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-leading-space",
+      "description": "the presence test trims the value; the space is kept and encoded as +: \"sqlite:dev.db?_pragma= foreign_keys(0)\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_pragma= foreign_keys(0)"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=+foreign_keys%280%29&_pragma=busy_timeout%285000%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "other-pragma-kept-first",
+      "description": "\"sqlite:dev.db?_pragma=journal_mode(WAL)\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_pragma=journal_mode(WAL)"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=journal_mode%28WAL%29&_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "pragma-order-kept",
+      "description": "values keep their order: \"sqlite:dev.db?_pragma=synchronous(NORMAL)&_pragma=journal_mode(WAL)\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_pragma=synchronous(NORMAL)&_pragma=journal_mode(WAL)"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=synchronous%28NORMAL%29&_pragma=journal_mode%28WAL%29&_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "defaults-in-other-order-kept",
+      "description": "\"sqlite:dev.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=foreign_keys%281%29&_pragma=busy_timeout%285000%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "empty-pragma-value",
+      "description": "\"sqlite:dev.db?_pragma=\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_pragma="
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=&_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "txlock-deferred",
+      "description": "\"sqlite:dev.db?_txlock=deferred\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_txlock=deferred"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=deferred",
+        "ok": true
+      }
+    },
+    {
+      "id": "txlock-exclusive",
+      "description": "\"sqlite:dev.db?_txlock=exclusive\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_txlock=exclusive"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=exclusive",
+        "ok": true
+      }
+    },
+    {
+      "id": "txlock-upper-kept",
+      "description": "\"sqlite:dev.db?_txlock=IMMEDIATE\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_txlock=IMMEDIATE"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=IMMEDIATE",
+        "ok": true
+      }
+    },
+    {
+      "id": "txlock-empty-replaced",
+      "description": "an empty _txlock is replaced: \"sqlite:dev.db?_txlock=\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_txlock="
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "txlock-twice",
+      "description": "the first _txlock is not empty, both are kept: \"sqlite:dev.db?_txlock=deferred&_txlock=immediate\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_txlock=deferred&_txlock=immediate"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=deferred&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "mode-dropped",
+      "description": "\"sqlite:dev.db?mode=ro\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?mode=ro"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "mode-rwc-dropped",
+      "description": "\"sqlite:dev.db?mode=rwc&_txlock=immediate\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?mode=rwc&_txlock=immediate"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "upper-mode-key-kept",
+      "description": "parameter keys are case-sensitive: \"sqlite:dev.db?MODE=memory\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?MODE=memory"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?MODE=memory&_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "time-format-kept",
+      "description": "\"sqlite:dev.db?_time_format=sqlite\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?_time_format=sqlite"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_time_format=sqlite&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "other-key-sorted",
+      "description": "keys are sorted: \"sqlite:dev.db?cache=shared\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?cache=shared"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate&cache=shared",
+        "ok": true
+      }
+    },
+    {
+      "id": "multi-values",
+      "description": "\"sqlite:dev.db?x=2&x=1\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?x=2&x=1"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate&x=2&x=1",
+        "ok": true
+      }
+    },
+    {
+      "id": "escaped-value",
+      "description": "\"sqlite:dev.db?a=%20b\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?a=%20b"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate&a=+b",
+        "ok": true
+      }
+    },
+    {
+      "id": "key-without-value",
+      "description": "\"sqlite:dev.db?x\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?x"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate&x=",
+        "ok": true
+      }
+    },
+    {
+      "id": "empty-pairs",
+      "description": "\"sqlite:dev.db?&&\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?&&"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "empty-query",
+      "description": "\"sqlite:dev.db?\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "double-question-mark",
+      "description": "only the first ? separates: \"sqlite:dev.db??x=1\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db??x=1"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?%3Fx=1&_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "hash-in-path",
+      "description": "# is escaped: \"sqlite:dev.db#frag\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db#frag"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db%23frag?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "weird-path",
+      "description": "sqlite: paths are literal: % and # are escaped, a space is not: \"sqlite:we ird#na%me.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:we ird#na%me.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/we ird%23na%25me.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "file-percent-decoded",
+      "description": "file: paths are percent-decoded: \"file:my%20app.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:my%20app.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/my app.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "file-question-mark-escape",
+      "description": "\"file:x%3Fy.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:x%3Fy.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/x%3Fy.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "sqlite-percent-literal",
+      "description": "\"sqlite:x%3Fy.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:x%3Fy.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/x%253Fy.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "sqlite-memory-escaped-is-a-file",
+      "description": "\"sqlite:%3Amemory%3A\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:%3Amemory%3A"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/%253Amemory%253A?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "idempotent",
+      "description": "normalizing a normalized DSN returns it: \"file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "idempotent-escaped",
+      "description": "\"file:/nonexistent-peng/we ird%23na%25me.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:/nonexistent-peng/we ird%23na%25me.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/we ird%23na%25me.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "idempotent-user-params",
+      "description": "\"file:/nonexistent-peng/x.db?_pragma=foreign_keys%280%29&_pragma=busy_timeout%285000%29&_time_format=sqlite&_txlock=deferred\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:/nonexistent-peng/x.db?_pragma=foreign_keys%280%29&_pragma=busy_timeout%285000%29&_time_format=sqlite&_txlock=deferred"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/x.db?_pragma=foreign_keys%280%29&_pragma=busy_timeout%285000%29&_time_format=sqlite&_txlock=deferred",
+        "ok": true
+      }
+    },
+    {
+      "id": "trailing-slash-base",
+      "description": "\"sqlite:dev.db\"",
+      "platform": "unix",
+      "request": {
+        "base_dir": "/nonexistent-peng/app/",
+        "input": "sqlite:dev.db"
+      },
+      "expect": {
+        "dsn": "file:/nonexistent-peng/app/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "relative-base-dir",
+      "description": "a relative base dir gives a relative path",
+      "platform": "unix",
+      "request": {
+        "base_dir": "rel/base",
+        "input": "sqlite:dev.db"
+      },
+      "expect": {
+        "dsn": "file:rel/base/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "no-base-dir",
+      "description": "a relative path without base_dir resolves against the working directory",
+      "platform": "unix",
+      "request": {
+        "input": "sqlite:dev.db"
+      },
+      "expect": {
+        "dsn": "file:$ROOT/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "no-base-dir-missing-subdir",
+      "platform": "unix",
+      "request": {
+        "input": "sqlite:sub/dev.db"
+      },
+      "expect": {
+        "dsn": "file:$ROOT/sub/dev.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "symlinked-directory",
+      "description": "symlinks in the directory part are resolved",
+      "platform": "unix",
+      "setup": [
+        {
+          "op": "mkdir",
+          "path": "symlinked-directory/real"
+        },
+        {
+          "op": "symlink",
+          "path": "symlinked-directory/link",
+          "target": "real"
+        }
+      ],
+      "request": {
+        "input": "sqlite:symlinked-directory/link/app.db"
+      },
+      "expect": {
+        "dsn": "file:$ROOT/symlinked-directory/real/app.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "symlinked-file-not-resolved",
+      "description": "the file name itself is not resolved",
+      "platform": "unix",
+      "setup": [
+        {
+          "body_b64": "",
+          "op": "write",
+          "path": "symlinked-file-not-resolved/app.db"
+        },
+        {
+          "op": "symlink",
+          "path": "symlinked-file-not-resolved/alias.db",
+          "target": "app.db"
+        }
+      ],
+      "request": {
+        "input": "sqlite:symlinked-file-not-resolved/alias.db"
+      },
+      "expect": {
+        "dsn": "file:$ROOT/symlinked-file-not-resolved/alias.db?_pragma=busy_timeout%285000%29&_pragma=foreign_keys%281%29&_txlock=immediate",
+        "ok": true
+      }
+    },
+    {
+      "id": "empty",
+      "description": "\"\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": ""
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: empty DSN"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "blank",
+      "description": "\"   \"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "   "
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: empty DSN"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "scheme-only",
+      "description": "\"sqlite:\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: DSN \"sqlite:\" has no database path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "scheme-and-query",
+      "description": "\"sqlite:?x=1\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:?x=1"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: DSN \"sqlite:?x=1\" has no database path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "untrimmed-in-message",
+      "description": "\" sqlite: \"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": " sqlite: "
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: DSN \" sqlite: \" has no database path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "file-only",
+      "description": "\"file:\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: DSN \"file:\" has no database path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "file-slashes-only",
+      "description": "\"file://\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file://"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: DSN \"file://\" has no database path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "query-only",
+      "description": "\"?x=1\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "?x=1"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: DSN \"?x=1\" has no database path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "memory",
+      "description": "\":memory:\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": ":memory:"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported (each connection would get its own empty database); use a file path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "sqlite-memory",
+      "description": "\"sqlite::memory:\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite::memory:"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported (each connection would get its own empty database); use a file path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "memory-prefix",
+      "description": "\":memory:foo\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": ":memory:foo"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported (each connection would get its own empty database); use a file path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "file-memory-shared",
+      "description": "\"file::memory:?cache=shared\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file::memory:?cache=shared"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported (each connection would get its own empty database); use a file path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "file-memory-escaped",
+      "description": "\"file:%3Amemory%3A\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:%3Amemory%3A"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported (each connection would get its own empty database); use a file path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "mode-memory",
+      "description": "\"file:x.db?mode=memory\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:x.db?mode=memory"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported; use a file path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "mode-memory-upper",
+      "description": "\"file:x.db?mode=MEMORY\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:x.db?mode=MEMORY"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported; use a file path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "vfs-memdb",
+      "description": "\"file:x.db?vfs=memdb\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:x.db?vfs=memdb"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported; use a file path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "vfs-memdb-upper",
+      "description": "\"sqlite:x.db?vfs=MEMDB\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:x.db?vfs=MEMDB"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: in-memory databases are not supported; use a file path"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "semicolon-in-query",
+      "description": "\"sqlite:dev.db?a=1;b=2\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?a=1;b=2"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: parse DSN parameters: invalid semicolon separator in query"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "bad-query-escape",
+      "description": "\"sqlite:dev.db?a=%zz\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "sqlite:dev.db?a=%zz"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: parse DSN parameters: invalid URL escape \"%zz\""
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "bad-path-escape",
+      "description": "\"file:a%zz.db\"",
+      "request": {
+        "base_dir": "/nonexistent-peng/app",
+        "input": "file:a%zz.db"
+      },
+      "expect": {
+        "error": {
+          "category": "dsn_invalid",
+          "message": "peng/sqlite: decode file: URI path \"a%zz.db\": invalid URL escape \"%zz\""
+        },
+        "ok": false
+      }
+    }
+  ]
+}

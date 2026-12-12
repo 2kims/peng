@@ -1,0 +1,65 @@
+# Divergence ledger (plan C1): every accepted difference between the Go
+# engine (pengoracle) and the Rust engine. Coordinator-owned. The
+# differential harness (internal/difftest) fails on any difference not
+# listed here and on any entry that no longer fires.
+#
+# Entry format:
+#   - id: short-kebab-id
+#     decision: D-Rn            # the plan decision that accepts it
+#     cases: "<glob over case ids>"
+#     path: "<JSON path such as error.message, or a surface name>"
+#     go: "<value or pattern seen from Go>"
+#     rust: "<value or pattern seen from Rust>"
+#     reason: "<one line>"
+#     platforms: [linux, darwin, windows]   # optional; default all
+#     optional: true                        # never reported stale
+entries:
+  # SQLite compile options that come only from the C toolchain and the
+  # transpiled Go driver (modernc builds SQLite through ccgo; Rust compiles
+  # the same amalgamation with the platform C compiler). None changes SQL
+  # behavior; every other compile-option difference still fails.
+  - id: compile-options-compiler
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[COMPILER]"
+    go: "COMPILER=*"
+    rust: "COMPILER=*"
+    reason: "the C compiler that built SQLite (ccgo/clang for modernc, the platform compiler for Rust)"
+    optional: true   # same compiler name on some build machines
+  - id: compile-options-mutex
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[MUTEX_*]"
+    go: "*"
+    rust: "*"
+    reason: "mutex implementation: modernc's transpiled build uses MUTEX_NOOP with its own locking; Rust uses the OS mutexes"
+    platforms: [darwin, windows]
+  - id: compile-options-disable-intrinsic
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[DISABLE_INTRINSIC]"
+    go: "DISABLE_INTRINSIC"
+    rust: "<absent>"
+    reason: "the transpiled build cannot use compiler intrinsics; arithmetic results are the same"
+  - id: compile-options-have-isnan
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[HAVE_ISNAN]"
+    go: "<absent>"
+    rust: "HAVE_ISNAN"
+    reason: "libc isnan() is used instead of SQLite's own NaN test; results are the same"
+  - id: compile-options-omit-load-extension
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[OMIT_LOAD_EXTENSION]"
+    go: "<absent>"
+    rust: "OMIT_LOAD_EXTENSION"
+    reason: "the Rust engine never loads SQLite extensions; load_extension() is not part of the contract and migrations must not rely on it"
+  - id: compile-options-atomic-intrinsics
+    decision: D-R2
+    cases: "version"
+    path: "compile_options[ATOMIC_INTRINSICS]"
+    go: "*"
+    rust: "*"
+    reason: "whether the C compiler offers atomic intrinsics (MSVC does not); SQLite falls back to mutex-protected access with the same results"
+    optional: true   # same value on some build machines

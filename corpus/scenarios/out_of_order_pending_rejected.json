@@ -1,0 +1,143 @@
+{
+  "id": "out_of_order_pending_rejected",
+  "description": "a pending migration older than the head fails the whole Up before anything runs",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGhlYWQgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_applied_head.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBoZWFkOwo=",
+      "op": "write",
+      "path": "m/20260101000002_applied_head.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "applied_head",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGxhdGVfYnJhbmNoIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/20260101000001_late_branch.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBsYXRlX2JyYW5jaDsK",
+      "op": "write",
+      "path": "m/20260101000001_late_branch.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIG5ld2VyIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/20260101000003_newer.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBuZXdlcjsK",
+      "op": "write",
+      "path": "m/20260101000003_newer.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "out_of_order",
+          "head": "20260101000002",
+          "message": "peng/sqlite: out-of-order migration(s) rejected (current head: 20260101000002): 20260101000001_late_branch — rebase them to a version > 20260101000002, or construct the Provider with sqlite.WithOutOfOrder(peng.OutOfOrderWarn) to apply anyway",
+          "migrations": [
+            "20260101000001_late_branch"
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "out_of_order",
+          "head": "20260101000002",
+          "message": "peng/sqlite: out-of-order migration(s) rejected (current head: 20260101000002): 20260101000001_late_branch — rebase them to a version > 20260101000002, or construct the Provider with sqlite.WithOutOfOrder(peng.OutOfOrderWarn) to apply anyway",
+          "migrations": [
+            "20260101000001_late_branch"
+          ]
+        },
+        "ok": false
+      },
+      "op": "up",
+      "out_of_order": "error"
+    },
+    {
+      "op": "assert",
+      "table_absent": "late_branch"
+    },
+    {
+      "op": "assert",
+      "table_absent": "newer"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000002",
+          "applied_head",
+          "dc94b842a1ccbc56e764fc4e6f407421cbd891e28619b51a2c66318cad0bf9ff"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "480c99f93dba5a794eca4475c4e41271c162eabcf09c7314628eb9da307a761b",
+            "name": "late_branch",
+            "out_of_order": true,
+            "version": "20260101000001"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "dc94b842a1ccbc56e764fc4e6f407421cbd891e28619b51a2c66318cad0bf9ff",
+            "current_checksum": "dc94b842a1ccbc56e764fc4e6f407421cbd891e28619b51a2c66318cad0bf9ff",
+            "name": "applied_head",
+            "version": "20260101000002"
+          },
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "58d8a84ab2f876546fa6367b6e7fe2c80add5df3552d101c3960cf3297019492",
+            "name": "newer",
+            "version": "20260101000003"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "issues": [
+          {
+            "detail": "version older than current head",
+            "kind": "out_of_order",
+            "name": "late_branch",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "drift"
+    }
+  ]
+}

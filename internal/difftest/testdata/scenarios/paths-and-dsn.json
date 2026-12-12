@@ -1,0 +1,20 @@
+{
+  "id": "paths-and-dsn",
+  "description": "Harness self-test: a symlinked database directory, an unreadable migrations directory and an in-memory DSN.",
+  "platform": "unix",
+  "dsn": "sqlite:link/app.db",
+  "steps": [
+    {"op": "mkdir", "path": "real"},
+    {"op": "symlink", "path": "link", "target": "real"},
+    {"op": "write", "path": "m/1_t.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIHQgKHggSU5URUdFUik7CklOU0VSVCBJTlRPIHQgVkFMVUVTICgxKSwgKCdhJyksICgyLjUpLCAoeCcwMCcpLCAoTlVMTCk7Cg=="},
+    {"op": "write", "path": "m/1_t.down.sql", "body_b64": "RFJPUCBUQUJMRSB0Owo="},
+    {"op": "up", "expect": {"ok": true}},
+    {"op": "assert", "file_exists": "real/app.db.peng-lock"},
+    {"op": "chmod", "path": "m", "mode": "0000"},
+    {"op": "up", "expect": {"ok": false}},
+    {"op": "status", "expect": {"ok": false}},
+    {"op": "chmod", "path": "m", "mode": "0755"},
+    {"op": "down", "expect": {"ok": true}},
+    {"op": "assert", "table_absent": "t"}
+  ]
+}

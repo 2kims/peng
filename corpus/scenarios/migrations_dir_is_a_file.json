@@ -1,0 +1,36 @@
+{
+  "id": "migrations_dir_is_a_file",
+  "description": "--dir names a regular file. Unix only: on Windows the Go engine's status and drift return no error when m is a file (r2 review B5), so this pins Unix behavior; the Windows behavior is not specified by the corpus",
+  "platform": "unix",
+  "steps": [
+    {
+      "body_b64": "bm90IGEgZGlyZWN0b3J5",
+      "op": "write",
+      "path": "m"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "migrations_dir",
+          "path": "m"
+        },
+        "ok": false
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "migrations_dir",
+          "path": "m"
+        },
+        "ok": false
+      },
+      "op": "drift"
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    }
+  ]
+}

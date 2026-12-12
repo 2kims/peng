@@ -1,0 +1,18 @@
+[package]
+name = "peng-embed"
+description = "embed_migrations!: compile a migrations directory into the binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+peng-core.workspace = true
+
+[lints]
+workspace = true

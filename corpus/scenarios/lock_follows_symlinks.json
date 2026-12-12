@@ -1,0 +1,51 @@
+{
+  "id": "lock_follows_symlinks",
+  "description": "a dangling symlink to the database: the lock is taken on the real path",
+  "platform": "unix",
+  "dsn": "sqlite:db/alias.db",
+  "steps": [
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "symlink",
+      "path": "db/alias.db",
+      "target": "app.db"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "file_exists": "db/app.db",
+      "op": "assert"
+    },
+    {
+      "file_exists": "db/app.db.peng-lock",
+      "op": "assert"
+    },
+    {
+      "op": "assert",
+      "table_exists": "a"
+    }
+  ]
+}

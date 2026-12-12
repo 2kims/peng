@@ -1,0 +1,74 @@
+{
+  "id": "drift_clean_state",
+  "description": "no drift on a missing database, with only pending migrations, and after Up",
+  "steps": [
+    {
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGFscGhhIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhbHBoYTsK",
+      "op": "write",
+      "path": "m/20260101000001_create_alpha.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGJldGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_create_beta.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiZXRhOwo=",
+      "op": "write",
+      "path": "m/20260101000002_create_beta.down.sql"
+    },
+    {
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "create_alpha",
+            "version": "20260101000001"
+          },
+          {
+            "name": "create_beta",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    }
+  ]
+}

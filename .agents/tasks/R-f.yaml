@@ -1,0 +1,20 @@
+id: R-f
+title: Fuzz targets (proptest token soup, Go-driven differential fuzz)
+go_test_always: true
+go_test:
+  - name: difftest-fuzz
+    args: ["-race", "-tags=pengoracle", "./internal/difftest/..."]
+owns:
+  - "rs/peng-core/tests/fuzz_*.rs"
+  - "internal/difftest/fuzz_*"
+  - "internal/difftest/testdata/fuzz/**"
+required_tests:
+  - 'peng-core::fuzz_validator::.*'
+  - 'TestFuzzHarness_FindsPlantedBOMMutant$'
+fuzz_smoke:
+  - name: validator-token-soup
+    cmd: "cd rs && PROPTEST_CASES=50000 PROPTEST_RNG_SEED=24301 cargo test -q --locked -p peng-core --test fuzz_validator"
+    artifacts: ["rs/peng-core/proptest-regressions/**"]
+  - name: go-diff-fuzz
+    cmd: "go test -tags=pengoracle ./internal/difftest -run '^$' -fuzz FuzzValidateDiff -fuzztime 20000x"
+    artifacts: ["internal/difftest/testdata/fuzz/**"]

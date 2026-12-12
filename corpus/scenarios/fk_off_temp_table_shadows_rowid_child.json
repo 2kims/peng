@@ -1,0 +1,100 @@
+{
+  "description": "an FK-off migration creates a TEMP table named like a main child table: the snapshot reads the child's foreign keys from main, so the pre-existing orphan passes and a new one is reported",
+  "id": "fk_off_temp_table_shadows_rowid_child",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHBhciAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSk7CkNSRUFURSBUQUJMRSBjIChwIFJFRkVSRU5DRVMgcGFyIChpZCkpOwo=",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gYyAocCkgVkFMVUVTICg3NzcpOwpQUkFHTUEgZm9yZWlnbl9rZXlzID0gT047Cg=="
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBURU1QIFRBQkxFIElGIE5PVCBFWElTVFMgYyAoeik7CkNSRUFURSBUQUJMRSBtYXJrZXIgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_temp.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_temp.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "temp",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_exists": "marker"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBURU1QIFRBQkxFIElGIE5PVCBFWElTVFMgYyAoeik7CklOU0VSVCBJTlRPIG1haW4uYyAocCkgVkFMVUVTICg4ODgpOwo=",
+      "op": "write",
+      "path": "m/20260101000003_new_orphan.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000003_new_orphan.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/20260101000003_new_orphan.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "p",
+              "new_rows": 1,
+              "parent": "par",
+              "table": "c",
+              "values": "(888)"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gYyBXSEVSRSBwID0gODg4"
+      }
+    },
+    {
+      "foreign_keys_on_next_connection": true,
+      "op": "assert"
+    }
+  ]
+}

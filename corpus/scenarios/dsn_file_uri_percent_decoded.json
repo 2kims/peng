@@ -1,0 +1,37 @@
+{
+  "id": "dsn_file_uri_percent_decoded",
+  "description": "file: paths are percent-decoded",
+  "dsn": "file:db/my%20app.db",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "file_exists": "db/my app.db",
+      "op": "assert"
+    },
+    {
+      "op": "assert",
+      "table_exists": "a"
+    }
+  ]
+}

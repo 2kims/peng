@@ -1,0 +1,850 @@
+{
+  "kind": "fk_encode",
+  "cases": [
+    {
+      "id": "integer",
+      "request": {
+        "values": [
+          {
+            "type": "integer",
+            "value": "42"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(42)",
+        "ok": true
+      }
+    },
+    {
+      "id": "negative-integer",
+      "request": {
+        "values": [
+          {
+            "type": "integer",
+            "value": "-7"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(-7)",
+        "ok": true
+      }
+    },
+    {
+      "id": "zero",
+      "request": {
+        "values": [
+          {
+            "type": "integer",
+            "value": "0"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(0)",
+        "ok": true
+      }
+    },
+    {
+      "id": "max-int64",
+      "request": {
+        "values": [
+          {
+            "type": "integer",
+            "value": "9223372036854775807"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(9223372036854775807)",
+        "ok": true
+      }
+    },
+    {
+      "id": "min-int64",
+      "request": {
+        "values": [
+          {
+            "type": "integer",
+            "value": "-9223372036854775808"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(-9223372036854775808)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-half",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "1.5"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(1.5)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-integral",
+      "description": "a whole real prints like an integer",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "42"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(42)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-million",
+      "description": "shortest 'g' form switches to an exponent at 1e6",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "1000000"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(1e+06)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-100000",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "100000"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(100000)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-1234567",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "1234567"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(1.234567e+06)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-small",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "0.0001"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(0.0001)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-smaller",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "0.00001"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(1e-05)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-negative-zero",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "-0"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(-0)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-1e21",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "1e21"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(1e+21)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-tenth",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "0.1"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(0.1)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-inf",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "Inf"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(+Inf)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-minus-inf",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "-Inf"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(-Inf)",
+        "ok": true
+      }
+    },
+    {
+      "id": "real-nan",
+      "request": {
+        "values": [
+          {
+            "type": "real",
+            "value": "NaN"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(NaN)",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-integer",
+      "description": "text that prints like an integer is that integer",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "NDI="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(42)",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-negative",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "LTc="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(-7)",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-float",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "MS41"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(1.5)",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-tenth",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "MC4x"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(0.1)",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-exponent-form",
+      "description": "text exactly in the float form is that number",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "MWUrMDY="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(1e+06)",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-negative-zero",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "LTA="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(-0)",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-leading-zero",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "MDQy"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"042\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-leading-space",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "IDQy"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\" 42\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-trailing-zero",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "NDIuMA=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"42.0\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-short-exponent",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "MWUz"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"1e3\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-plus",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "KzQy"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"+42\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-leading-dot",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "LjU="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\".5\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-hex",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "MHgxMA=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"0x10\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-underscore",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "MV8wMDA="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"1_000\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-int64-overflow",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "OTIyMzM3MjAzNjg1NDc3NTgwOA=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"9223372036854775808\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-float-overflow",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "MWU0MDA="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"1e400\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-nan",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "TmFO"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"NaN\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-inf",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "K0luZg=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"+Inf\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-word",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "YWJj"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"abc\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-empty",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": ""
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-null-word",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "TlVMTA=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"NULL\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-quote-backslash",
+      "description": "Go strconv.Quote",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "YSJiXGM="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"a\\\"b\\\\c\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-tab-newline",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "YQliCg=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"a\\tb\\n\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-printable-unicode",
+      "description": "printable non-ASCII stays as is",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "w6nigJQ="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"é—\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-line-separator",
+      "description": "strconv.Quote escapes U+2028",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "4oCo"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"\\u2028\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-nul",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "AA=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"\\x00\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-invalid-utf8",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "/w=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"\\xff\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "text-date",
+      "request": {
+        "values": [
+          {
+            "type": "text",
+            "value_b64": "MjAyNi0wMS0wMQ=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(\"2026-01-01\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "blob",
+      "request": {
+        "values": [
+          {
+            "type": "blob",
+            "value_b64": "Kg=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(x'2a')",
+        "ok": true
+      }
+    },
+    {
+      "id": "blob-empty",
+      "request": {
+        "values": [
+          {
+            "type": "blob",
+            "value_b64": ""
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(x'')",
+        "ok": true
+      }
+    },
+    {
+      "id": "blob-bytes",
+      "request": {
+        "values": [
+          {
+            "type": "blob",
+            "value_b64": "AP8="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(x'00ff')",
+        "ok": true
+      }
+    },
+    {
+      "id": "null",
+      "request": {
+        "values": [
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(NULL)",
+        "ok": true
+      }
+    },
+    {
+      "id": "null-and-blob",
+      "request": {
+        "values": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "blob",
+            "value_b64": "Kg=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(NULL, x'2a')",
+        "ok": true
+      }
+    },
+    {
+      "id": "integer-and-text",
+      "request": {
+        "values": [
+          {
+            "type": "integer",
+            "value": "-7"
+          },
+          {
+            "type": "text",
+            "value_b64": "LTc="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(-7, -7)",
+        "ok": true
+      }
+    },
+    {
+      "id": "composite",
+      "request": {
+        "values": [
+          {
+            "type": "integer",
+            "value": "101"
+          },
+          {
+            "type": "text",
+            "value_b64": "YWNtZQ=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(101, \"acme\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "three-values",
+      "request": {
+        "values": [
+          {
+            "type": "integer",
+            "value": "1"
+          },
+          {
+            "type": "real",
+            "value": "2.5"
+          },
+          {
+            "type": "text",
+            "value_b64": "eA=="
+          }
+        ]
+      },
+      "expect": {
+        "encoded": "(1, 2.5, \"x\")",
+        "ok": true
+      }
+    },
+    {
+      "id": "no-values",
+      "request": {
+        "values": []
+      },
+      "expect": {
+        "encoded": "()",
+        "ok": true
+      }
+    }
+  ]
+}

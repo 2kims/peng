@@ -1,0 +1,66 @@
+{
+  "id": "symlinked_database_directory",
+  "description": "the database directory is a symlink: the file and the lock live in the real directory",
+  "platform": "unix",
+  "steps": [
+    {
+      "op": "mkdir",
+      "path": "real"
+    },
+    {
+      "op": "symlink",
+      "path": "db",
+      "target": "real"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "file_exists": "real/app.db",
+      "op": "assert"
+    },
+    {
+      "file_exists": "real/app.db.peng-lock",
+      "op": "assert"
+    },
+    {
+      "op": "assert",
+      "table_exists": "a"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "current_checksum": "55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821",
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

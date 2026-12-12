@@ -140,3 +140,76 @@ func TestUp_RejectsTransactionControl(t *testing.T) {
 		t.Fatalf("peng_migrations rows = %d, want 1", n)
 	}
 }
+
+// SQLite's tokenizer recognises keywords in ASCII only: to SQLite caſe
+// (U+017F) and begın (U+0131) are identifiers. The trigger-body
+// splitter must agree, or a word Unicode case mapping turns into CASE
+// opens a CASE SQLite does not see, the body's END closes only that,
+// and every later statement hides inside the "body" unchecked.
+func TestValidateMigrationSQL_StructureKeywordsFoldASCIIOnly(t *testing.T) {
+	cases := []struct {
+		name string
+		sql  string
+		want string // "" when the SQL must be accepted
+	}{
+		{"caſe alias in a trigger body hides a later COMMIT",
+			"CREATE TABLE x(a); CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT 1 AS caſe; END; COMMIT;",
+			"m.up.sql:1: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control"},
+		{"caſe column in a trigger body hides a later BEGIN",
+			"CREATE TRIGGER tr AFTER INSERT ON x BEGIN\n  SELECT caſe FROM x;\nEND;\nBEGIN;\n",
+			"m.up.sql:4: BEGIN is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control"},
+		{"caſe in WHEN before the body's BEGIN",
+			"CREATE TRIGGER tr AFTER INSERT ON x WHEN caſe BEGIN SELECT 1; END;\nCOMMIT;",
+			"m.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control"},
+		{"begın does not open the body",
+			"CREATE TRIGGER tr AFTER INSERT ON x begın SELECT 1;\nEND;",
+			"m.up.sql:2: END is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control"},
+		{"trıgger does not make a trigger",
+			"create trıgger t begin select 1;\ncommit;\nend;",
+			"m.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control"},
+		{"temp trıgger does not make a trigger",
+			"CREATE TEMP TRıGGER t BEGIN SELECT 1;\nROLLBACK;\nEND;",
+			"m.up.sql:2: ROLLBACK is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control"},
+		{"non-ASCII word at an END position does not close the body",
+			"CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT 1; endı; END;\nSELECT 2;", ""},
+		{"real CASE and caſe together",
+			"CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT CASE caſe WHEN 1 THEN 2 END; END;\nSELECT 2;", ""},
+		{"begın inside the body changes nothing",
+			"CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT begın; END;\nSELECT 2;", ""},
+		// Transaction control keeps Unicode case mapping: stricter only.
+		{"commıt outside a trigger", "SELECT 1 AS caſe;\ncommıt;", "m.up.sql:2: COMMIT is not allowed"},
+		{"begın outside a trigger", "SELECT 1;\nbegın;", "m.up.sql:2: BEGIN is not allowed"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := ValidateMigrationSQL("m.up.sql", c.sql)
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("rejected: %v\n%s", err, c.sql)
+			case c.want != "" && err == nil:
+				t.Fatalf("accepted, want %q\n%s", c.want, c.sql)
+			case c.want != "" && !strings.HasPrefix(err.Error(), c.want):
+				t.Fatalf("err = %q, want prefix %q", err, c.want)
+			}
+		})
+	}
+}
+
+// The repro end to end: without the fix the body's COMMIT ended peng's
+// transaction, the bookkeeping row was written in autocommit and the
+// failed migration stayed recorded as applied.
+func TestUp_RejectsCommitHiddenByNonASCIICase(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "hidden", "CREATE TABLE x(a); CREATE TRIGGER tr AFTER INSERT ON x BEGIN SELECT 1 AS caſe; END; COMMIT;\n", "DROP TABLE x;\n")
+	applied, err := e.provider().Up(testCtx(t))
+	if err == nil || !strings.Contains(err.Error(), "20260101000001_hidden.up.sql:1: COMMIT is not allowed") {
+		t.Fatalf("Up: err = %v, want a COMMIT rejection", err)
+	}
+	if len(applied) != 0 {
+		t.Fatalf("applied = %+v, want none", applied)
+	}
+	db := e.helperDB()
+	if n := e.queryInt(db, "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'x'"); n != 0 {
+		t.Fatal("the rejected migration ran")
+	}
+}

@@ -1,0 +1,65 @@
+{
+  "id": "applied_at_unparseable_is_bookkeeping_error",
+  "description": "an unparseable applied_at fails every operation that lists applied rows",
+  "steps": [
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "CkNSRUFURSBUQUJMRSBJRiBOT1QgRVhJU1RTIG1haW4ucGVuZ19taWdyYXRpb25zICgKICAgIHZlcnNpb24gICAgIFRFWFQgUFJJTUFSWSBLRVkgTk9UIE5VTEwsCiAgICBuYW1lICAgICAgICBURVhUIE5PVCBOVUxMLAogICAgYXBwbGllZF9hdCAgVEVYVCBOT1QgTlVMTCBERUZBVUxUIChzdHJmdGltZSgnJVktJW0tJWRUJUg6JU06JWZaJywgJ25vdycpKSwKICAgIGR1cmF0aW9uX21zIElOVEVHRVIgTk9UIE5VTEwsCiAgICBjaGVja3N1bSAgICBURVhUIE5PVCBOVUxMIERFRkFVTFQgJycKKTsKCkNSRUFURSBUQUJMRSBJRiBOT1QgRVhJU1RTIG1haW4ucGVuZ19zZWVkcyAoCiAgICB2ZXJzaW9uICAgICBURVhUIFBSSU1BUlkgS0VZIE5PVCBOVUxMLAogICAgbmFtZSAgICAgICAgVEVYVCBOT1QgTlVMTCwKICAgIGFwcGxpZWRfYXQgIFRFWFQgTk9UIE5VTEwgREVGQVVMVCAoc3RyZnRpbWUoJyVZLSVtLSVkVCVIOiVNOiVmWicsICdub3cnKSksCiAgICBkdXJhdGlvbl9tcyBJTlRFR0VSIE5PVCBOVUxMCik7Cg=="
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "SU5TRVJUIElOVE8gbWFpbi5wZW5nX21pZ3JhdGlvbnMgKHZlcnNpb24sIG5hbWUsIGFwcGxpZWRfYXQsIGR1cmF0aW9uX21zLCBjaGVja3N1bSkgVkFMVUVTICgnMScsICdhJywgJ3llc3RlcmRheScsIDAsICcnKTs="
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      },
+      "op": "drift"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "bookkeeping"
+        },
+        "ok": false
+      },
+      "op": "down"
+    }
+  ]
+}

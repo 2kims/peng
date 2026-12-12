@@ -1,0 +1,16 @@
+id: R-a4
+title: peng-sqlite cross-process lock
+owns:
+  - "rs/peng-sqlite/src/lock.rs"
+  - "rs/peng-sqlite/tests/lock_*.rs"
+required_tests:
+  - 'peng-sqlite::.*lock_cross_process_exclusion$'
+  - 'peng-sqlite::.*lock_interops_with_go_holder$'
+  - 'peng-sqlite::.*lock_follows_symlinks$'
+  - 'peng-sqlite::.*lock_follows_dangling_symlink_chain$'
+  - 'peng-sqlite::.*lock_timeout$'
+  - 'peng-sqlite::.*lock_cancel$'
+  - 'peng-sqlite::.*lock_sidecar_never_deleted$'
+mutants:
+  paths: ["rs/peng-sqlite/src/lock.rs"]
+  min_caught_pct: 85

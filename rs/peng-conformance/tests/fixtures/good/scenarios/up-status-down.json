@@ -1,0 +1,32 @@
+{
+  "id": "up-status-down",
+  "description": "Apply two migrations, inspect them, revert the last one.",
+  "steps": [
+    {"op": "write", "path": "m/1_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIHQoeCk7"},
+    {"op": "write", "path": "m/1_a.down.sql", "body_b64": "RFJPUCBUQUJMRSB0Ow=="},
+    {"op": "write", "path": "m/2_b.up.sql", "body_b64": "SU5TRVJUIElOVE8gdCBWQUxVRVMgKDEpOw=="},
+    {"op": "write", "path": "m/2_b.down.sql", "body_b64": "REVMRVRFIEZST00gdDs="},
+    {"op": "status", "expect": {"ok": true, "migrations": [
+      {"version": "1", "name": "a", "applied": false, "applied_checksum": ""},
+      {"version": "2", "name": "b", "applied": false, "applied_checksum": ""}]}},
+    {"op": "assert", "database_absent": true},
+    {"op": "assert", "table_absent": "t"},
+    {"op": "up", "expect": {"ok": true, "applied": [{"version": "1", "name": "a"}, {"version": "2", "name": "b"}]}},
+    {"op": "up", "expect": {"ok": true, "applied": []}},
+    {"op": "status", "expect": {"ok": true, "migrations": [
+      {"version": "1", "name": "a", "applied": true, "applied_at": "$TS",
+       "applied_checksum": "9a6aa16eb38692e3d9c12d9b8dd8b5ac33dc51441ff6386543635b1f165b0827"},
+      {"version": "2", "name": "b", "applied": true, "applied_at": "$TS",
+       "applied_checksum": "b6d8999b6132ae89d10494a6d59f0946541325a587721d987444cbbf65c8160d"}]}},
+    {"op": "assert", "table_exists": "t"},
+    {"op": "assert", "query_int": {"sql_b64": "U0VMRUNUIGNvdW50KCopIEZST00gdA==", "equals": 1}},
+    {"op": "assert", "bookkeeping_rows": [
+      ["1", "a", "9a6aa16eb38692e3d9c12d9b8dd8b5ac33dc51441ff6386543635b1f165b0827"],
+      ["2", "b", "b6d8999b6132ae89d10494a6d59f0946541325a587721d987444cbbf65c8160d"]]},
+    {"op": "assert", "foreign_keys_on_next_connection": true},
+    {"op": "drift", "expect": {"ok": true, "issues": [], "count": 0}},
+    {"op": "down", "expect": {"ok": true, "reverted": {"version": "2", "name": "b"}}},
+    {"op": "assert", "query_int": {"sql_b64": "U0VMRUNUIGNvdW50KCopIEZST00gdA==", "equals": 0}},
+    {"op": "assert", "file_exists": "db/app.db"}
+  ]
+}

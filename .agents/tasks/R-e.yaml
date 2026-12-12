@@ -1,0 +1,9 @@
+id: R-e
+title: peng-embed embed_migrations! proc-macro
+owns:
+  - "rs/peng-embed/src/**"
+  - "rs/peng-embed/tests/**"
+required_tests:
+  - 'peng-embed::.*embedded_checksum_equals_file_checksum$'
+  - 'peng-embed::.*embedded_order_and_labels$'
+  - 'peng-embed::.*collect_error_is_compile_error$'

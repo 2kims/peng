@@ -1,0 +1,35 @@
+{
+  "id": "missing_down_rejected",
+  "steps": [
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "migration_pair",
+          "message": "migration 1_a is missing its .down.sql file (every migration must have both files)",
+          "missing": "down",
+          "name": "a",
+          "version": "1"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migration 1_a is missing its .down.sql file (every migration must have both files)",
+          "missing": "down"
+        },
+        "ok": false
+      },
+      "op": "status"
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+[
+ {
+  "name": "null",
+  "value": null,
+  "canonical": "null",
+  "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+ },
+ {
+  "name": "bools",
+  "value": [
+   true,
+   false
+  ],
+  "canonical": "[true,false]",
+  "sha256": "153c9dbcc7025ecd7e50ce6d83f1995233dfc636bc869098e3a8d84288fd938a"
+ },
+ {
+  "name": "ints",
+  "value": [
+   0,
+   -1,
+   42,
+   9007199254740993
+  ],
+  "canonical": "[0,-1,42,9007199254740993]",
+  "sha256": "635c59389e16eedbc1ff918962263163b1fbe79816f2900b1527b0992059f2f6"
+ },
+ {
+  "name": "ascii",
+  "value": "plain text ~",
+  "canonical": "\"plain text ~\"",
+  "sha256": "35990c58c9317914a7e3915ec2313e05ca75f81233db8af6f1d391da09b9eb24"
+ },
+ {
+  "name": "quotes",
+  "value": "a\"b\\c",
+  "canonical": "\"a\\\"b\\\\c\"",
+  "sha256": "29e409e74462be098277d1428e52e22cd782e73a9f50b4f4f26e6527ab583eca"
+ },
+ {
+  "name": "controls",
+  "value": "\n\t\r\b\f\u0000\u001f\u007f",
+  "canonical": "\"\\u000a\\u0009\\u000d\\u0008\\u000c\\u0000\\u001f\\u007f\"",
+  "sha256": "485290fd5415b6b5aec5d25ca1d1cf4e42a8583b599dc2fda1aaae90fc9c2ab1"
+ },
+ {
+  "name": "html",
+  "value": "<a href='x'>&amp;</a>",
+  "canonical": "\"<a href='x'>&amp;</a>\"",
+  "sha256": "dab39af7b837a41b0d5d7c56de5826a7cda38d9187d85f9ae490c45e70df02e4"
+ },
+ {
+  "name": "non-ascii",
+  "value": "\u00e9\u2014\u20ac\u2028",
+  "canonical": "\"\\u00e9\\u2014\\u20ac\\u2028\"",
+  "sha256": "cb79af7045d369f4fd302177879da10f95b546ea27731215317f2d80c17807e4"
+ },
+ {
+  "name": "astral",
+  "value": "\ud83d\ude00\ud834\udd1e",
+  "canonical": "\"\\ud83d\\ude00\\ud834\\udd1e\"",
+  "sha256": "44dede67b7fa1ab3e2f37a8929961f388d7659b76e71444bb98c1f720c04f6e4"
+ },
+ {
+  "name": "key-order",
+  "value": {
+   "b": 1,
+   "a": {
+    "z": [],
+    "y": {}
+   },
+   "B": 2,
+   "\u00e9": 3,
+   "aa": 4
+  },
+  "canonical": "{\"B\":2,\"a\":{\"y\":{},\"z\":[]},\"aa\":4,\"b\":1,\"\\u00e9\":3}",
+  "sha256": "0e8bc1cfd916febae7d5d472f26eb98e46fb0bca5b4e10451209713804aea129"
+ },
+ {
+  "name": "nested",
+  "value": {
+   "ok": false,
+   "error": {
+    "category": "validation",
+    "line": 2,
+    "message": "m/1.up.sql:2: COMMIT"
+   }
+  },
+  "canonical": "{\"error\":{\"category\":\"validation\",\"line\":2,\"message\":\"m/1.up.sql:2: COMMIT\"},\"ok\":false}",
+  "sha256": "c8f44fb8c58fa5d1721a6d0afbb1a3e86124369689a12afc47b8faeefda7aa2e"
+ }
+]

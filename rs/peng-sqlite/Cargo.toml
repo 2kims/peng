@@ -1,0 +1,23 @@
+[package]
+name = "peng-sqlite"
+description = "peng's SQLite migration engine: lock, bookkeeping, Up/Down/Status/Drift, FK-off"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+faults = ["peng-core/faults"]
+
+[dependencies]
+peng-core.workspace = true
+rusqlite.workspace = true
+libsqlite3-sys.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

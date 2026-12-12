@@ -1,0 +1,175 @@
+{
+  "kind": "validator",
+  "cases": [
+    {
+      "id": "string",
+      "description": "\"SELECT 1;\\nINSERT INTO t VALUES ('oops);\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CklOU0VSVCBJTlRPIHQgVkFMVUVTICgnb29wcyk7Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: unterminated string literal"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "string-doubled-quote-at-end",
+      "description": "\"SELECT 'it''\"",
+      "request": {
+        "input_b64": "U0VMRUNUICdpdCcn",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unterminated string literal"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "string-reports-start-line",
+      "description": "\"SELECT 1;\\n'abc\\n\\n\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CidhYmMKCg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: unterminated string literal"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "double-quoted-identifier",
+      "description": "\"SELECT \\\"abc\"",
+      "request": {
+        "input_b64": "U0VMRUNUICJhYmM=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unterminated quoted identifier"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "backtick-identifier",
+      "description": "\"SELECT 1;\\n\\nSELECT `abc\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7CgpTRUxFQ1QgYGFiYw==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 3,
+          "message": "m/1_a.up.sql:3: unterminated quoted identifier"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "bracket-identifier",
+      "description": "\"SELECT [abc\"",
+      "request": {
+        "input_b64": "U0VMRUNUIFthYmM=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unterminated quoted identifier"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "blob",
+      "description": "\"SELECT 1;\\nSELECT x'00\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7ClNFTEVDVCB4JzAw",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: unterminated blob literal"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "upper-blob",
+      "description": "\"SELECT X'\"",
+      "request": {
+        "input_b64": "U0VMRUNUIFgn",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unterminated blob literal"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "string-before-commit",
+      "description": "\"SELECT 'a;\\nCOMMIT;\"",
+      "request": {
+        "input_b64": "U0VMRUNUICdhOwpDT01NSVQ7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unterminated string literal"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "lexing-precedes-checks",
+      "description": "\"COMMIT;\\nSELECT 'x\"",
+      "request": {
+        "input_b64": "Q09NTUlUOwpTRUxFQ1QgJ3g=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: unterminated string literal"
+        },
+        "ok": false
+      }
+    }
+  ]
+}

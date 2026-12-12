@@ -1,0 +1,62 @@
+{
+  "id": "deferred_fk_fails_at_commit",
+  "description": "a deferred foreign key that is still violated fails COMMIT (category sql) and nothing is kept",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHBhcmVudCAoaWQgSU5URUdFUiBQUklNQVJZIEtFWSk7CkNSRUFURSBUQUJMRSBjaGlsZCAocGFyZW50X2lkIElOVEVHRVIgUkVGRVJFTkNFUyBwYXJlbnQgKGlkKSk7Cg==",
+      "op": "write",
+      "path": "m/1_schema.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjaGlsZDsKRFJPUCBUQUJMRSBwYXJlbnQ7Cg==",
+      "op": "write",
+      "path": "m/1_schema.down.sql"
+    },
+    {
+      "body_b64": "UFJBR01BIGRlZmVyX2ZvcmVpZ25fa2V5cyA9IE9OOwpJTlNFUlQgSU5UTyBjaGlsZCBWQUxVRVMgKDcpOwo=",
+      "op": "write",
+      "path": "m/2_orphan.up.sql"
+    },
+    {
+      "body_b64": "REVMRVRFIEZST00gY2hpbGQ7Cg==",
+      "op": "write",
+      "path": "m/2_orphan.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "1"
+          }
+        ],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "orphan",
+          "sqlite_code": "SQLITE_CONSTRAINT_FOREIGNKEY",
+          "version": "2"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gY2hpbGQ="
+      }
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "schema",
+          "51417c6a3c1ce7edf220e522f07df3a47b1b2c56af445b2987bd50387f3db25d"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

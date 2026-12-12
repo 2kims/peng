@@ -1,0 +1,86 @@
+{
+  "id": "migration_bookkeeping_failure_rolls_back_user_sql",
+  "description": "when recording the migration fails, its SQL is rolled back too",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGZpcnN0X29rIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/20260101000001_first_ok.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBmaXJzdF9vazsK",
+      "op": "write",
+      "path": "m/20260101000001_first_ok.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGF0b21pY191c2VyIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsKSU5TRVJUIElOVE8gYXRvbWljX3VzZXIgKGlkKSBWQUxVRVMgKDEpOwpJTlNFUlQgSU5UTyBmaXJzdF9vayAoaWQpIFZBTFVFUyAoNDIpOwpJTlNFUlQgSU5UTyBwZW5nX21pZ3JhdGlvbnMgKHZlcnNpb24sIG5hbWUsIGFwcGxpZWRfYXQsIGR1cmF0aW9uX21zLCBjaGVja3N1bSkgVkFMVUVTICgnMjAyNjAxMDEwMDAwMDInLCAnc2VsZl9yZWNvcmRpbmcnLCAnMjAyNi0wMS0wMSAwMDowMDowMCswMDowMCcsIDAsICcnKTsK",
+      "op": "write",
+      "path": "m/20260101000002_self_recording.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhdG9taWNfdXNlcjsK",
+      "op": "write",
+      "path": "m/20260101000002_self_recording.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "first_ok",
+            "version": "20260101000001"
+          }
+        ],
+        "error": {
+          "category": "bookkeeping",
+          "sqlite_code": "SQLITE_CONSTRAINT_PRIMARYKEY"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "atomic_user"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gZmlyc3Rfb2sgV0hFUkUgaWQgPSA0Mg=="
+      }
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "first_ok",
+          "7326e5a634b6e47b66a1df5e873973413555d5210d656f899e579ca339e90e5e"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "7326e5a634b6e47b66a1df5e873973413555d5210d656f899e579ca339e90e5e",
+            "current_checksum": "7326e5a634b6e47b66a1df5e873973413555d5210d656f899e579ca339e90e5e",
+            "name": "first_ok",
+            "version": "20260101000001"
+          },
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "1c3addeb35f58ced96bc348d62946fbac1ca02c344297243bc7bee3b3da92521",
+            "name": "self_recording",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

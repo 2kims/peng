@@ -1,0 +1,153 @@
+// Results reach JavaScript as the CLI's JSON text would (JSON.parse), both
+// from the package and from the conformance shim; options are read by
+// property access; the declared argument types match what is accepted.
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { execFile } = require('node:child_process')
+const fs = require('node:fs')
+const path = require('node:path')
+const { promisify } = require('node:util')
+
+const { peng, tmpdir, writeMigrations, ok, failed, simple, versions } = require('./helpers')
+
+const SHIM = path.join(__dirname, '..', '..', 'node-shim', 'cli.js')
+
+// Runs the conformance shim on this package; resolves with the exit code
+// and stdout.
+function shim (args, input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(process.execPath, [SHIM, ...args], {
+      env: { ...process.env, PENG_NODE_ADDON: path.join(__dirname, '..') },
+      timeout: 60000
+    }, (err, stdout, stderr) => {
+      if (err && typeof err.code !== 'number') return reject(err)
+      resolve({ code: err ? err.code : 0, stdout, stderr })
+    })
+    child.stdin.end(input || '')
+  })
+}
+
+test('a duration past 2^53 is a number, as JSON.parse of the CLI output gives', async t => {
+  const base = tmpdir(t)
+  const dir = path.join(base, 'm')
+  writeMigrations(dir, [
+    simple('1'),
+    {
+      version: '2',
+      name: 'big',
+      up: "UPDATE main.peng_migrations SET duration_ms = 9007199254740993 WHERE version = '1';\n",
+      down: 'SELECT 1;\n'
+    }
+  ])
+  const o = { dsn: path.join(base, 'db'), dir }
+  assert.deepEqual(versions(ok(await peng.up(o)).applied), ['1', '2'])
+  const st = ok(await peng.status(o))
+  const d = st.migrations[0].duration_ms
+  assert.equal(typeof d, 'number')
+  assert.equal(d, JSON.parse('9007199254740993'))
+  assert.doesNotThrow(() => JSON.stringify(st))
+
+  const r = await shim(['status', '--dsn', o.dsn, '--dir', dir])
+  assert.equal(r.code, 0, r.stderr)
+  const printed = JSON.parse(r.stdout)
+  assert.equal(printed.ok, true)
+  assert.equal(printed.migrations[0].duration_ms, d)
+})
+
+test('a __proto__ key is an own property, in vector and through the shim', async () => {
+  const req = JSON.parse('{"kind":"filename","input":"x","id":{"__proto__":{"value":7}}}')
+  const r = peng.vector(req)
+  assert.ok(Object.hasOwn(r.id, '__proto__'))
+  assert.equal(JSON.stringify(r.id), '{"__proto__":{"value":7}}')
+  assert.equal(Object.getPrototypeOf(r.id), Object.prototype)
+
+  const out = await shim(['vectors', '--stdio'],
+    '{"kind":"filename","input":"y","id":1}\n' +
+    '{"kind":"filename","input":"x","id":{"__proto__":{"value":7}}}\n')
+  assert.equal(out.code, 0, out.stderr)
+  const lines = out.stdout.trim().split('\n').map(l => JSON.parse(l))
+  assert.equal(lines.length, 2)
+  assert.equal(lines[0].id, 1)
+  assert.equal(JSON.stringify(lines[1].id), '{"__proto__":{"value":7}}')
+})
+
+test('options are read by property access, inherited getters included', async t => {
+  const base = tmpdir(t)
+  class Opt {
+    get dsn () { return 'app.db' }
+    get baseDir () { return base }
+    get migrations () { return [simple('1')] }
+    get lockTimeoutMs () { return 5000 }
+  }
+  const r = ok(await peng.up(new Opt()))
+  assert.deepEqual(versions(r.applied), ['1'])
+  assert.ok(fs.existsSync(path.join(base, 'app.db')), 'baseDir from a getter was used')
+  assert.deepEqual(ok(await peng.status(new Opt())).migrations.map(m => m.applied), [true])
+  assert.equal(ok(await peng.drift(new Opt())).count, 0)
+  assert.deepEqual(ok(await peng.down(new Opt())).reverted, { version: '1', name: 'm' })
+})
+
+test('argument checks match index.d.ts', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  // Optional arguments may be absent, never null.
+  assert.throws(() => peng.normalizeDsn('x.db', null), TypeError)
+  ok(peng.normalizeDsn('x.db', undefined))
+  ok(peng.normalizeDsn('x.db'))
+  await assert.rejects(peng.up({ dsn, migrations: [] }, null), TypeError)
+  await assert.rejects(peng.down({ dsn, migrations: [] }, null), TypeError)
+  await assert.rejects(peng.up({ dsn, migrations: [], baseDir: null }), TypeError)
+  await assert.rejects(peng.up({ dsn, migrations: [], lockTimeoutMs: null }), TypeError)
+  assert.equal(fs.existsSync(dsn), false)
+
+  // vector takes any value: only a missing argument is misuse.
+  assert.throws(() => peng.vector(), TypeError)
+  assert.throws(() => peng.vector(undefined), TypeError)
+  for (const v of [null, 1, 'x', [], () => 1]) {
+    const r = peng.vector(v)
+    assert.equal(r.ok, false)
+    assert.equal(r.error.category, 'usage')
+  }
+
+  // Bytes: every ArrayBufferView is taken byte-exact.
+  // A short Buffer is a view into Node's shared pool, so each slice starts
+  // at the Buffer's own byteOffset.
+  const text = Buffer.from('CREATE TABLE v (x);\n')
+  const select = Buffer.from('SELECT 1;\n\n')
+  const views = [
+    new Uint8Array(text),
+    new DataView(text.buffer.slice(text.byteOffset, text.byteOffset + text.length)),
+    new Uint16Array(select.buffer.slice(select.byteOffset, select.byteOffset + 10))
+  ]
+  for (const v of views) ok(peng.validate('v', v))
+  const st = ok(await peng.up({
+    dsn,
+    migrations: [{ version: '1', name: 'v', up: views[1], down: new Uint8Array(Buffer.from('DROP TABLE v;\n')) }]
+  }))
+  assert.deepEqual(versions(st.applied), ['1'])
+  failed(peng.validate('v', new Uint8Array(Buffer.from('BEGIN;'))), 'validation')
+})
+
+test('a migration id a directory could not hold is refused before any migration runs', async t => {
+  const dsn = path.join(tmpdir(t), 'db')
+  const up = Buffer.from('CREATE TABLE t (x);\n')
+  const down = Buffer.from('DROP TABLE t;\n')
+  for (const [version, name] of [['v2', 'm'], ['1', 'add-col'], ['1_2', 'm']]) {
+    const r = failed(await peng.up({ dsn, migrations: [{ version: '1', name: 'ok', up, down }, { version, name, up, down }] }), 'migration_pair')
+    assert.equal(r.error.version, version)
+    assert.equal(r.error.name, name)
+    assert.deepEqual(r.applied, [])
+  }
+})
+
+test('the shim reports an unreadable validate --file as Go does', async t => {
+  const missing = path.join(tmpdir(t), 'missing.sql')
+  const r = await shim(['validate', '--label', 'l', '--file', missing])
+  assert.equal(r.code, 1, r.stdout)
+  const out = JSON.parse(r.stdout)
+  assert.equal(out.ok, false)
+  assert.equal(out.error.category, 'migrations_dir')
+  assert.equal(out.error.path, missing)
+})

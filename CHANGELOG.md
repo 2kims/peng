@@ -26,6 +26,16 @@ All notable changes to peng are documented here. The format follows
   - Relative database paths resolve against the project root, and
     read-only commands never create the database file.
   - Go seeds for SQLite take `*sql.DB`.
+- **Rust SQLite engine** ([docs/rust-engine.md](docs/rust-engine.md)): the
+  SQLite migration engine ported to Rust (`rs/`), for apps such as
+  Electron that can't ship a Go binary. A library (`peng-sqlite`),
+  compiled-in migrations (`embed_migrations!`), a JSON command line
+  (`peng-migrate`) and a Node-API add-on (`peng-node`). It runs the same
+  migrations on the same database files as Go peng, and the two can take
+  turns on one database. The specification is
+  [docs/rust-compat-contract.md](docs/rust-compat-contract.md); a shared
+  corpus, a Go-versus-Rust differential harness and blind acceptance
+  tests check it against the Go engine.
 - `peng.DialectFromDSN` infers the dialect from a connection string;
   `peng serve --live-dsn` uses it.
 - Library: new `peng/sqlite` package; `peng.SQLRunner`,
@@ -44,6 +54,36 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- SQLite foreign-keys-off checks beside a `TEMP` table: when a migration
+  created a `TEMP` table with the same name as a main table, the check
+  read that `TEMP` table's foreign keys or primary key instead of the main
+  table's, and failed the migration or checked the wrong columns. The
+  check now reads them from `main`, the schema `foreign_key_check`
+  reports.
+- SQLite foreign-keys-off checks on a child table that declares its own
+  column named `rowid`: peng looked the violating row up by that column
+  instead of the real rowid, found nothing, and failed the migration
+  with `sql: no rows in result set`. It now reads the row by whichever
+  of `rowid`, `_rowid_` or `oid` the table leaves free; a table that
+  declares all three fails with an error that says so.
+- SQLite foreign-keys-off checks on `WITHOUT ROWID` tables: a parent
+  named in a different case (`REFERENCES P` for table `p`) made every
+  row look orphaned, and a foreign key to the implicit primary key of a
+  missing parent table failed the migration with an error instead of
+  reporting the rows as violations.
+- SQLite: when a `-- peng:foreign_keys off` migration leaves an orphan in a
+  column declared `DATE`, `DATETIME` or `TIMESTAMP`, the error now shows the
+  stored value (`("2026-03-03")`) instead of the driver's time conversion
+  (`("2026-03-03 00:00:00 +0000 UTC")`).
+- SQLite: the migration validator no longer lets a `COMMIT` (or other
+  transaction control) after a trigger slip through when the trigger body
+  holds a word such as `caſe` or `begın` (with U+017F or U+0131). Unicode
+  case mapping read the word as `CASE` or `BEGIN`, so the validator lost
+  track of where the trigger ended and skipped every later statement;
+  on `up` such a `COMMIT` ended peng's transaction and the failed
+  migration stayed recorded as applied. `CREATE TRIGGER`, `CASE`, `BEGIN`
+  and `END` are now recognised in ASCII only, as SQLite does. A first
+  word such as `commıt` is still rejected as `COMMIT`.
 - `peng up --json` and `peng down --json` now exit 1 when a migration
   fails. The JSON on stdout is unchanged and still carries the error;
   before, the command exited 0.

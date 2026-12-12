@@ -1,0 +1,103 @@
+{
+  "id": "fk_off_moved_orphan_passes",
+  "description": "a rebuild renumbering rowids keeps pre-existing orphans: not new",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGF1dGhvcnMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpDUkVBVEUgVEFCTEUgbm90ZXMgKGF1dGhvcl9pZCBJTlRFR0VSIFJFRkVSRU5DRVMgYXV0aG9ycyAoaWQpLCBib2R5IFRFWFQgTk9UIE5VTEwpOwpJTlNFUlQgSU5UTyBhdXRob3JzIChpZCkgVkFMVUVTICgxKTsKSU5TRVJUIElOVE8gbm90ZXMgKGF1dGhvcl9pZCwgYm9keSkgVkFMVUVTICgxLCAnb2snKTsK",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gbm90ZXMgKGF1dGhvcl9pZCwgYm9keSkgVkFMVUVTICg3NzcsICdvcnBoYW4gYScpOwpJTlNFUlQgSU5UTyBub3RlcyAoYXV0aG9yX2lkLCBib2R5KSBWQUxVRVMgKDc3OCwgJ29ycGhhbiBiJyk7ClBSQUdNQSBmb3JlaWduX2tleXMgPSBPTjsK"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSBub3Rlc19uZXcgKGF1dGhvcl9pZCBJTlRFR0VSIFJFRkVSRU5DRVMgYXV0aG9ycyAoaWQpLCBib2R5IFRFWFQgTk9UIE5VTEwsIHBpbm5lZCBJTlRFR0VSIE5PVCBOVUxMIERFRkFVTFQgMCk7CklOU0VSVCBJTlRPIG5vdGVzX25ldyAoYXV0aG9yX2lkLCBib2R5KSBTRUxFQ1QgYXV0aG9yX2lkLCBib2R5IEZST00gbm90ZXMgT1JERVIgQlkgcm93aWQgREVTQzsKRFJPUCBUQUJMRSBub3RlczsKQUxURVIgVEFCTEUgbm90ZXNfbmV3IFJFTkFNRSBUTyBub3RlczsK",
+      "op": "write",
+      "path": "m/20260101000002_rebuild_notes.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_rebuild_notes.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "rebuild_notes",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIGdyb3VwX2NvbmNhdChyb3dpZCkgPSAnMiwzJyBGUk9NIChTRUxFQ1Qgcm93aWQgRlJPTSBub3RlcyBXSEVSRSBhdXRob3JfaWQgPiAxIE9SREVSIEJZIGF1dGhvcl9pZCk="
+      }
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 2,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gcHJhZ21hX2ZvcmVpZ25fa2V5X2NoZWNr"
+      }
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCklOU0VSVCBJTlRPIG5vdGVzIChhdXRob3JfaWQsIGJvZHkpIFZBTFVFUyAoODg4LCAnbmV3IG9ycGhhbicpOwo=",
+      "op": "write",
+      "path": "m/20260101000003_another_orphan.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000003_another_orphan.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/20260101000003_another_orphan.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "author_id",
+              "new_rows": 1,
+              "parent": "authors",
+              "table": "notes",
+              "values": "(888)"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "foreign_keys_on_next_connection": true,
+      "op": "assert"
+    }
+  ]
+}

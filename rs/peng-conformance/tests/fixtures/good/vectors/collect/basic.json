@@ -1,0 +1,34 @@
+{
+  "kind": "collect",
+  "cases": [
+    {"id": "one-pair",
+     "setup": [
+       {"op": "write", "path": "one-pair/m/1_a.up.sql", "body_b64": "U0VMRUNUIDE7"},
+       {"op": "write", "path": "one-pair/m/1_a.down.sql", "body_b64": "U0VMRUNUIDI7"},
+       {"op": "mkdir", "path": "one-pair/m/sub"}
+     ],
+     "request": {"dir": "one-pair/m"},
+     "expect": {"ok": true, "migrations": [
+       {"version": "1", "name": "a", "up_label": "one-pair/m/1_a.up.sql", "down_label": "one-pair/m/1_a.down.sql",
+        "up_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+        "down_sha256": "8e7003d62f9d8cbd28da2f243bb0d215bfd4622c716be09be89a8764d9f4c7cb"}]}},
+    {"id": "one-pair-labels", "description": "The dir is cleaned in labels.",
+     "setup": [
+       {"op": "write", "path": "one-pair-labels/m/1_a.up.sql", "body_b64": "U0VMRUNUIDE7"},
+       {"op": "write", "path": "one-pair-labels/m/1_a.down.sql", "body_b64": "U0VMRUNUIDI7"}
+     ],
+     "request": {"dir": "./one-pair-labels//m/"},
+     "expect": {"ok": true, "migrations": [
+       {"version": "1", "name": "a",
+        "up_label": "one-pair-labels/m/1_a.up.sql", "down_label": "one-pair-labels/m/1_a.down.sql"}]}},
+    {"id": "missing-down",
+     "setup": [
+       {"op": "write", "path": "missing-down/m/1_a.up.sql", "body_b64": "U0VMRUNUIDE7"}
+     ],
+     "request": {"dir": "missing-down/m"},
+     "expect": {"ok": false, "error": {"category": "migration_pair",
+       "message": "migration 1_a is missing its .down.sql file (every migration must have both files)"}}},
+    {"id": "missing-dir-is-empty", "request": {"dir": "nowhere"},
+     "expect": {"ok": true, "migrations": []}}
+  ]
+}

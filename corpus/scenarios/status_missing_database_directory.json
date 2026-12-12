@@ -1,0 +1,36 @@
+{
+  "id": "status_missing_database_directory",
+  "description": "the database directory is not created either",
+  "dsn": "sqlite:nested/dir/app.db",
+  "steps": [
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd",
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    }
+  ]
+}

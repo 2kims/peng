@@ -1,0 +1,25 @@
+[package]
+name = "peng-migrate"
+description = "JSON command-line front end of peng's Rust SQLite engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+faults = ["peng-sqlite/faults"]
+
+[dependencies]
+peng-core.workspace = true
+peng-sqlite.workspace = true
+peng-report.workspace = true
+serde_json.workspace = true
+ctrlc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

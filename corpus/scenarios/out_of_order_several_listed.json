@@ -1,0 +1,128 @@
+{
+  "id": "out_of_order_several_listed",
+  "description": "every out-of-order migration is listed, in version order",
+  "steps": [
+    {
+      "body_b64": "U0VMRUNUIDU7Cg==",
+      "op": "write",
+      "path": "m/5_head.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDU7Cg==",
+      "op": "write",
+      "path": "m/5_head.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "head",
+            "version": "5"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "U0VMRUNUIDM7Cg==",
+      "op": "write",
+      "path": "m/3_c.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDM7Cg==",
+      "op": "write",
+      "path": "m/3_c.down.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDY7Cg==",
+      "op": "write",
+      "path": "m/6_f.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDY7Cg==",
+      "op": "write",
+      "path": "m/6_f.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "out_of_order",
+          "head": "5",
+          "message": "peng/sqlite: out-of-order migration(s) rejected (current head: 5): 1_a, 3_c — rebase them to a version > 5, or construct the Provider with sqlite.WithOutOfOrder(peng.OutOfOrderWarn) to apply anyway",
+          "migrations": [
+            "1_a",
+            "3_c"
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          },
+          {
+            "name": "c",
+            "version": "3"
+          },
+          {
+            "name": "f",
+            "version": "6"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up",
+      "out_of_order": "warn"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "a",
+          "b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd"
+        ],
+        [
+          "3",
+          "c",
+          "fa4a71571fc2071c8ba7b9fa042ad3267b4f134515497aecc339df06ffd3725d"
+        ],
+        [
+          "5",
+          "head",
+          "645eff3ae061ec8c09dea06875c8c2a62f78dd108894da45e8b5ed297ea9ae7e"
+        ],
+        [
+          "6",
+          "f",
+          "7093dc9b5ab72be674dce94343a82d29a4a05aafe6dd0ad8bbc0821659345be6"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    }
+  ]
+}

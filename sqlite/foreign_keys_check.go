@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -35,7 +36,9 @@ type fkDef struct {
 
 // foreignKeyViolations returns every row PRAGMA foreign_key_check
 // reports, keyed by content. For each reported row it reads the
-// child's foreign key column values by rowid. WITHOUT ROWID tables
+// child's foreign key column values by rowid, selected as rowid,
+// _rowid_ or oid, whichever the table does not declare as a column (see
+// rowidColumnName). WITHOUT ROWID tables
 // report no rowid; their violating rows are found by looking up the
 // foreign key values in the parent directly.
 func foreignKeyViolations(ctx context.Context, tx *sql.Tx) (fkViolations, error) {
@@ -66,6 +69,7 @@ func foreignKeyViolations(ctx context.Context, tx *sql.Tx) (fkViolations, error)
 
 	out := fkViolations{}
 	defs := map[string]map[int64]fkDef{}
+	rowidNames := map[string]string{}              // table -> the name its rowid is selected by
 	withoutRowid := map[[2]string]map[int64]bool{} // (table, parent) -> fkids
 	for _, r := range all {
 		tdefs, ok := defs[r.table]
@@ -87,7 +91,17 @@ func foreignKeyViolations(ctx context.Context, tx *sql.Tx) (fkViolations, error)
 			withoutRowid[k][r.fkid] = true
 			continue
 		}
-		q := "SELECT " + fkQuoteIdents(def.from) + " FROM main." + fkQuoteIdent(r.table) + " WHERE rowid = ?"
+		rowidName, ok := rowidNames[r.table]
+		if !ok {
+			if rowidName, err = rowidColumnName(ctx, tx, r.table); err != nil {
+				return nil, fmt.Errorf("columns of %s: %w", r.table, err)
+			}
+			rowidNames[r.table] = rowidName
+		}
+		if rowidName == "" {
+			return nil, fmt.Errorf("read %s rowid %d: the table declares columns named rowid, _rowid_ and oid, so its rowid cannot be selected", r.table, r.rowid.Int64)
+		}
+		q := "SELECT " + fkValueExprs("", def.from) + " FROM main." + fkQuoteIdent(r.table) + " WHERE " + rowidName + " = ?"
 		vals := make([]any, len(def.from))
 		ptrs := make([]any, len(vals))
 		for i := range vals {
@@ -109,9 +123,28 @@ func foreignKeyViolations(ctx context.Context, tx *sql.Tx) (fkViolations, error)
 	return out, nil
 }
 
+// rowidColumnName returns the first of rowid, _rowid_ and oid that
+// table does not declare as a column (SQLite matches column names
+// case-insensitively, ASCII only, and a declared column hides the
+// rowid alias of the same name), or "" when it declares all three.
+// pragma_table_xinfo also lists hidden and generated columns.
+func rowidColumnName(ctx context.Context, tx *sql.Tx, table string) (string, error) {
+	var name sql.NullString
+	err := tx.QueryRowContext(ctx, rowidNameQuery, table).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return name.String, err
+}
+
+// rowidNameQuery picks the rowid alias a table leaves free; the Rust
+// engine runs the same text (contract 5.7).
+const rowidNameQuery = `SELECT n FROM (SELECT 1 AS o, 'rowid' AS n UNION ALL SELECT 2, '_rowid_' UNION ALL SELECT 3, 'oid') ` +
+	`WHERE NOT EXISTS (SELECT 1 FROM pragma_table_xinfo(?, 'main') WHERE name = n COLLATE NOCASE) ORDER BY o LIMIT 1`
+
 // foreignKeyDefs returns the foreign keys of table by id.
 func foreignKeyDefs(ctx context.Context, tx *sql.Tx, table string) (map[int64]fkDef, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, "from", "to" FROM pragma_foreign_key_list(?) ORDER BY id, seq`, table)
+	rows, err := tx.QueryContext(ctx, `SELECT id, "from", "to" FROM pragma_foreign_key_list(?, 'main') ORDER BY id, seq`, table)
 	if err != nil {
 		return nil, err
 	}
@@ -138,37 +171,36 @@ func foreignKeyDefs(ctx context.Context, tx *sql.Tx, table string) (map[int64]fk
 // WITHOUT ROWID table: child rows whose (non-NULL) key has no match in
 // the parent, or every such row when the parent table is missing.
 func danglingWithoutRowid(ctx context.Context, tx *sql.Tx, table, parent string, fkid int64, def fkDef, out fkViolations) error {
-	to := def.to
-	if hasEmpty(to) {
-		pk, err := primaryKeyColumns(ctx, tx, parent)
-		if err != nil {
-			return err
-		}
-		if len(pk) != len(def.from) {
-			return fmt.Errorf("parent %s has %d primary key column(s), the foreign key has %d", parent, len(pk), len(def.from))
-		}
-		to = pk
-	}
 	var where []string
 	for _, c := range def.from {
 		where = append(where, "c."+fkQuoteIdent(c)+" IS NOT NULL")
 	}
+	// SQLite resolves the REFERENCES name case-insensitively (ASCII), so
+	// "REFERENCES P" names table p.
 	var parentExists int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'table' AND name = ?", parent).Scan(&parentExists); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE", parent).Scan(&parentExists); err != nil {
 		return err
 	}
 	if parentExists > 0 {
+		to := def.to
+		if hasEmpty(to) {
+			pk, err := primaryKeyColumns(ctx, tx, parent)
+			if err != nil {
+				return err
+			}
+			if len(pk) != len(def.from) {
+				return fmt.Errorf("parent %s has %d primary key column(s), the foreign key has %d", parent, len(pk), len(def.from))
+			}
+			to = pk
+		}
 		var match []string
 		for i, c := range def.from {
 			match = append(match, "p."+fkQuoteIdent(to[i])+" = c."+fkQuoteIdent(c))
 		}
 		where = append(where, "NOT EXISTS (SELECT 1 FROM main."+fkQuoteIdent(parent)+" AS p WHERE "+strings.Join(match, " AND ")+")")
 	}
-	cols := make([]string, len(def.from))
-	for i, c := range def.from {
-		cols[i] = "c." + fkQuoteIdent(c)
-	}
-	q := "SELECT " + strings.Join(cols, ", ") + " FROM main." + fkQuoteIdent(table) + " AS c WHERE " + strings.Join(where, " AND ")
+	cols := def.from
+	q := "SELECT " + fkValueExprs("c.", def.from) + " FROM main." + fkQuoteIdent(table) + " AS c WHERE " + strings.Join(where, " AND ")
 	rows, err := tx.QueryContext(ctx, q)
 	if err != nil {
 		return err
@@ -189,7 +221,7 @@ func danglingWithoutRowid(ctx context.Context, tx *sql.Tx, table, parent string,
 }
 
 func primaryKeyColumns(ctx context.Context, tx *sql.Tx, table string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk", table)
+	rows, err := tx.QueryContext(ctx, "SELECT name FROM pragma_table_info(?, 'main') WHERE pk > 0 ORDER BY pk", table)
 	if err != nil {
 		return nil, err
 	}
@@ -308,10 +340,14 @@ func describeViolations(ctx context.Context, tx *sql.Tx, added []fkViolationKey,
 
 func fkQuoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
-func fkQuoteIdents(ss []string) string {
-	q := make([]string, len(ss))
-	for i, s := range ss {
-		q[i] = fkQuoteIdent(s)
+// fkValueExprs selects foreign key columns as `+col`: the unary plus
+// returns the stored value unchanged but has no declared type, so the
+// driver does not turn TEXT in a DATE/DATETIME/TIMESTAMP column into a
+// time.Time. Violation keys and messages then show the stored text.
+func fkValueExprs(prefix string, cols []string) string {
+	q := make([]string, len(cols))
+	for i, c := range cols {
+		q[i] = "+" + prefix + fkQuoteIdent(c)
 	}
 	return strings.Join(q, ", ")
 }

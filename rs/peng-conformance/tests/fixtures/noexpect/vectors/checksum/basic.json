@@ -1,0 +1,9 @@
+{
+  "kind": "checksum",
+  "cases": [
+    {"id": "no-ok", "description": "Matches the response, but has no \"ok\".",
+     "request": {"input_b64": "eA=="},
+     "expect": {"checksum": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}},
+    {"id": "empty-expect", "request": {"input_b64": "eA=="}, "expect": {}}
+  ]
+}

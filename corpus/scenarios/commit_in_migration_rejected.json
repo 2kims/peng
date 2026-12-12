@@ -1,0 +1,64 @@
+{
+  "id": "commit_in_migration_rejected",
+  "description": "Up refuses a migration with COMMIT before running any of it",
+  "platform": "unix",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIG9rIChpZCBJTlRFR0VSKTsK",
+      "op": "write",
+      "path": "m/20260101000001_ok.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBvazsK",
+      "op": "write",
+      "path": "m/20260101000001_ok.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHNuZWFreSAoaWQgSU5URUdFUik7CkNPTU1JVDsKQ1JFQVRFIFRBQkxFIGFmdGVyIChpZCBJTlRFR0VSKTsK",
+      "op": "write",
+      "path": "m/20260101000002_sneaky.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_sneaky.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "ok",
+            "version": "20260101000001"
+          }
+        ],
+        "error": {
+          "category": "validation",
+          "file": "m/20260101000002_sneaky.up.sql",
+          "line": 2,
+          "message": "apply 20260101000002_sneaky: m/20260101000002_sneaky.up.sql:2: COMMIT is not allowed in a migration: peng runs every migration in its own transaction (with its bookkeeping row); remove the transaction control",
+          "what": "COMMIT"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "sneaky"
+    },
+    {
+      "op": "assert",
+      "table_absent": "after"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "ok",
+          "1b35a27ed5903d2cb42bfeb491ae8299ccd986e2369d961fb5366ef75a9cf439"
+        ]
+      ],
+      "op": "assert"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "id": "down_validation_rejected",
+  "description": "the down body is validated too",
+  "platform": "unix",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwpWQUNVVU07Cg==",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "validation",
+          "file": "m/1_a.down.sql",
+          "line": 2,
+          "message": "revert 1_a: m/1_a.down.sql:2: VACUUM is not allowed in a migration: VACUUM cannot run inside a transaction",
+          "what": "VACUUM"
+        },
+        "ok": false
+      },
+      "op": "down"
+    },
+    {
+      "op": "assert",
+      "table_exists": "a"
+    }
+  ]
+}

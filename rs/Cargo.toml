@@ -1,0 +1,66 @@
+# Rust port of peng's SQLite migration engine. Coordinator-owned (plan
+# section 4): workers ask before changing anything here.
+[workspace]
+resolver = "3"
+members = [
+    "peng-core",
+    "peng-sqlite",
+    "peng-report",
+    "peng-migrate",
+    "peng-embed",
+    "peng-node",
+    "peng-conformance",
+]
+exclude = ["spike"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "Apache-2.0"
+repository = "https://github.com/2kims/peng"
+publish = false
+
+[workspace.dependencies]
+peng-core = { path = "peng-core" }
+peng-sqlite = { path = "peng-sqlite" }
+peng-report = { path = "peng-report" }
+peng-migrate = { path = "peng-migrate" }
+peng-embed = { path = "peng-embed" }
+# D-R1: rusqlite =0.43.0 uses libsqlite3-sys =0.40.0, which bundles SQLite
+# 3.54.1, the version modernc.org/sqlite v1.64.0 embeds. D-R2: compile
+# options come from LIBSQLITE3_FLAGS in .cargo/config.toml.
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled"] }
+libsqlite3-sys = { version = "=0.40.0", default-features = false, features = ["bundled"] }
+sha2 = { version = "0.11", default-features = false }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+napi = { version = "3", default-features = false, features = ["napi6", "serde-json"] }
+napi-derive = "3"
+napi-build = "2"
+proptest = "1"
+tempfile = "3"
+# SIGINT for peng-migrate (contract 1: an interrupted run prints JSON with
+# category cancelled). 3.4: nix/windows-sys only; 3.5 adds objc2 on Apple.
+ctrlc = "=3.4.7"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+# Size discipline (plan 2.3): the CLI budget is 1.5 MB stripped.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The Node add-on keeps unwinding so napi can turn a panic into a JS error.
+[profile.release-node]
+inherits = "release"
+panic = "unwind"

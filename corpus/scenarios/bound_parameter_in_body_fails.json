@@ -1,0 +1,64 @@
+{
+  "id": "bound_parameter_in_body_fails",
+  "description": "a statement with a bound parameter fails with the driver's text (category sql, no sqlite_code) and rolls the body back",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQgKGlkIElOVEVHRVIpOwpJTlNFUlQgSU5UTyB0IFZBTFVFUyAoPyk7Cg==",
+      "op": "write",
+      "path": "m/1_param.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_param.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "param",
+          "version": "1"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "t"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQgKGlkIElOVEVHRVIpOwpJTlNFUlQgSU5UTyB0IFZBTFVFUyAoOngpOwo=",
+      "op": "write",
+      "path": "m/1_param.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_param.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "param",
+          "version": "1"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "t"
+    },
+    {
+      "bookkeeping_rows": [],
+      "op": "assert"
+    }
+  ]
+}

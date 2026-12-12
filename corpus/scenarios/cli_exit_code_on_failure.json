@@ -1,0 +1,48 @@
+{
+  "id": "cli_exit_code_on_failure",
+  "description": "a failed operation exits 1 with ok false",
+  "steps": [
+    {
+      "body_b64": "U0VMRUNUICogRlJPTSBtaXNzaW5nX3RhYmxlOwo=",
+      "op": "write",
+      "path": "m/1_bad.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/1_bad.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "bad",
+          "sqlite_code": "SQLITE_ERROR",
+          "sqlite_message": "no such table: missing_table",
+          "version": "1"
+        },
+        "exit": 1,
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "exit": 0,
+        "migrations": [
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "1272ea8237bd5093e699c9f9d31b3e45d044a3823d54ebf13d6b900c3221b97f",
+            "name": "bad",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

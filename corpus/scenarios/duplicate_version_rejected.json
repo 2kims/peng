@@ -1,0 +1,76 @@
+{
+  "id": "duplicate_version_rejected",
+  "description": "two migrations sharing a version fail Up after the database and tables exist",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHVzZXJzIChpZCBJTlRFR0VSKTsK",
+      "op": "write",
+      "path": "m/1_users.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB1c2VyczsK",
+      "op": "write",
+      "path": "m/1_users.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGFjY291bnRzIChpZCBJTlRFR0VSKTsK",
+      "op": "write",
+      "path": "m/1_accounts.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhY2NvdW50czsK",
+      "op": "write",
+      "path": "m/1_accounts.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "migration_pair",
+          "message": "migrations 1_accounts and 1_users share version 1 (every migration needs its own version)",
+          "name": "accounts",
+          "other_name": "users",
+          "version": "1"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_exists": "peng_migrations"
+    },
+    {
+      "op": "assert",
+      "table_absent": "users"
+    },
+    {
+      "op": "assert",
+      "table_absent": "accounts"
+    },
+    {
+      "bookkeeping_rows": [],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migrations 1_accounts and 1_users share version 1 (every migration needs its own version)"
+        },
+        "ok": false
+      },
+      "op": "status"
+    },
+    {
+      "expect": {
+        "error": {
+          "category": "migration_pair",
+          "message": "migrations 1_accounts and 1_users share version 1 (every migration needs its own version)"
+        },
+        "ok": false
+      },
+      "op": "drift"
+    }
+  ]
+}

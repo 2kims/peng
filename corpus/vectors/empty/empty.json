@@ -1,0 +1,280 @@
+{
+  "kind": "empty",
+  "cases": [
+    {
+      "id": "empty-string",
+      "description": "\"\"",
+      "request": {
+        "input_b64": ""
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "newline",
+      "description": "\"\\n\"",
+      "request": {
+        "input_b64": "Cg=="
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "comment-and-blank",
+      "description": "\"-- nothing here yet\\n\\n\"",
+      "request": {
+        "input_b64": "LS0gbm90aGluZyBoZXJlIHlldAoK"
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "spaces-and-tabs",
+      "description": "\"   \\n\\t\\n\"",
+      "request": {
+        "input_b64": "ICAgCgkK"
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "two-comments",
+      "description": "\"-- a\\n--b\"",
+      "request": {
+        "input_b64": "LS0gYQotLWI="
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "dashes-only",
+      "description": "\"--\"",
+      "request": {
+        "input_b64": "LS0="
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "crlf-comments",
+      "description": "\"-- c\\r\\n-- d\\r\\n\"",
+      "request": {
+        "input_b64": "LS0gYw0KLS0gZA0K"
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "vertical-tab-form-feed",
+      "description": "\"\\v\\f\"",
+      "request": {
+        "input_b64": "Cww="
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "cr-only",
+      "description": "\"\\r\"",
+      "request": {
+        "input_b64": "DQ=="
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "indented-comment",
+      "description": "\"    -- indented\\n\"",
+      "request": {
+        "input_b64": "ICAgIC0tIGluZGVudGVkCg=="
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "directive-only",
+      "description": "a file with only the directive is empty: \"-- peng:foreign_keys off\\n\"",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCg=="
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "nbsp-is-space",
+      "description": "lines are trimmed with Unicode white space rules: \"\\u00a0\\n\"",
+      "request": {
+        "input_b64": "wqAK"
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "ideographic-space",
+      "description": "U+3000 is white space: \"\\u3000-- x\\n\"",
+      "request": {
+        "input_b64": "44CALS0geAo="
+      },
+      "expect": {
+        "empty": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "select",
+      "description": "\"SELECT 1;\"",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7"
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "block-comment-only",
+      "description": "a block comment is not empty: \"/* only */\"",
+      "request": {
+        "input_b64": "Lyogb25seSAqLw=="
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "block-comment-after-line-comment",
+      "description": "\"-- a\\n/* b */\\n\"",
+      "request": {
+        "input_b64": "LS0gYQovKiBiICovCg=="
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "bom-only",
+      "description": "a BOM is not white space: \"\\ufeff\"",
+      "request": {
+        "input_b64": "77u/"
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "bom-then-comment",
+      "description": "\"\\ufeff-- c\"",
+      "request": {
+        "input_b64": "77u/LS0gYw=="
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "semicolon",
+      "description": "\";\"",
+      "request": {
+        "input_b64": "Ow=="
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "single-dash",
+      "description": "\"- - x\"",
+      "request": {
+        "input_b64": "LSAtIHg="
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "comment-then-semicolon",
+      "description": "\"-- c\\n;\"",
+      "request": {
+        "input_b64": "LS0gYwo7"
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "hash-comment",
+      "description": "\"# comment\"",
+      "request": {
+        "input_b64": "IyBjb21tZW50"
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "zero-width-space",
+      "description": "U+200B is not white space: \"\\u200b\"",
+      "request": {
+        "input_b64": "4oCL"
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "invalid-utf8",
+      "description": "\"\\xff\"",
+      "request": {
+        "input_b64": "/w=="
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "nul",
+      "description": "\"\\x00\"",
+      "request": {
+        "input_b64": "AA=="
+      },
+      "expect": {
+        "empty": false,
+        "ok": true
+      }
+    }
+  ]
+}

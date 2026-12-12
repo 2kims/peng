@@ -1,0 +1,49 @@
+{
+  "id": "trigger_with_case_end_applies",
+  "description": "a trigger body with CASE ... END applies and fires",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIHYgVEVYVCwgImVuZCIgSU5URUdFUik7CkNSRUFURSBUQUJMRSBsb2cgKG1zZyBURVhUKTsKQ1JFQVRFIFRSSUdHRVIgdF9haSBBRlRFUiBJTlNFUlQgT04gdApCRUdJTgogIElOU0VSVCBJTlRPIGxvZyAobXNnKSBWQUxVRVMgKENBU0UgV0hFTiBuZXcudiBJUyBOVUxMIFRIRU4gJ251bGwnIEVMU0UgJ3NldCcgRU5EKTsKICBVUERBVEUgdCBTRVQgImVuZCIgPSBDQVNFIG5ldy52IFdIRU4gJ2EnIFRIRU4gMSBFTFNFIDIgRU5EIFdIRVJFIGlkID0gbmV3LmlkOwpFTkQ7CklOU0VSVCBJTlRPIHQgKHYpIFZBTFVFUyAoJ2EnKTsKSU5TRVJUIElOVE8gdCAodikgVkFMVUVTIChOVUxMKTsK",
+      "op": "write",
+      "path": "m/1_trigger.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSB0OwpEUk9QIFRBQkxFIGxvZzsK",
+      "op": "write",
+      "path": "m/1_trigger.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "trigger",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 2,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gbG9nIFdIRVJFIG1zZyBJTiAoJ3NldCcsICdudWxsJyk="
+      }
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 3,
+        "sql_b64": "U0VMRUNUIFNVTSgiZW5kIikgRlJPTSB0"
+      }
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gc3FsaXRlX3NjaGVtYSBXSEVSRSB0eXBlID0gJ3RyaWdnZXInIEFORCBuYW1lID0gJ3RfYWkn"
+      }
+    }
+  ]
+}

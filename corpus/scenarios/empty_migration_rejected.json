@@ -1,0 +1,32 @@
+{
+  "id": "empty_migration_rejected",
+  "description": "an up file with only comments and blank lines is an error",
+  "steps": [
+    {
+      "body_b64": "LS0gbm90aGluZyBoZXJlIHlldAoK",
+      "op": "write",
+      "path": "m/20260101000001_empty.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_empty.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "empty_migration",
+          "file": "m/20260101000001_empty.up.sql",
+          "message": "apply 20260101000001_empty: m/20260101000001_empty.up.sql is empty — add SQL or `SELECT 1;` for a deliberate no-op"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "bookkeeping_rows": [],
+      "op": "assert"
+    }
+  ]
+}

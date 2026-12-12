@@ -5,7 +5,9 @@
 forbidden:
   - ".agents/**"
   - ".github/**"
-  - "internal/tools/**"
+  - "internal/tools/verifytask/**"
+  - "internal/tools/sqliteinfo/**"
+  - "internal/tools/lockprobe/**"
   - "internal/baseline/**"
   - "internal/integtest/**"
   - "internal/conformance/harness.go"
@@ -14,18 +16,58 @@ forbidden:
   - "seed.go"
   - "config.go"
   - "sqlite/dsn.go"
+  - "oracle_export.go"
+  - "sqlite/oracle_export.go"
   - "pg/sqlrunner.go"
   - "go.mod"
   - "go.sum"
   - "CHANGELOG.md"
   - "docs/sqlite-design-WIP.md"
+  - "docs/rust-compat-contract.md"
+  - "docs/rust-engine-plan-WIP.md"
+  - ".gitattributes"
+  - "rs/Cargo.toml"
+  - "rs/*/Cargo.toml"
+  - "rs/*/build.rs"
+  - "rs/rust-toolchain.toml"
+  - "rs/.config/**"
+  - "rs/.cargo/**"
+  - "rs/deny.toml"
+  - "rs/deps*.allow"
+  - "rs/mutants.allow"
+  - "rs/size-budgets.toml"
+  - "rs/sqlite-options.allow"
+  - "rs/schema/**"
+  - "rs/spike/**"
+  - "rs/node-shim/**"
+  - "rs/peng-node/index.d.ts"
+  - "rs/peng-report/**"
+  - "rs/peng-core/src/lib.rs"
+  - "rs/peng-core/src/error.rs"
+  - "rs/peng-core/src/types.rs"
+  - "rs/peng-core/src/faults.rs"
+  - "rs/peng-core/src/utf8.rs"
+  - "rs/peng-sqlite/src/lib.rs"
+  - "rs/peng-conformance/src/lib.rs"
+  - "rs/peng-conformance/src/canonical.rs"
+  - "rs/peng-conformance/src/engine.rs"
+  - "corpus/README.md"
+  - "corpus/schema/**"
+  - "corpus/divergences.yaml"
+  - "internal/difftest/normalize.go"
+  - "internal/difftest/ledger.go"
 
 must_pass:
+  - "cd rs && cargo fmt --check"
+  - "cd rs && cargo clippy --locked --workspace --all-targets -- -D warnings"
+  - "cd rs && cargo clippy --locked --workspace --all-targets --features peng-migrate/faults -- -D warnings"
+  - "cd rs && RUSTDOCFLAGS=-Dwarnings cargo doc --locked --workspace --no-deps"
   - "go build ./..."
   - "CGO_ENABLED=0 go build ./..."
   - "GOOS=windows go build ./..."
-  - "go vet ./... && go vet -tags=integration ./..."
-  - "golangci-lint run"
+  - "go build -tags=pengoracle ./..."
+  - "go vet ./... && go vet -tags=integration ./... && go vet -tags=pengoracle ./..."
+  - "golangci-lint run && golangci-lint run --build-tags pengoracle"
   - "! go list -deps ./... | grep -q 'mattn/go-sqlite3'"
 
 go_test:
@@ -43,11 +85,38 @@ apidiff:
   - "github.com/2kims/peng/generator"
   - "github.com/2kims/peng/sqlite"
 
-# The Postgres baseline snapshots must run and pass for every task.
-required_tests:
-  - 'internal/baseline\.TestBaseline_InitTree$'
-  - 'internal/baseline\.TestBaseline_Scaffolds$'
-  - 'internal/baseline\.TestBaseline_SqlcConfig$'
-  - 'internal/baseline\.TestBaseline_SeedRunnerDispatcher$'
-  - 'internal/baseline\.TestBaseline_MCPToolList$'
-  - 'internal/baseline\.TestBaseline_ServerQueryAndInfo$'
+# The Postgres baseline snapshots (internal/baseline) are required by the
+# contracts of tasks that change Go code (R-O, R-c, R-d); Rust-only tasks
+# skip the Go tests (verifytask --tier, "go tests skipped").
+
+# ---- Rust engine port (R-0 freeze, 2026-12-10) ----
+# The rs/ and corpus/ entries in forbidden above are frozen by the
+# coordinator in R-0 (plan section 4).
+# Rust defaults. Every Rust task runs the whole workspace's tests, clippy
+# with warnings denied, rustfmt, the release build and the dependency
+# allowlist for the shipped crates.
+cargo_test:
+  - name: workspace
+    dir: rs
+    args: ["--workspace"]
+unsafe_allow: []
+deps_allow_file: rs/deps.allow
+deps_crates: [peng-core, peng-sqlite, peng-report, peng-migrate]
+
+# Digest parity: tasks set `kinds`; the commands are fixed here. The Go
+# runner (R-c) and the Rust runner (R-m) print corpus/README.md digests.
+corpus_digest:
+  go_cmd: "go run -tags=pengoracle ./internal/tools/corpusdigest -kinds {kinds}"
+  rust_cmd: "cd rs && cargo build -q --locked -p peng-migrate -p peng-conformance && target/debug/peng-conformance digest --engine cmd:target/debug/peng-migrate --corpus ../corpus --kinds {kinds}"
+
+# Planted faults (peng_core::faults): tasks set `names`; exit 0 = all caught.
+canary_mutants:
+  cmd: "cd rs && cargo build -q --locked -p peng-migrate --features faults --target-dir target/faults && cargo build -q --locked -p peng-conformance && target/debug/peng-conformance mutants --engine cmd:target/faults/debug/peng-migrate --corpus ../corpus --faults {names}"
+
+# Files where no cargo-mutants mutant may survive (slow tier) unless listed
+# in rs/mutants.allow.
+mutants_zero_miss:
+  - "rs/peng-core/src/validate/**"
+  - "rs/peng-core/src/directive.rs"
+  - "rs/peng-core/src/empty.rs"
+  - "rs/peng-sqlite/src/lock.rs"

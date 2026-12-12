@@ -1,0 +1,19 @@
+[package]
+name = "sqlite-info"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Standalone spike (R-S0); not a member of the rs/ workspace.
+[workspace]
+
+[dependencies]
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+libsqlite3-sys = { version = "=0.40.0", features = ["bundled"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

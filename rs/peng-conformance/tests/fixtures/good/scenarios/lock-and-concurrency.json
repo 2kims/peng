@@ -1,0 +1,16 @@
+{
+  "id": "lock-and-concurrency",
+  "steps": [
+    {"op": "mkdir", "path": "db"},
+    {"op": "exec_sql", "sql_b64": "Q1JFQVRFIFRBQkxFIHByZSh5KTsgSU5TRVJUIElOVE8gcHJlIFZBTFVFUyAoNyk7"},
+    {"op": "assert", "query_int": {"sql_b64": "U0VMRUNUIHkgRlJPTSBwcmU=", "equals": 7}},
+    {"op": "write", "path": "m/1_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIHQoeCk7"},
+    {"op": "write", "path": "m/1_a.down.sql", "body_b64": "RFJPUCBUQUJMRSB0Ow=="},
+    {"op": "hold_lock", "ms": 300},
+    {"op": "up", "expect": {"ok": true, "applied": [{"version": "1", "name": "a"}]}},
+    {"op": "write", "path": "m/2_b.up.sql", "body_b64": "SU5TRVJUIElOVE8gdCBWQUxVRVMgKDEpOw=="},
+    {"op": "write", "path": "m/2_b.down.sql", "body_b64": "REVMRVRFIEZST00gdDs="},
+    {"op": "concurrent_up", "n": 4, "expect_total_applied": 1},
+    {"op": "assert", "query_int": {"sql_b64": "U0VMRUNUIGNvdW50KCopIEZST00gdA==", "equals": 1}}
+  ]
+}

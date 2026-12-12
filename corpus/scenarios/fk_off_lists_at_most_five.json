@@ -1,0 +1,87 @@
+{
+  "id": "fk_off_lists_at_most_five",
+  "description": "at most five violations are listed, sorted; more counts the rest",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGF1dGhvcnMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIG9yZyBURVhULCBVTklRVUUgKGlkLCBvcmcpKTsKQ1JFQVRFIFRBQkxFIGJvb2tzIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZLCBhdXRob3JfaWQgSU5URUdFUiwgb3JnIFRFWFQsIEZPUkVJR04gS0VZIChhdXRob3JfaWQsIG9yZykgUkVGRVJFTkNFUyBhdXRob3JzIChpZCwgb3JnKSk7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCklOU0VSVCBJTlRPIGJvb2tzIChhdXRob3JfaWQsIG9yZykgVkFMVUVTICgxMDEsICdhY21lJyk7CklOU0VSVCBJTlRPIGJvb2tzIChhdXRob3JfaWQsIG9yZykgVkFMVUVTICgxMDIsICdhY21lJyk7CklOU0VSVCBJTlRPIGJvb2tzIChhdXRob3JfaWQsIG9yZykgVkFMVUVTICgxMDMsICdhY21lJyk7CklOU0VSVCBJTlRPIGJvb2tzIChhdXRob3JfaWQsIG9yZykgVkFMVUVTICgxMDQsICdhY21lJyk7CklOU0VSVCBJTlRPIGJvb2tzIChhdXRob3JfaWQsIG9yZykgVkFMVUVTICgxMDUsICdhY21lJyk7CklOU0VSVCBJTlRPIGJvb2tzIChhdXRob3JfaWQsIG9yZykgVkFMVUVTICgxMDYsICdhY21lJyk7CklOU0VSVCBJTlRPIGJvb2tzIChhdXRob3JfaWQsIG9yZykgVkFMVUVTICgxMDcsICdhY21lJyk7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_many_orphans.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_many_orphans.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/20260101000002_many_orphans.up.sql",
+          "more": 2,
+          "violations": [
+            {
+              "columns": "author_id, org",
+              "new_rows": 1,
+              "parent": "authors",
+              "table": "books",
+              "values": "(101, \"acme\")"
+            },
+            {
+              "columns": "author_id, org",
+              "new_rows": 1,
+              "parent": "authors",
+              "table": "books",
+              "values": "(102, \"acme\")"
+            },
+            {
+              "columns": "author_id, org",
+              "new_rows": 1,
+              "parent": "authors",
+              "table": "books",
+              "values": "(103, \"acme\")"
+            },
+            {
+              "columns": "author_id, org",
+              "new_rows": 1,
+              "parent": "authors",
+              "table": "books",
+              "values": "(104, \"acme\")"
+            },
+            {
+              "columns": "author_id, org",
+              "new_rows": 1,
+              "parent": "authors",
+              "table": "books",
+              "values": "(105, \"acme\")"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gYm9va3M="
+      }
+    }
+  ]
+}

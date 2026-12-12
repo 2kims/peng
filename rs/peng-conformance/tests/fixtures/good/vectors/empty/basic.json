@@ -1,0 +1,7 @@
+{
+  "kind": "empty",
+  "cases": [
+    {"id": "comment-only", "request": {"input_b64": "LS0geAo="}, "expect": {"ok": true, "empty": true}},
+    {"id": "select", "request": {"input_b64": "U0VMRUNUIDE7"}, "expect": {"ok": true, "empty": false}}
+  ]
+}

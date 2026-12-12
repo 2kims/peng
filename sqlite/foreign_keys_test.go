@@ -461,6 +461,33 @@ func TestUp_ForeignKeysOffAffinityChangeKeepsOrphanKey(t *testing.T) {
 	}
 }
 
+// A TEXT key in a DATE-typed column is reported as the stored text, not
+// as the time.Time the driver would scan it into.
+func TestUp_ForeignKeysOffDateColumnKeyIsStoredText(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema",
+		"CREATE TABLE days (d DATE PRIMARY KEY);\n"+
+			"CREATE TABLE events (id INTEGER PRIMARY KEY, d DATE REFERENCES days (d));\n"+
+			"INSERT INTO days VALUES ('2026-01-01');\n"+
+			"INSERT INTO events (d) VALUES ('2026-01-01');\n",
+		"SELECT 1;\n")
+	e.writeMigration(v2, "more_events",
+		ForeignKeysOffDirective+"\n"+
+			"INSERT INTO events (d) VALUES ('2026-03-03');\n",
+		"SELECT 1;\n")
+	p := e.singleConnProvider()
+	_, err := p.Up(testCtx(t))
+	if err == nil {
+		t.Fatal("Up accepted a migration that left an orphan date key")
+	}
+	if !strings.Contains(err.Error(), `events(d) = ("2026-03-03")`) {
+		t.Fatalf("error %q does not show the stored text key", err)
+	}
+	if strings.Contains(err.Error(), "UTC") {
+		t.Fatalf("error %q shows a converted time", err)
+	}
+}
+
 func TestEncodeFKValues(t *testing.T) {
 	for _, tc := range []struct {
 		vals []any
@@ -572,5 +599,47 @@ func TestUp_ForeignKeysOffWithoutRowidTable(t *testing.T) {
 	}
 	if n := e.queryInt(e.helperDB(), "SELECT COUNT(*) FROM tags WHERE author_id = 777"); n != 1 {
 		t.Fatal("not rolled back")
+	}
+}
+
+// SQLite resolves REFERENCES names case-insensitively; a valid row in a
+// WITHOUT ROWID child of "REFERENCES P" with table p is not a violation.
+func TestUp_ForeignKeysOffWithoutRowidParentNameCase(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema",
+		"CREATE TABLE p (a INTEGER PRIMARY KEY);\n"+
+			"CREATE TABLE w (k TEXT PRIMARY KEY, x REFERENCES P (a)) WITHOUT ROWID;\n"+
+			"INSERT INTO p VALUES (1);\n",
+		"SELECT 1;\n")
+	p := e.singleConnProvider()
+	if _, err := p.Up(testCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	// A pre-existing orphan makes foreign_key_check report w, which sends
+	// the check down the WITHOUT ROWID re-derivation.
+	e.insertOrphans("INSERT INTO w VALUES ('orphan', 99)")
+	e.writeMigration(v2, "valid_row",
+		ForeignKeysOffDirective+"\n"+
+			"INSERT INTO w VALUES ('ok', 1);\n",
+		"SELECT 1;\n")
+	if _, err := p.Up(testCtx(t)); err != nil {
+		t.Fatalf("Up rejected a valid row: %v", err)
+	}
+}
+
+// A WITHOUT ROWID child whose FK names a missing parent without columns:
+// every non-NULL row is a violation (contract 5.7), not an error.
+func TestUp_ForeignKeysOffWithoutRowidMissingParentImplicitKey(t *testing.T) {
+	e := newTestEnv(t)
+	e.writeMigration(v1, "schema",
+		"CREATE TABLE w2 (k TEXT PRIMARY KEY, x REFERENCES gone) WITHOUT ROWID;\n",
+		"SELECT 1;\n")
+	e.writeMigration(v2, "orphan",
+		ForeignKeysOffDirective+"\n"+
+			"INSERT INTO w2 VALUES ('a', 5);\n",
+		"SELECT 1;\n")
+	_, err := e.singleConnProvider().Up(testCtx(t))
+	if err == nil || !strings.Contains(err.Error(), "left new foreign key violation(s): w2(x) = (5) → gone") {
+		t.Fatalf("got %v, want a violation of w2(x) = (5) → gone", err)
 	}
 }

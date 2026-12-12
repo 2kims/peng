@@ -1,0 +1,17 @@
+# Coordinator-owned. Compile-option entries that may differ between the Go
+# engine (modernc.org/sqlite) and the Rust engine (rusqlite bundled). Every
+# other entry of PRAGMA compile_options must match exactly (D-R2, parity),
+# and sqlite_version() must be equal (D-R1: rusqlite =0.43.0 bundles 3.54.1).
+#
+# Platform and build artefacts; no SQL-visible effect:
+ignore COMPILER            # compiler name and version
+ignore DISABLE_INTRINSIC   # modernc's C-to-Go translation
+ignore MUTEX_NOOP          # modernc: Go-level locking
+ignore MUTEX_PTHREADS      # Rust: native mutexes
+ignore MUTEX_W32           # Rust on Windows
+ignore HAVE_ISNAN          # libc probe
+ignore ATOMIC_INTRINSICS   # compiler builtin probe
+# Extension loading cannot be used from SQL in either engine (modernc cannot
+# load native code; load_extension() is off unless the C API enables it).
+# Rust omits it to shrink the binary.
+ignore OMIT_LOAD_EXTENSION

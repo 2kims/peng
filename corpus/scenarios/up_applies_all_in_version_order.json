@@ -1,0 +1,123 @@
+{
+  "id": "up_applies_all_in_version_order",
+  "description": "files written in reverse; each migration logs its position",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGJvb2tzIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZLCBhdXRob3JfaWQgSU5URUdFUiBOT1QgTlVMTCBSRUZFUkVOQ0VTIGF1dGhvcnMgKGlkKSk7CklOU0VSVCBJTlRPIGFwcGx5X2xvZyAoc2VxLCB2ZXJzaW9uKSBWQUxVRVMgKChTRUxFQ1QgQ09VTlQoKikgRlJPTSBhcHBseV9sb2cpICsgMSwgJ3YzJyk7Cg==",
+      "op": "write",
+      "path": "m/20260101000003_add_books.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBib29rczsK",
+      "op": "write",
+      "path": "m/20260101000003_add_books.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGF1dGhvcnMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIG5hbWUgVEVYVCBOT1QgTlVMTCk7CklOU0VSVCBJTlRPIGFwcGx5X2xvZyAoc2VxLCB2ZXJzaW9uKSBWQUxVRVMgKChTRUxFQ1QgQ09VTlQoKikgRlJPTSBhcHBseV9sb2cpICsgMSwgJ3YyJyk7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_add_authors.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhdXRob3JzOwo=",
+      "op": "write",
+      "path": "m/20260101000002_add_authors.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGFwcGx5X2xvZyAoc2VxIElOVEVHRVIgTk9UIE5VTEwsIHZlcnNpb24gVEVYVCBOT1QgTlVMTCk7CklOU0VSVCBJTlRPIGFwcGx5X2xvZyAoc2VxLCB2ZXJzaW9uKSBWQUxVRVMgKDEsICd2MScpOwo=",
+      "op": "write",
+      "path": "m/20260101000001_create_log.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhcHBseV9sb2c7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_create_log.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "create_log",
+            "version": "20260101000001"
+          },
+          {
+            "name": "add_authors",
+            "version": "20260101000002"
+          },
+          {
+            "name": "add_books",
+            "version": "20260101000003"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 3,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gYXBwbHlfbG9nIFdIRVJFICh2ZXJzaW9uLCBzZXEpIElOIChWQUxVRVMgKCd2MScsIDEpLCAoJ3YyJywgMiksICgndjMnLCAzKSk="
+      }
+    },
+    {
+      "op": "assert",
+      "table_exists": "authors"
+    },
+    {
+      "op": "assert",
+      "table_exists": "books"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101000001",
+          "create_log",
+          "f5b39aeba360090d3ef0ffdaf63ad4bf6f1a79300b33860448d6c23cf7442807"
+        ],
+        [
+          "20260101000002",
+          "add_authors",
+          "84c0dc16a73b33d43f25c3952e3a1bb96b342ec6a8dcfbae89e92050b451df0e"
+        ],
+        [
+          "20260101000003",
+          "add_books",
+          "7ff6d5062ac8c763209fd1843bad8fe4da3beb4cca1918ce62a66a1fad2b4d83"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "f5b39aeba360090d3ef0ffdaf63ad4bf6f1a79300b33860448d6c23cf7442807",
+            "current_checksum": "f5b39aeba360090d3ef0ffdaf63ad4bf6f1a79300b33860448d6c23cf7442807",
+            "name": "create_log",
+            "version": "20260101000001"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "84c0dc16a73b33d43f25c3952e3a1bb96b342ec6a8dcfbae89e92050b451df0e",
+            "current_checksum": "84c0dc16a73b33d43f25c3952e3a1bb96b342ec6a8dcfbae89e92050b451df0e",
+            "name": "add_authors",
+            "version": "20260101000002"
+          },
+          {
+            "applied": true,
+            "applied_at": "$TS",
+            "applied_checksum": "7ff6d5062ac8c763209fd1843bad8fe4da3beb4cca1918ce62a66a1fad2b4d83",
+            "current_checksum": "7ff6d5062ac8c763209fd1843bad8fe4da3beb4cca1918ce62a66a1fad2b4d83",
+            "name": "add_books",
+            "version": "20260101000003"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

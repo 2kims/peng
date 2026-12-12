@@ -1,0 +1,69 @@
+{
+  "id": "failing_migration_leaves_nothing",
+  "description": "a migration failing at runtime partway leaves no table, rows or bookkeeping row",
+  "steps": [
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIGV4aXN0aW5nIChsYWJlbCBURVhUIE5PVCBOVUxMKTs="
+    },
+    {
+      "body_b64": "SU5TRVJUIElOVE8gZXhpc3RpbmcgKGxhYmVsKSBWQUxVRVMgKCdmcm9tIHRoZSBmYWlsZWQgbWlncmF0aW9uJyk7CkNSRUFURSBUQUJMRSBoYWxmX2RvbmUgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpJTlNFUlQgSU5UTyBoYWxmX2RvbmUgKGlkKSBWQUxVRVMgKDEpOwpJTlNFUlQgSU5UTyBoYWxmX2RvbmUgKGlkKSBWQUxVRVMgKDEpOwo=",
+      "op": "write",
+      "path": "m/20260101000001_half_done.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBoYWxmX2RvbmU7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_half_done.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "sql",
+          "direction": "up",
+          "name": "half_done",
+          "sqlite_code": "SQLITE_CONSTRAINT_PRIMARYKEY",
+          "sqlite_message": "UNIQUE constraint failed: half_done.id",
+          "version": "20260101000001"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "half_done"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gZXhpc3Rpbmc="
+      }
+    },
+    {
+      "bookkeeping_rows": [],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "migrations": [
+          {
+            "applied": false,
+            "applied_checksum": "",
+            "current_checksum": "07e7724ffa7d5c6c7d1359dcfde2868b5625ece63fdc9ecd67cb2b4dcd0e14a1",
+            "name": "half_done",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "status"
+    }
+  ]
+}

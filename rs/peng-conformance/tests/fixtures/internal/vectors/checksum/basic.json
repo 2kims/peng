@@ -1,0 +1,8 @@
+{
+  "kind": "checksum",
+  "cases": [
+    {"id": "expects-internal", "description": "Expectations that match an internal error still fail.",
+     "request": {"input_b64": "eA=="},
+     "expect": {"ok": false, "error": {"category": "internal"}}}
+  ]
+}
