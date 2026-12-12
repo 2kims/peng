@@ -134,24 +134,30 @@ fn through<'a>(all: &'a [Migration], v: &str) -> Result<Vec<&'a Migration>, Erro
 }
 
 /// The version of the migration whose counter is `n`, after checking that
-/// every version is a counter, that their byte order (the order up applies
+/// the versions are counters, that their byte order (the order up applies
 /// them in) is their numeric order, and that those up to `n` are exactly
-/// 1..n (Go `counterVersion`).
+/// 1..n. Versions after counter `n` that are not 32-bit counters (a
+/// project that moved on to timestamps) end the list: they are above `n`
+/// and never adopted (Go `counterVersion`).
 fn counter_version(all: &[Migration], n: i64) -> Result<&str, Error> {
     let mut counters = Vec::with_capacity(all.len());
     let mut highest: Option<usize> = None;
     for (i, x) in all.iter().enumerate() {
         let digits = x.version.trim_start_matches('0');
-        let c = if digits.is_empty() {
-            0
+        let parsed = if digits.is_empty() {
+            Some(0)
         } else {
-            digits.parse::<i32>().map(i64::from).map_err(|_| {
-                usage(format!(
-                    "migration {v}_{name} has version {v}, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …",
-                    v = x.version,
-                    name = x.name
-                ))
-            })?
+            digits.parse::<i32>().ok().map(i64::from)
+        };
+        if parsed.is_none() && highest.is_some_and(|h| counters[h] >= n) {
+            break;
+        }
+        let Some(c) = parsed else {
+            return Err(usage(format!(
+                "migration {v}_{name} has version {v}, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …",
+                v = x.version,
+                name = x.name
+            )));
         };
         // Up applies migrations in byte order (contract 5.2): it must be
         // the numeric order, or up would run them out of counter order.
@@ -244,6 +250,22 @@ mod tests {
     fn the_counter_version_is_the_migration_with_counter_n() {
         let all = [m("0001", "a"), m("0002", "b"), m("0003", "c")];
         assert_eq!(counter_version(&all, 2).unwrap(), "0002");
+    }
+
+    // A version too large for a counter ends the list once counter N has
+    // been read (a counter project that moved on to timestamps); before
+    // that it is refused.
+    #[test]
+    fn a_timestamp_after_counter_n_ends_the_list() {
+        let all = [m("0001", "a"), m("0002", "b"), m("20261211120000", "c")];
+        assert_eq!(counter_version(&all, 2).unwrap(), "0002");
+        assert_eq!(counter_version(&all, 1).unwrap(), "0001");
+        let e = counter_version(&all, 3).unwrap_err();
+        assert!(
+            e.message.contains("20261211120000_c has version 20261211120000, which does not fit in a 32-bit signed integer"),
+            "{}",
+            e.message
+        );
     }
 
     // Through compares bytes, not integers, and needs an exact version.

@@ -193,11 +193,13 @@ func adoptThrough(all []peng.Migration, v string) ([]peng.Migration, error) {
 }
 
 // counterVersion returns the version of the migration whose counter is
-// n, after checking that every version is a counter, that their byte
+// n, after checking that the versions are counters, that their byte
 // order (the order Up applies them in) is their numeric order, and that
-// the ones up to n are exactly 1..n.
+// the ones up to n are exactly 1..n. Versions after counter n that are
+// not 32-bit counters (a project that moved on to timestamps) end the
+// list: they are above n and never adopted.
 func counterVersion(all []peng.Migration, n int64) (string, error) {
-	counters := make([]int64, len(all))
+	counters := make([]int64, 0, len(all))
 	highest := -1
 	for i := range all {
 		m := &all[i]
@@ -207,10 +209,13 @@ func counterVersion(all []peng.Migration, n int64) (string, error) {
 		if digits != "" {
 			c, err = strconv.ParseInt(digits, 10, 32)
 		}
+		if err != nil && highest >= 0 && counters[highest] >= n {
+			break
+		}
 		if err != nil {
 			return "", adoptErrorf("migration %s_%s has version %s, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …", m.Version, m.Name, m.Version)
 		}
-		counters[i] = c
+		counters = append(counters, c)
 		// Up applies migrations in byte order (contract 5.2): it must be
 		// the numeric order, or up would run them out of counter order.
 		if i > 0 && c < counters[i-1] {
@@ -227,9 +232,9 @@ func counterVersion(all []peng.Migration, n int64) (string, error) {
 	if n > counters[highest] {
 		return "", adoptErrorf("version %d is beyond the highest migration, %s_%s", n, all[highest].Version, all[highest].Name)
 	}
-	seen := make(map[int64]*peng.Migration, len(all))
-	for i := range all {
-		m, c := &all[i], counters[i]
+	seen := make(map[int64]*peng.Migration, len(counters))
+	for i, c := range counters {
+		m := &all[i]
 		if c > n {
 			continue
 		}

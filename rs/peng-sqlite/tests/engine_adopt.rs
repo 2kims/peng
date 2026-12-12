@@ -255,7 +255,7 @@ fn adopt_refusals() {
             "int32",
             |e| {
                 e.write("20260101120000", "ts", "SELECT 1;");
-                user_version(e, 1);
+                user_version(e, 9);
             },
             Adopt::FromUserVersion,
             "peng/sqlite: adopt: migration 20260101120000_ts has version 20260101120000, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …",

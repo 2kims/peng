@@ -72,8 +72,10 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   killing the process. The operation stops as section 5.5 says (category
   `cancelled`, or `lock` with `cancelled: true` while waiting for the
   lock), the one JSON object is still written and the exit status is 1.
-  Later stop signals are absorbed. SIGKILL cannot be caught: stdout is
+  Later stop signals are absorbed. A SIGHUP ignored when the process
+  starts (`nohup`) stays ignored. SIGKILL cannot be caught: stdout is
   then empty and a hot journal may remain, which the next open rolls back.
+  `--stdin` waiting for its input stops the same way.
 - `adopt` (5.11) takes exactly one of `--from-user-version` and `--through`;
   neither or both is a usage error. `--from-user-version` is a switch.
   `--through` is a migration version: one or more ASCII digits, compared
@@ -459,7 +461,10 @@ project versioned with counters (`--from-user-version`: migrations `1`, `2`,
      must fit in a 32-bit signed integer, and their byte order (the order up
      applies them in, 5.2) must be their numeric order; N must not be above
      the highest; the migrations whose integer is at most N must be exactly
-     1..N, once each.
+     1..N, once each. Versions are read in version order, and the first one
+     that does not fit in 32 bits after a counter of N or more has been
+     read ends the list: it and every later version are above N and are not
+     checked (a counter project that moved on to timestamps).
 7. Execute the bookkeeping DDL (5.1), then insert one row per migration
    whose version sorts at or below the target in byte order (the order up
    uses, 5.2), in version order, with `duration_ms` 0 and the checksum up
@@ -472,8 +477,8 @@ are not compared by the corpus):
 - `peng/sqlite: adopt: through "<v>" is not a migration version (one or more ASCII digits)` (step 0; the library and Node API only, `<v>` as given, unescaped)
 - `peng/sqlite: adopt: no migration has version <v>` (`--through`)
 - `peng/sqlite: adopt: PRAGMA user_version is <n>; adopt needs a version of 0 or more`
-- `peng/sqlite: adopt: migration <v>_<n> has version <v>, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …` (the first such migration in version order, whatever N is)
-- `peng/sqlite: adopt: migrations <v>_<a> and <w>_<b> are out of numeric order: up applies them in byte order (<v> sorts before <w>), so counter versions must be zero-padded to one width` (the first adjacent pair in version order whose integer decreases, whatever N is; for example `10` and `2` among unpadded counters 1..12, or `0003` and `2`). Checked in the same pass as the previous one, migration by migration in version order
+- `peng/sqlite: adopt: migration <v>_<n> has version <v>, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …` (the first such migration in version order, unless a counter of N or more comes before it: see step 6)
+- `peng/sqlite: adopt: migrations <v>_<a> and <w>_<b> are out of numeric order: up applies them in byte order (<v> sorts before <w>), so counter versions must be zero-padded to one width` (the first adjacent pair in version order whose integer decreases, among the versions read in step 6; for example `10` and `2` among unpadded counters 1..12, or `0003` and `2`). Checked in the same pass as the previous one, migration by migration in version order
 - `peng/sqlite: adopt: version <N> is beyond the highest migration, <v>_<n>`, or `… beyond the highest migration: there are no migrations`
 - `peng/sqlite: adopt: migration <v>_<n> has version 0; adopt needs counter versions starting at 1`
 - `peng/sqlite: adopt: migrations <v>_<a> and <w>_<b> are both version <k>; adopt needs one migration per counter value` (for example `0002` and `2`)

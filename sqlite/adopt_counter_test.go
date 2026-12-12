@@ -227,7 +227,7 @@ func TestAdopt_Refusals(t *testing.T) {
 			"peng/sqlite: adopt: version 4 is beyond the highest migration, 0003_m3"},
 		{"none", func(e *testEnv) { removeAll(e); uv("1")(e) }, fromUV,
 			"peng/sqlite: adopt: version 1 is beyond the highest migration: there are no migrations"},
-		{"int32", func(e *testEnv) { e.writeMigration("20260101120000", "ts", "SELECT 1;", "SELECT 1;"); uv("1")(e) },
+		{"int32", func(e *testEnv) { e.writeMigration("20260101120000", "ts", "SELECT 1;", "SELECT 1;"); uv("9")(e) },
 			fromUV,
 			"peng/sqlite: adopt: migration 20260101120000_ts has version 20260101120000, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …"},
 		{"gap", func(e *testEnv) {
