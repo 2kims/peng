@@ -47,6 +47,12 @@ func guardPolicy(flagName, v string) (sqlite.Policy, error) {
 	return 0, fmt.Errorf("--%s must be error or warn, not %q", flagName, v)
 }
 
+// checkedByUp reports whether a guard that Up checks against the applied
+// rows (--newer, --checksum-changed) is set.
+func (g *upGuards) checkedByUp() bool {
+	return g.newer != nil && (*g.newer != "" || *g.checksumChanged != "")
+}
+
 // apply configures p with the flags given; a Provider that cannot take
 // them (Postgres) fails only when one is set.
 func (g *upGuards) apply(p Provider) error {

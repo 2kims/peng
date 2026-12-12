@@ -67,7 +67,18 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 		if err := guards.apply(p); err != nil {
 			return err
 		}
-		if !skipInteractive {
+		// With nothing pending the preview stops before Up, but --newer
+		// and --checksum-changed are checked by Up: run it, applying
+		// nothing, so they still fire.
+		nothingPending := false
+		if !skipInteractive && guards.checkedByUp() {
+			n, err := pendingCount(ctx, p)
+			if err != nil {
+				return err
+			}
+			nothingPending = n == 0
+		}
+		if !skipInteractive && !nothingPending {
 			if *useDiff {
 				ok, err := diffPreviewAndConfirm(ctx, p, w, r, *scratchDSN)
 				if err != nil {
@@ -115,7 +126,7 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 		}
 		switch len(applied) {
 		case 0:
-			if skipInteractive {
+			if skipInteractive || nothingPending {
 				fmt.Fprintln(w, "No pending migrations.")
 			}
 			// interactive path already printed "No pending migrations" in previewAndConfirm
@@ -124,6 +135,21 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 		}
 		return nil
 	})
+}
+
+// pendingCount is the number of migrations Status reports not applied.
+func pendingCount(ctx context.Context, p Provider) (int, error) {
+	statuses, err := p.Status(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, s := range statuses {
+		if !s.Applied {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // previewAndConfirm shows the pending migrations' raw up.sql and

@@ -76,3 +76,44 @@ func TestUp_AtomicAndGuards(t *testing.T) {
 		t.Fatal("drift --json --exit-code with drift succeeded")
 	}
 }
+
+// Without --json or --no-preview, up previews and stops when nothing is
+// pending; --newer and --checksum-changed must still be checked then,
+// since an older build on a newer database has nothing pending.
+func TestUp_InteractiveGuardsFireWithNothingPending(t *testing.T) {
+	ctx := context.Background()
+	_, migDir := initSQLiteProject(t)
+	writeSQLiteMigration(t, migDir, "20260101000001", "one", "CREATE TABLE one (id INTEGER);\n")
+	writeSQLiteMigration(t, migDir, "20260101000002", "two", "CREATE TABLE two (id INTEGER);\n")
+	var out bytes.Buffer
+	if err := runUpTo(ctx, &out, strings.NewReader(""), []string{"--no-preview"}); err != nil {
+		t.Fatalf("up: %v\n%s", err, out.String())
+	}
+
+	// An older build: the newest file is gone, the database is newer.
+	for _, f := range []string{"20260101000002_two.up.sql", "20260101000002_two.down.sql"} {
+		if err := os.Remove(filepath.Join(migDir, f)); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	out.Reset()
+	if err := runUpTo(ctx, &out, strings.NewReader(""), []string{"--newer", "error"}); err == nil {
+		t.Fatalf("interactive up --newer error on a newer database succeeded\n%s", out.String())
+	}
+	out.Reset()
+	if err := runUpTo(ctx, &out, strings.NewReader(""), []string{"--newer", "warn"}); err != nil {
+		t.Fatalf("interactive up --newer warn: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "⚠") || !strings.Contains(out.String(), "No pending migrations") {
+		t.Fatalf("interactive up --newer warn printed no warning:\n%s", out.String())
+	}
+
+	// An edited applied file.
+	if err := os.WriteFile(filepath.Join(migDir, "20260101000001_one.up.sql"), []byte("CREATE TABLE one (id INTEGER);\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := runUpTo(ctx, &out, strings.NewReader(""), []string{"--checksum-changed", "error"}); err == nil {
+		t.Fatalf("interactive up --checksum-changed error on an edited file succeeded\n%s", out.String())
+	}
+}
