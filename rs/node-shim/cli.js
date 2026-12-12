@@ -27,11 +27,11 @@ function fail (command, message, code) {
 }
 
 const COMMANDS = {
-  up: ['dsn', 'dir', 'stdin', 'base-dir', 'out-of-order', 'lock-timeout-ms'],
+  up: ['dsn', 'dir', 'stdin', 'base-dir', 'out-of-order', 'lock-timeout-ms', 'require-dir', 'newer', 'checksum-changed', 'atomic'],
   down: ['dsn', 'dir', 'stdin', 'base-dir', 'lock-timeout-ms'],
   adopt: ['dsn', 'dir', 'base-dir', 'from-user-version', 'through', 'lock-timeout-ms'],
-  status: ['dsn', 'dir', 'stdin', 'base-dir'],
-  drift: ['dsn', 'dir', 'stdin', 'base-dir'],
+  status: ['dsn', 'dir', 'stdin', 'base-dir', 'require-dir'],
+  drift: ['dsn', 'dir', 'stdin', 'base-dir', 'exit-code'],
   validate: ['label', 'file'],
   'normalize-dsn': ['dsn', 'base-dir'],
   version: []
@@ -48,7 +48,7 @@ const REQUIRED = {
 }
 // Switch flags take no value (issue #17: --stdin stands in for --dir;
 // adopt's --from-user-version).
-const SWITCHES = ['stdin', 'from-user-version']
+const SWITCHES = ['stdin', 'from-user-version', 'require-dir', 'atomic', 'exit-code']
 
 function parseFlags (command, args) {
   const allowed = COMMANDS[command]
@@ -83,6 +83,11 @@ function parseFlags (command, args) {
   }
   if ('out-of-order' in flags && !['error', 'warn'].includes(flags['out-of-order'])) {
     fail(command, '--out-of-order must be error or warn', 2)
+  }
+  for (const name of ['newer', 'checksum-changed']) {
+    if (name in flags && !['error', 'warn'].includes(flags[name])) {
+      fail(command, `--${name} must be error or warn, not ${JSON.stringify(flags[name])}`, 2)
+    }
   }
   if ('lock-timeout-ms' in flags && !/^[0-9]+$/.test(flags['lock-timeout-ms'])) {
     fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
@@ -140,6 +145,11 @@ function options (command, flags) {
   else o.dir = flags.dir
   if ('base-dir' in flags) o.baseDir = flags['base-dir']
   if ('out-of-order' in flags) o.outOfOrder = flags['out-of-order']
+  // Issues #13, #9, #10: the up guards, as peng-migrate's flags.
+  if ('require-dir' in flags) o.requireMigrations = true
+  if ('newer' in flags) o.newer = flags.newer
+  if ('checksum-changed' in flags) o.checksumChanged = flags['checksum-changed']
+  if ('atomic' in flags) o.atomic = true
   if ('lock-timeout-ms' in flags) {
     // As peng-migrate: digits that fit a u64. Above 2^53-1 ms (285,000
     // years) the wait is unbounded either way, so the add-on gets the
@@ -207,7 +217,20 @@ async function main () {
       return result.ok ? 0 : (result.error.category === 'usage' ? 2 : 1)
     }
     case 'status': result = await addon.status(options(command, flags)); break
-    case 'drift': result = await addon.drift(options(command, flags)); break
+    case 'drift': {
+      result = await addon.drift(options(command, flags))
+      // As peng-migrate's drift --exit-code: issues make the operation fail
+      // with category drift (contract section 4), carrying the issues.
+      if ('exit-code' in flags && result.ok && result.issues && result.issues.length > 0) {
+        result = {
+          schema: 1,
+          command: 'drift',
+          ok: false,
+          error: { category: 'drift', message: `peng/sqlite: drift detected: ${result.issues.length} issue(s)`, issues: result.issues }
+        }
+      }
+      break
+    }
     case 'validate': {
       const fs = require('node:fs')
       let body

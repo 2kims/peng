@@ -21,7 +21,7 @@ impl Env {
     /// database with tables `t1..` and `PRAGMA user_version = built`.
     fn new(built: u32, files: u32) -> Env {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
+        let root = real_path(tmp.path());
         let e = Env {
             db: root.join("db").join("app.db"),
             dir: root.join("m"),
@@ -316,4 +316,20 @@ fn adopt_crash_then_retry() {
     let up = e.m().up();
     assert!(up.error.is_none(), "{:?}", up.error);
     assert_eq!(ids(&up.applied), ["0003_m3"]);
+}
+
+/// `canonicalize` without Windows' verbatim prefix, as `engine_fk_names.rs`:
+/// the DSN parser takes `C:\…`, not `\\?\C:\…`.
+fn real_path(p: &std::path::Path) -> std::path::PathBuf {
+    let p = p.canonicalize().unwrap();
+    let Some(rest) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) else {
+        return p;
+    };
+    if let Some(unc) = rest.strip_prefix(r"UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{unc}"));
+    }
+    if rest.as_bytes().get(1) == Some(&b':') {
+        return std::path::PathBuf::from(rest);
+    }
+    p
 }
