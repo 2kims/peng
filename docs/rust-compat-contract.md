@@ -11,10 +11,10 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 ## 1. Command line
 
 ```
-<engine> up            --dsn <dsn> --dir <path> [--base-dir <p>] [--out-of-order error|warn] [--lock-timeout-ms N]
-<engine> down          --dsn <dsn> --dir <path> [--base-dir <p>] [--lock-timeout-ms N]
-<engine> status        --dsn <dsn> --dir <path> [--base-dir <p>]
-<engine> drift         --dsn <dsn> --dir <path> [--base-dir <p>]
+<engine> up            --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--out-of-order error|warn] [--lock-timeout-ms N]
+<engine> down          --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--lock-timeout-ms N]
+<engine> status        --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>]
+<engine> drift         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>]
 <engine> validate      --label <label> --file <path>
 <engine> normalize-dsn --dsn <dsn> [--base-dir <p>]
 <engine> version
@@ -31,6 +31,30 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   `peng/sqlite: empty DSN`); an empty `--label` is a valid label.
 - `--lock-timeout-ms` bounds the wait for the cross-process lock. Absent,
   the engine waits indefinitely.
+- `--stdin` (Rust engine only, `peng-migrate` and the Node shim; issue
+  #17) reads the migrations from standard input instead of a directory.
+  It is a switch: `--stdin=<value>` is a usage error. `--dir` and
+  `--stdin` are exclusive and one of them is required (usage error,
+  exit 2). Standard input holds one JSON array, the shape of peng-node's
+  `MigrationInput[]`: `[{"version": "...", "name": "...", "up": "...",
+  "down": "..."}]`. A string body is its UTF-8 bytes; since bodies are
+  bytes (5.5), `"up_b64"` / `"down_b64"` (standard base64, padded) may
+  stand in for `"up"` / `"down"`, exactly one of each pair. Other keys
+  are refused. Input that cannot be read, is not UTF-8 JSON or has
+  another shape fails the operation with category `migrations_dir` (as a
+  directory that cannot be read), without `path`, exit 1. It is read
+  before the database is opened, so nothing is created; `up` still
+  carries `applied: []` and `down` `reverted: null`. Those messages are
+  informational. The list then goes through the in-memory source rules
+  of 5.2: ids are checked in the order given (the same error as
+  peng-node), then pairing, order and checksums are those of a directory
+  holding the same bytes. Labels (`file` in `empty_migration`,
+  `validation`, `directive` and `fk_violation` errors) are
+  `<version>_<name>.up.sql` / `.down.sql`, as for peng-node's in-memory
+  migrations, and the `missing_files` message names the source
+  `in-memory migrations`. The Go engine (`pengoracle`) has no `--stdin`:
+  the Go CLI reads its migrations from the directory its config names,
+  so the corpus does not cover this flag.
 - Exactly one JSON object is written to stdout, followed by `\n`, for every
   command except `vectors --stdio` (section 7). Nothing else is written to
   stdout. Diagnostics may go to stderr.
@@ -108,7 +132,7 @@ per maximal invalid subsequence. Rust code converts with
 | `usage` | bad command line | — |
 | `dsn_invalid` | the DSN cannot be used | — |
 | `database_not_found` | read-only operation on a missing file (only for operations that must not create it and cannot treat it as empty) | `path` |
-| `migrations_dir` | the directory or a file in it cannot be read | `path` |
+| `migrations_dir` | the directory or a file in it cannot be read; `--stdin` input that cannot be read or has the wrong shape (section 1) | `path` (absent for `--stdin`) |
 | `migration_pair` | a pair is incomplete, or two migrations share a version | `version`, `name`, `missing` (`"up"`/`"down"`) or `other_name` |
 | `out_of_order` | Up refused pending migrations older than the head | `head`, `migrations` (array of `<version>_<name>`) |
 | `empty_migration` | a body is effectively empty | `file` |

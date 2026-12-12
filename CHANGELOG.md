@@ -43,6 +43,12 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
   [docs/rust-compat-contract.md](docs/rust-compat-contract.md); a shared
   corpus, a Go-versus-Rust differential harness and blind acceptance
   tests check it against the Go engine.
+- Rust engine: `peng-migrate --stdin` reads migrations from standard
+  input as one JSON array (`[{"version", "name", "up", "down"}]`, the
+  shape of peng-node's `MigrationInput[]`; `up_b64` / `down_b64` for byte
+  bodies) instead of `--dir`, for apps that pack their migrations into an
+  archive (#17). Checksums equal those of the same files in a directory.
+  The Node shim accepts it too.
 - `peng.DialectFromDSN` infers the dialect from a connection string;
   `peng serve --live-dsn` uses it.
 - Library: new `peng/sqlite` package; `peng.SQLRunner`,

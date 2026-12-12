@@ -3,6 +3,7 @@
 
 pub mod schema;
 
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -43,15 +44,37 @@ pub fn assert_schema_valid(doc: &Value) {
 /// valid against the schema, and the exit status is 0, 1 or 2 as `ok`
 /// says (2 only for `usage` errors).
 pub fn run_in(args: &[&str], cwd: &Path, env: &[(&str, &str)]) -> Output {
+    run_with_stdin(args, cwd, env, None)
+}
+
+/// [`run_in`] with `stdin` written to the process's standard input (`None`:
+/// standard input is `/dev/null`).
+pub fn run_with_stdin(
+    args: &[&str],
+    cwd: &Path,
+    env: &[(&str, &str)],
+    stdin: Option<&[u8]>,
+) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_peng-migrate"));
     cmd.args(args)
         .current_dir(cwd)
         .env_remove("PENG_FAULT")
-        .stdin(Stdio::null());
+        .stdout(Stdio::piped())
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let out = cmd.output().expect("spawn peng-migrate");
+    let mut child = cmd.spawn().expect("spawn peng-migrate");
+    if let Some(input) = stdin {
+        let mut pipe = child.stdin.take().expect("stdin pipe");
+        // A process that exits without reading closes the pipe: ignore.
+        let _ = pipe.write_all(input);
+    }
+    let out = child.wait_with_output().expect("wait for peng-migrate");
     let stdout = String::from_utf8(out.stdout).expect("stdout is UTF-8");
     let exit = out
         .status

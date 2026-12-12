@@ -4,6 +4,7 @@
 //! (`vectors --stdio`). R-b added the interrupt handler.
 
 mod cli;
+mod stdin;
 mod stdio;
 
 use std::io::Write;

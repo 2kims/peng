@@ -77,7 +77,30 @@ Command line:
 ```
 peng-migrate up --dsn sqlite:app.db --dir migrations
 peng-migrate status --dsn sqlite:app.db --dir migrations
+peng-migrate up --dsn sqlite:app.db --stdin < migrations.json
 ```
+
+`--stdin` replaces `--dir` for `up`, `down`, `status` and `drift`: it
+reads one JSON array from standard input, the same shape as peng-node's
+`MigrationInput[]`, so an app that packs its migrations into an archive
+(Electron's asar) can pipe them to the process instead of shipping the
+folder loose:
+
+```json
+[
+  {"version": "0001", "name": "init", "up": "CREATE TABLE t (x);\n", "down": "DROP TABLE t;\n"},
+  {"version": "0002", "name": "seed", "up_b64": "SU5TRVJUIElOVE8gdCBWQUxVRVMgKDEpOwo=", "down": "DELETE FROM t;\n"}
+]
+```
+
+String bodies are taken as UTF-8; `up_b64` / `down_b64` (standard
+base64) carry bodies that are not UTF-8 or must keep exact bytes. Give
+exactly one of `--dir` and `--stdin`. The ids follow the same rules as
+in-memory migrations in peng-node, and the same bytes give the same
+checksums as files in a directory, so a database migrated with `--stdin`
+shows no drift against the same files read with `--dir`. Bad input fails
+with category `migrations_dir` before the database is opened. Errors name
+a migration's body as `<version>_<name>.up.sql` / `.down.sql`.
 
 Exit status 0 means success, 1 a failed operation (the JSON carries the
 error), 2 a usage error.

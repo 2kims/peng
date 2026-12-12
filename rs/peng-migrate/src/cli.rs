@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use peng_core::faults::Fault;
 use peng_core::{Category, Error};
-use peng_sqlite::{CancelToken, DirSource, DownOutcome, Migrator, Options, OutOfOrder, UpOutcome};
+use peng_sqlite::{
+    CancelToken, DirSource, DownOutcome, MemorySource, Migrator, Options, OutOfOrder, UpOutcome,
+};
 use serde_json::Value;
 
 /// Exit status of a successful operation.
@@ -32,22 +34,29 @@ struct Spec {
 const SPECS: &[Spec] = &[
     Spec {
         name: "up",
-        allowed: &["dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms"],
+        allowed: &[
+            "dsn",
+            "dir",
+            "stdin",
+            "base-dir",
+            "out-of-order",
+            "lock-timeout-ms",
+        ],
         required: &["dsn", "dir"],
     },
     Spec {
         name: "down",
-        allowed: &["dsn", "dir", "base-dir", "lock-timeout-ms"],
+        allowed: &["dsn", "dir", "stdin", "base-dir", "lock-timeout-ms"],
         required: &["dsn", "dir"],
     },
     Spec {
         name: "status",
-        allowed: &["dsn", "dir", "base-dir"],
+        allowed: &["dsn", "dir", "stdin", "base-dir"],
         required: &["dsn", "dir"],
     },
     Spec {
         name: "drift",
-        allowed: &["dsn", "dir", "base-dir"],
+        allowed: &["dsn", "dir", "stdin", "base-dir"],
         required: &["dsn", "dir"],
     },
     Spec {
@@ -70,6 +79,9 @@ const SPECS: &[Spec] = &[
 /// A usage error: the message of a `usage` category error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Usage(String);
+
+/// Switch flags: present or absent, they take no value (`--stdin`).
+const SWITCHES: &[&str] = &["stdin"];
 
 /// Parsed flags: each name at most once, in the order given.
 #[derive(Debug, Default)]
@@ -143,7 +155,11 @@ fn parse_flags(spec: &Spec, args: &[String]) -> Result<Flags, Usage> {
             return Err(Usage(format!("unexpected argument {arg:?}")));
         };
         let (name, value) = match rest.split_once('=') {
+            Some((n, _)) if SWITCHES.contains(&n) => {
+                return Err(Usage(format!("flag --{n} takes no value")));
+            }
             Some((n, v)) => (n, v.to_owned()),
+            None if SWITCHES.contains(&rest) => (rest, String::new()),
             None => match it.next() {
                 Some(v) => (rest, v.clone()),
                 None => return Err(Usage(format!("flag --{rest} needs a value"))),
@@ -160,13 +176,25 @@ fn parse_flags(spec: &Spec, args: &[String]) -> Result<Flags, Usage> {
         }
         flags.0.push((known, value));
     }
+    // Issue #17: --stdin stands in for --dir; give exactly one.
+    if flags.get("dir").is_some() && flags.get("stdin").is_some() {
+        return Err(Usage(
+            "flags --dir and --stdin are exclusive: give exactly one".to_owned(),
+        ));
+    }
     // Contract 1: an empty --dir or --file is missing too; an empty --dsn
     // reaches the engine (dsn_invalid) and an empty --label is a label.
     let missing = |r: &&&str| match flags.get(r) {
+        None if **r == "dir" && flags.get("stdin").is_some() => false,
         None => true,
         Some(v) => v.is_empty() && matches!(**r, "dir" | "file"),
     };
     if let Some(missing) = spec.required.iter().find(missing) {
+        if *missing == "dir" && spec.allowed.contains(&"stdin") {
+            return Err(Usage(
+                "missing required flag: one of --dir or --stdin".to_owned(),
+            ));
+        }
         return Err(Usage(format!("missing required flag --{missing}")));
     }
     if let Some(v) = flags.get("out-of-order") {
@@ -218,6 +246,12 @@ fn options(flags: &Flags, cancel: Option<CancelToken>) -> Result<Options, Usage>
 
 fn migrator(flags: &Flags, cancel: Option<CancelToken>) -> Result<Result<Migrator, Error>, Usage> {
     let opts = options(flags, cancel)?;
+    if flags.get("stdin").is_some() {
+        // Read and parsed before the database is opened: input that is
+        // not a migration list fails without touching it.
+        return Ok(crate::stdin::read()
+            .and_then(|list| Migrator::new(flags.required("dsn"), MemorySource(list), opts)));
+    }
     let dir = DirSource(PathBuf::from(flags.required("dir")));
     Ok(Migrator::new(flags.required("dsn"), dir, opts))
 }
@@ -362,15 +396,21 @@ mod tests {
     #[test]
     fn empty_dir_and_file_are_missing_but_empty_dsn_and_label_are_values() {
         let missing = |cmd: &str, a: &[&str], flag: &str| {
+            let want = if flag == "dir" {
+                "missing required flag: one of --dir or --stdin".to_owned()
+            } else {
+                format!("missing required flag --{flag}")
+            };
             assert_eq!(
                 parse_flags(spec(cmd), &args(a)).unwrap_err(),
-                Usage(format!("missing required flag --{flag}")),
+                Usage(want),
                 "{cmd} {a:?}"
             );
         };
         for cmd in ["up", "down", "status", "drift"] {
             missing(cmd, &["--dsn", "d", "--dir", ""], "dir");
             missing(cmd, &["--dir=", "--dsn=d"], "dir");
+            missing(cmd, &["--dsn=d"], "dir");
             let f = parse_flags(spec(cmd), &args(&["--dsn", "", "--dir", "m"])).unwrap();
             assert_eq!(f.get("dsn"), Some(""));
         }
@@ -379,6 +419,33 @@ mod tests {
         assert_eq!(v.get("label"), Some(""));
         let n = parse_flags(spec("normalize-dsn"), &args(&["--dsn="])).unwrap();
         assert_eq!(n.get("dsn"), Some(""));
+    }
+
+    #[test]
+    fn stdin_is_a_switch_that_replaces_dir() {
+        for cmd in ["up", "down", "status", "drift"] {
+            let f = parse_flags(spec(cmd), &args(&["--stdin", "--dsn", "d"])).unwrap();
+            assert_eq!(f.get("stdin"), Some(""));
+            assert_eq!(f.get("dir"), None);
+            let f = parse_flags(spec(cmd), &args(&["--dsn", "d", "--stdin"])).unwrap();
+            assert_eq!(f.get("dsn"), Some("d"));
+            for bad in [
+                &["--dsn", "d", "--stdin", "--dir", "m"][..],
+                &["--dsn", "d", "--stdin", "--dir="],
+                &["--dsn", "d", "--stdin=x"],
+                &["--dsn", "d", "--stdin="],
+                &["--dsn", "d", "--stdin", "--stdin"],
+                &["--stdin"],
+            ] {
+                assert!(parse_flags(spec(cmd), &args(bad)).is_err(), "{cmd} {bad:?}");
+            }
+        }
+        for cmd in ["validate", "normalize-dsn", "version"] {
+            assert!(
+                parse_flags(spec(cmd), &args(&["--stdin"])).is_err(),
+                "{cmd}"
+            );
+        }
     }
 
     #[test]

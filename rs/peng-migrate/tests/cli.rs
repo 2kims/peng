@@ -11,7 +11,9 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use support::schema::{self, Regex};
-use support::{Output, assert_exit_matches_ok, assert_schema_valid, assert_usage, run, run_in};
+use support::{
+    Output, assert_exit_matches_ok, assert_schema_valid, assert_usage, run, run_in, run_with_stdin,
+};
 
 /// A case root with one migration pair under `m/`.
 fn fixture() -> tempfile::TempDir {
@@ -90,6 +92,27 @@ fn every_output_matches_schema() {
         run(&["bogus"]),
         run(&["up"]),
         run(&["vectors"]),
+        // --stdin (issue #17): a source, bad JSON, and both sources.
+        run_with_stdin(
+            &[
+                "status",
+                "--dsn",
+                "sqlite:db/app.db",
+                "--stdin",
+                "--base-dir",
+                path_str(r),
+            ],
+            r,
+            &[],
+            Some(br#"[{"version":"1","name":"a","up":"SELECT 1;","down_b64":"U0VMRUNUIDE7"}]"#),
+        ),
+        run_with_stdin(&["up", "--dsn", "d", "--stdin"], r, &[], Some(b"{")),
+        run_with_stdin(
+            &["up", "--dsn", "d", "--stdin", "--dir", "m"],
+            r,
+            &[],
+            Some(b"[]"),
+        ),
     ];
     // Each envelope names its command.
     for o in &outputs {
@@ -730,7 +753,7 @@ fn empty_flag_values() {
             let o = run_in(&args, r, &[]);
             assert_usage(&o, cmd);
             assert_eq!(
-                o.json["error"]["message"], "missing required flag --dir",
+                o.json["error"]["message"], "missing required flag: one of --dir or --stdin",
                 "{}",
                 o.stdout
             );

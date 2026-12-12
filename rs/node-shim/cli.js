@@ -27,10 +27,10 @@ function fail (command, message, code) {
 }
 
 const COMMANDS = {
-  up: ['dsn', 'dir', 'base-dir', 'out-of-order', 'lock-timeout-ms'],
-  down: ['dsn', 'dir', 'base-dir', 'lock-timeout-ms'],
-  status: ['dsn', 'dir', 'base-dir'],
-  drift: ['dsn', 'dir', 'base-dir'],
+  up: ['dsn', 'dir', 'stdin', 'base-dir', 'out-of-order', 'lock-timeout-ms'],
+  down: ['dsn', 'dir', 'stdin', 'base-dir', 'lock-timeout-ms'],
+  status: ['dsn', 'dir', 'stdin', 'base-dir'],
+  drift: ['dsn', 'dir', 'stdin', 'base-dir'],
   validate: ['label', 'file'],
   'normalize-dsn': ['dsn', 'base-dir'],
   version: []
@@ -44,6 +44,8 @@ const REQUIRED = {
   'normalize-dsn': ['dsn'],
   version: []
 }
+// Switch flags take no value (issue #17: --stdin stands in for --dir).
+const SWITCHES = ['stdin']
 
 function parseFlags (command, args) {
   const allowed = COMMANDS[command]
@@ -57,6 +59,9 @@ function parseFlags (command, args) {
     if (eq >= 0) {
       value = name.slice(eq + 1)
       name = name.slice(0, eq)
+      if (SWITCHES.includes(name)) fail(command, `flag --${name} takes no value`, 2)
+    } else if (SWITCHES.includes(name)) {
+      value = ''
     } else {
       if (i + 1 >= args.length) fail(command, `flag --${name} needs a value`, 2)
       value = args[++i]
@@ -65,7 +70,12 @@ function parseFlags (command, args) {
     if (name in flags) fail(command, `flag --${name} given twice`, 2)
     flags[name] = value
   }
+  if ('dir' in flags && 'stdin' in flags) {
+    fail(command, 'flags --dir and --stdin are exclusive: give exactly one', 2)
+  }
   for (const r of REQUIRED[command]) {
+    if (r === 'dir' && 'stdin' in flags) continue
+    if (r === 'dir' && !(r in flags)) fail(command, 'missing required flag: one of --dir or --stdin', 2)
     if (!(r in flags)) fail(command, `missing required flag --${r}`, 2)
   }
   if ('out-of-order' in flags && !['error', 'warn'].includes(flags['out-of-order'])) {
@@ -77,8 +87,54 @@ function parseFlags (command, args) {
   return flags
 }
 
+// As peng-migrate's --stdin: one JSON array of { version, name, up or
+// up_b64, down or down_b64 } on stdin, with the same messages; any problem
+// fails the operation (migrations_dir, exit 1) before the database is
+// opened.
+class StdinError extends Error {}
+
+function stdinMigrations () {
+  const bad = message => { throw new StdinError(message) }
+  let doc
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(require('node:fs').readFileSync(0))
+    doc = JSON.parse(text)
+  } catch (e) {
+    bad(`parse migrations from stdin: ${e.message}`)
+  }
+  if (!Array.isArray(doc)) {
+    bad('migrations on stdin must be a JSON array of {"version", "name", "up" or "up_b64", "down" or "down_b64"}')
+  }
+  const FIELDS = ['version', 'name', 'up', 'up_b64', 'down', 'down_b64']
+  const B64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+  return doc.map((m, i) => {
+    if (m === null || typeof m !== 'object' || Array.isArray(m)) bad(`migrations on stdin: [${i}] must be an object`)
+    const at = msg => bad(`migrations on stdin: [${i}]: ${msg}`)
+    const unknown = Object.keys(m).find(k => !FIELDS.includes(k))
+    if (unknown !== undefined) at(`unknown field ${JSON.stringify(unknown)}`)
+    for (const k of FIELDS) {
+      if (Object.hasOwn(m, k) && typeof m[k] !== 'string') at(`"${k}" must be a string`)
+    }
+    if (!Object.hasOwn(m, 'version')) at('"version" must be a string')
+    if (!Object.hasOwn(m, 'name')) at('"name" must be a string')
+    const body = key => {
+      const plain = Object.hasOwn(m, key)
+      const b64 = Object.hasOwn(m, `${key}_b64`)
+      if (plain === b64) at(`give exactly one of "${key}" and "${key}_b64"`)
+      if (plain) return m[key]
+      if (!B64.test(m[`${key}_b64`])) at(`"${key}_b64" is not valid base64 (standard alphabet, padded)`)
+      return Buffer.from(m[`${key}_b64`], 'base64')
+    }
+    return { version: m.version, name: m.name, up: body('up'), down: body('down') }
+  })
+}
+
+let stdinList
+
 function options (command, flags) {
-  const o = { dsn: flags.dsn, dir: flags.dir }
+  const o = { dsn: flags.dsn }
+  if ('stdin' in flags) o.migrations = stdinList
+  else o.dir = flags.dir
   if ('base-dir' in flags) o.baseDir = flags['base-dir']
   if ('out-of-order' in flags) o.outOfOrder = flags['out-of-order']
   if ('lock-timeout-ms' in flags) {
@@ -115,6 +171,18 @@ async function main () {
   const flags = parseFlags(command, rest)
   const addon = loadAddon()
   let result
+  if ('stdin' in flags) {
+    try {
+      stdinList = stdinMigrations()
+    } catch (e) {
+      if (!(e instanceof StdinError)) throw e
+      const out = { schema: 1, command, ok: false, error: { category: 'migrations_dir', message: e.message } }
+      if (command === 'up') out.applied = []
+      if (command === 'down') out.reverted = null
+      print(out)
+      return 1
+    }
+  }
   switch (command) {
     case 'up': result = await addon.up(options(command, flags)); break
     case 'down': result = await addon.down(options(command, flags)); break

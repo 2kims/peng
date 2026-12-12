@@ -151,3 +151,49 @@ test('the shim reports an unreadable validate --file as Go does', async t => {
   assert.equal(out.error.category, 'migrations_dir')
   assert.equal(out.error.path, missing)
 })
+
+test('the shim reads migrations from --stdin as peng-migrate does', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  const dir = path.join(base, 'm')
+  const up = Buffer.from('﻿CREATE TABLE t (x);\r\n-- café\n')
+  const down = 'DROP TABLE t;\n'
+  writeMigrations(dir, [{ version: '1', name: 'a', up, down }])
+  const input = JSON.stringify([{ version: '1', name: 'a', up_b64: up.toString('base64'), down }])
+  const r = await shim(['up', '--dsn', dsn, '--stdin'], input)
+  assert.equal(r.code, 0, r.stdout + r.stderr)
+  assert.deepEqual(JSON.parse(r.stdout).applied, [{ version: '1', name: 'a' }])
+  const drift = JSON.parse((await shim(['drift', '--dsn', dsn, '--dir', dir])).stdout)
+  assert.equal(drift.count, 0, JSON.stringify(drift))
+
+  for (const args of [['--dir', dir, '--stdin'], ['--stdin=x'], ['--stdin', '--stdin']]) {
+    const u = await shim(['status', '--dsn', dsn, ...args], '[]')
+    assert.equal(u.code, 2, u.stdout)
+    assert.equal(JSON.parse(u.stdout).error.category, 'usage')
+  }
+
+  for (const cmd of ['up', 'down', 'status', 'drift']) {
+    const u = await shim([cmd, '--dsn', dsn])
+    assert.equal(u.code, 2, u.stdout)
+    assert.equal(JSON.parse(u.stdout).error.message, 'missing required flag: one of --dir or --stdin')
+  }
+
+  const fresh = path.join(base, 'fresh', 'db')
+  for (const [bad, want] of [
+    ['{', 'parse migrations from stdin: '],
+    [Buffer.from('["\xff"]', 'latin1'), 'parse migrations from stdin: '],
+    ['{}', 'migrations on stdin must be a JSON array'],
+    ['[1]', 'migrations on stdin: [0] must be an object'],
+    ['[{"version":"1","name":"a","up":"x"}]', 'migrations on stdin: [0]: give exactly one of "down" and "down_b64"'],
+    ['[{"version":"1","name":"a","up":"x","down_b64":"!"}]', 'migrations on stdin: [0]: "down_b64" is not valid base64 (standard alphabet, padded)'],
+    ['[{"version":"1","name":"a","up":"x","down":"y","z":1}]', 'migrations on stdin: [0]: unknown field "z"']
+  ]) {
+    const f = await shim(['up', '--dsn', fresh, '--stdin'], bad)
+    assert.equal(f.code, 1, f.stdout)
+    const out = JSON.parse(f.stdout)
+    assert.equal(out.error.category, 'migrations_dir')
+    assert.ok(out.error.message.startsWith(want), out.error.message)
+    assert.deepEqual(out.applied, [])
+    assert.equal(fs.existsSync(fresh), false)
+  }
+})
