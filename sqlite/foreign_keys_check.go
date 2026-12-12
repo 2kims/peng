@@ -144,7 +144,7 @@ const rowidNameQuery = `SELECT n FROM (SELECT 1 AS o, 'rowid' AS n UNION ALL SEL
 
 // foreignKeyDefs returns the foreign keys of table by id.
 func foreignKeyDefs(ctx context.Context, tx *sql.Tx, table string) (map[int64]fkDef, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, "from", "to" FROM pragma_foreign_key_list(?) ORDER BY id, seq`, table)
+	rows, err := tx.QueryContext(ctx, `SELECT id, "from", "to" FROM pragma_foreign_key_list(?, 'main') ORDER BY id, seq`, table)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +221,7 @@ func danglingWithoutRowid(ctx context.Context, tx *sql.Tx, table, parent string,
 }
 
 func primaryKeyColumns(ctx context.Context, tx *sql.Tx, table string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk", table)
+	rows, err := tx.QueryContext(ctx, "SELECT name FROM pragma_table_info(?, 'main') WHERE pk > 0 ORDER BY pk", table)
 	if err != nil {
 		return nil, err
 	}

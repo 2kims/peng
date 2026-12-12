@@ -232,7 +232,7 @@ fn add(out: &mut Violations, table: Name, parent: Name, fkid: i64, values: &[FkV
 fn foreign_key_defs(db: &Connection, table: &[u8]) -> Result<BTreeMap<i64, FkDef>, ExecFailure> {
     let rows = ffi::query_bytes(
         db,
-        b"SELECT id, \"from\", \"to\" FROM pragma_foreign_key_list(?) ORDER BY id, seq",
+        b"SELECT id, \"from\", \"to\" FROM pragma_foreign_key_list(?, 'main') ORDER BY id, seq",
         &[Param::Text(table)],
     )?;
     let mut out: BTreeMap<i64, FkDef> = BTreeMap::new();
@@ -327,7 +327,7 @@ fn dangling_without_rowid(
 fn primary_key_columns(db: &Connection, table: &[u8]) -> Result<Vec<Name>, ExecFailure> {
     let rows = ffi::query_bytes(
         db,
-        b"SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk",
+        b"SELECT name FROM pragma_table_info(?, 'main') WHERE pk > 0 ORDER BY pk",
         &[Param::Text(table)],
     )?;
     Ok(rows

@@ -214,3 +214,62 @@ fn engine_fk_non_utf8_identifiers() {
         err.message
     );
 }
+
+// PRAGMA foreign_key_check reports main tables only, so their foreign and
+// primary keys are read from main too: a TEMP table of the same name that
+// an FK-off migration creates does not take their place (contract 5.7).
+// sqlite/fk_temp_shadow_test.go pins the same outcomes.
+#[test]
+fn engine_fk_temp_table_does_not_shadow_main() {
+    for (schema, orphan, temp, new_orphan, table, parent) in [
+        (
+            "CREATE TABLE par (id INTEGER PRIMARY KEY);\nCREATE TABLE c (p REFERENCES par (id));\n",
+            "INSERT INTO c (p) VALUES (777);",
+            "CREATE TEMP TABLE IF NOT EXISTS c (z);\n",
+            "INSERT INTO main.c (p) VALUES (888);\n",
+            "c",
+            "par",
+        ),
+        (
+            "CREATE TABLE pp (id INTEGER PRIMARY KEY);\n\
+             CREATE TABLE w (k INTEGER PRIMARY KEY, p REFERENCES pp) WITHOUT ROWID;\n",
+            "INSERT INTO w (k, p) VALUES (1, 777);",
+            "CREATE TEMP TABLE IF NOT EXISTS pp (z TEXT PRIMARY KEY);\n",
+            "INSERT INTO main.w (k, p) VALUES (2, 888);\n",
+            "w",
+            "pp",
+        ),
+    ] {
+        let e = Env::new();
+        e.write("1", "schema", schema.as_bytes());
+        assert!(e.m().up().error.is_none(), "{table}");
+        e.orphans(orphan);
+
+        e.write(
+            "2",
+            "temp",
+            &off(format!("{temp}CREATE TABLE marker (id INTEGER);\n").as_bytes()),
+        );
+        let out = e.m().up();
+        assert!(out.error.is_none(), "{table}: {:?}", out.error);
+
+        e.write(
+            "3",
+            "new_orphan",
+            &off(format!("{temp}{new_orphan}").as_bytes()),
+        );
+        let err = e.m().up().error.unwrap();
+        assert_eq!(err.category, Category::FkViolation, "{table}: {err:?}");
+        let v = &err.fields.violations;
+        assert_eq!(v.len(), 1, "{table}: {err:?}");
+        assert_eq!(
+            (
+                v[0].table.as_str(),
+                v[0].parent.as_str(),
+                v[0].values.as_str()
+            ),
+            (table, parent, "(888)"),
+            "{err:?}"
+        );
+    }
+}

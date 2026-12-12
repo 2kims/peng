@@ -54,6 +54,12 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- SQLite foreign-keys-off checks beside a `TEMP` table: when a migration
+  created a `TEMP` table with the same name as a main table, the check
+  read that `TEMP` table's foreign keys or primary key instead of the main
+  table's, and failed the migration or checked the wrong columns. The
+  check now reads them from `main`, the schema `foreign_key_check`
+  reports.
 - SQLite foreign-keys-off checks on a child table that declares its own
   column named `rowid`: peng looked the violating row up by that column
   instead of the real rowid, found nothing, and failed the migration

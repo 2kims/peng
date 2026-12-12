@@ -1,0 +1,100 @@
+{
+  "description": "a WITHOUT ROWID child of a parent's implicit primary key, beside a TEMP table named like the parent: the parent's primary key is read from main",
+  "id": "fk_off_temp_table_shadows_implicit_parent_key",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHBwIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsKQ1JFQVRFIFRBQkxFIHcgKGsgSU5URUdFUiBQUklNQVJZIEtFWSwgcCBSRUZFUkVOQ0VTIHBwKSBXSVRIT1VUIFJPV0lEOwo=",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIGZvcmVpZ25fa2V5cyA9IE9GRjsKSU5TRVJUIElOVE8gdyAoaywgcCkgVkFMVUVTICgxLCA3NzcpOwpQUkFHTUEgZm9yZWlnbl9rZXlzID0gT047Cg=="
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBURU1QIFRBQkxFIElGIE5PVCBFWElTVFMgcHAgKHogVEVYVCBQUklNQVJZIEtFWSk7CkNSRUFURSBUQUJMRSBtYXJrZXIgKGlkIElOVEVHRVIpOwo=",
+      "op": "write",
+      "path": "m/20260101000002_temp.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_temp.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "temp",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_exists": "marker"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBURU1QIFRBQkxFIElGIE5PVCBFWElTVFMgcHAgKHogVEVYVCBQUklNQVJZIEtFWSk7CklOU0VSVCBJTlRPIG1haW4udyAoaywgcCkgVkFMVUVTICgyLCA4ODgpOwo=",
+      "op": "write",
+      "path": "m/20260101000003_new_orphan.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000003_new_orphan.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "fk_violation",
+          "file": "m/20260101000003_new_orphan.up.sql",
+          "more": 0,
+          "violations": [
+            {
+              "columns": "p",
+              "new_rows": 1,
+              "parent": "pp",
+              "table": "w",
+              "values": "(888)"
+            }
+          ]
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gdyBXSEVSRSBwID0gODg4"
+      }
+    },
+    {
+      "foreign_keys_on_next_connection": true,
+      "op": "assert"
+    }
+  ]
+}

@@ -248,6 +248,13 @@ found six more, all fixed:
     `ffi.rs` (R-fk2).
   - There are two new corpus scenarios.
 
+A third pass found one more, pre-existing in Go and copied into Rust.
+The FK-off check read foreign-key and primary-key definitions with an
+unqualified `pragma_foreign_key_list`/`pragma_table_info`, which looks
+in TEMP first. So a TEMP table named like a main table replaced it. Both
+engines now read from `main`. There are tests in both engines and two
+corpus scenarios; the Go-vs-Rust digests are equal on all 86 scenarios.
+
 ### After merge (accepted by the user on 2026-12-11)
 
 **Three consecutive clean nightly fuzz and mutation runs.** The
