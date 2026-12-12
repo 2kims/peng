@@ -29,6 +29,9 @@
             "bookkeeping",
             "missing_files",
             "cancelled",
+            "newer_database",
+            "drift",
+            "atomic_unsupported",
             "internal"
           ]
         },
@@ -113,7 +116,23 @@
               },
               "new_rows": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 0
+              },
+              "existing_rows": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "if": {
+              "required": [
+                "existing_rows"
+              ]
+            },
+            "else": {
+              "properties": {
+                "new_rows": {
+                  "minimum": 1
+                }
               }
             }
           }
@@ -124,6 +143,12 @@
         },
         "cancelled": {
           "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/drift_issue"
+          }
         }
       }
     },
@@ -184,6 +209,34 @@
           "pattern": "^([0-9a-f]{64})?$"
         }
       }
+    },
+    "drift_issue": {
+      "type": "object",
+      "required": [
+        "kind",
+        "version",
+        "name",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "checksum_changed",
+            "orphaned",
+            "out_of_order"
+          ]
+        },
+        "version": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
     }
   },
   "anyOf": [
@@ -213,6 +266,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/id"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/error"
           }
         }
       },
@@ -266,6 +325,55 @@
               "type": "null"
             }
           ]
+        }
+      },
+      "if": {
+        "properties": {
+          "ok": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "error"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "error"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema",
+        "command",
+        "ok",
+        "adopted"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "command": {
+          "const": "adopt"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "error": {
+          "$ref": "#/$defs/error"
+        },
+        "adopted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
         }
       },
       "if": {

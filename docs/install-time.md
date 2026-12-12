@@ -57,7 +57,7 @@ All of these are opt-in `up` flags (defaults unchanged):
 - `--require-dir`: fail with `migrations_dir` when the migrations directory is missing or empty, so a packaging mistake doesn't pass silently. Without it, a missing directory is an empty set: `up` succeeds, applies nothing, and creates the database file and bookkeeping.
 - `--newer error`: fail with `newer_database` when the database has a migration applied above the highest one shipped: an older build on a newer database.
 - `--checksum-changed error`: fail with `drift` when an applied migration's file changed. Checksums cover exact bytes, so a CRLF rewrite at checkout or packaging counts as a change. Ship the files byte for byte (for git, mark them `-text` or `eol=lf` in `.gitattributes`).
-- `--atomic`: apply every pending migration in one transaction, so a failure leaves the database at the old release's version, not halfway. It refuses (`atomic_unsupported`) a run that includes a `-- peng:foreign_keys off` migration, because that toggle must happen outside a transaction.
+- `--atomic`: apply every pending migration in one transaction, so a failure leaves the database at the old release's version, not halfway. It refuses (`atomic_unsupported`) a run that includes a `-- peng:foreign_keys off` or `off-strict` migration, because that toggle must happen outside a transaction.
 
 Take your own copy of the database before `up` if you want a restore point. `VACUUM INTO` a new file works; restoring it is the app's job, since the peng lock doesn't stop the app's writers.
 
