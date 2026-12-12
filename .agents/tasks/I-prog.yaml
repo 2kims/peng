@@ -3,6 +3,7 @@ title: "progress events for up (#11) and graceful stop on SIGTERM / Ctrl-Break (
 owns:
   - "internal/oracle/**"
   - "rs/schema/**"
+  - "internal/difftest/**"
   - "rs/peng-report/**"
   - "rs/peng-sqlite/**"
   - "rs/peng-migrate/**"

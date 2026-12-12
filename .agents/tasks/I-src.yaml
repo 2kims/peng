@@ -3,6 +3,7 @@ title: "peng-migrate reads migrations from JSON on stdin as well as --dir (#17)"
 owns:
   - "internal/oracle/**"
   - "rs/schema/**"
+  - "internal/difftest/**"
   - "rs/peng-report/**"
   - "rs/peng-migrate/**"
   - "rs/peng-core/src/**"
