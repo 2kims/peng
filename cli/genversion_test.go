@@ -371,9 +371,11 @@ type recordingAdoptProvider struct {
 	fakeAdoptProvider
 	applied  []string
 	orphaned []string
+	reads    int
 }
 
 func (r *recordingAdoptProvider) Status(context.Context) ([]peng.MigrationStatus, error) {
+	r.reads++
 	var out []peng.MigrationStatus
 	for _, v := range r.applied {
 		out = append(out, peng.MigrationStatus{Migration: peng.Migration{Version: v, Name: "r"}, Applied: true})
@@ -382,6 +384,7 @@ func (r *recordingAdoptProvider) Status(context.Context) ([]peng.MigrationStatus
 }
 
 func (r *recordingAdoptProvider) Drift(context.Context) (peng.DriftReport, error) {
+	r.reads++
 	var rep peng.DriftReport
 	for _, v := range r.orphaned {
 		rep.Issues = append(rep.Issues, peng.DriftIssue{Kind: peng.DriftOrphaned, Version: v, Name: "o"})
@@ -426,5 +429,24 @@ func TestAdoptVersionFlagIsCheckedAgainstRecordedRows(t *testing.T) {
 				t.Fatalf("provider used after rejection: dumps=%d markApplied=%v", p.dumps, p.markApplied)
 			}
 		})
+	}
+}
+
+// Review: without --force the baseline flow must not read the rows before
+// the prompt (on Postgres that creates the bookkeeping tables and takes
+// the lock); MarkApplied refuses a database with rows anyway.
+func TestAdoptBaselineReadsNoRowsWithoutForce(t *testing.T) {
+	withTempProject(t, "m")
+	p := &recordingAdoptProvider{fakeAdoptProvider: fakeAdoptProvider{dialect: peng.DialectPostgres}}
+	withAdoptTestSeams(t, peng.DialectPostgres, p)
+	var out bytes.Buffer
+	if err := runAdoptTo(context.Background(), &out, strings.NewReader("n\n"), []string{"--mode=baseline", "--version", "0006"}); err != nil {
+		t.Fatalf("adopt answered n: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "Aborted.") {
+		t.Fatalf("no prompt:\n%s", out.String())
+	}
+	if p.reads != 0 || len(p.markApplied) != 0 {
+		t.Fatalf("declined adopt read the rows %d time(s), markApplied=%v", p.reads, p.markApplied)
 	}
 }

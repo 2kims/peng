@@ -159,9 +159,16 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		if err := checkBaselineAdoptSupported(p, cfg, *mode); err != nil {
 			return err
 		}
-		recorded, err := recordedVersions(ctx, p)
-		if err != nil {
-			return err
+		// Without --force, MarkApplied refuses a database that records
+		// any migration, so the baseline cannot land below a recorded
+		// row. Only --force reads the rows here, before the prompt: on
+		// Postgres reading them creates the bookkeeping tables and waits
+		// for the lock.
+		var recorded []string
+		if *force {
+			if recorded, err = recordedVersions(ctx, p); err != nil {
+				return err
+			}
 		}
 		version, err := generateVersion(versionRequest{
 			cmd:      "adopt",
