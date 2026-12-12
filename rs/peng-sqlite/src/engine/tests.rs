@@ -1225,6 +1225,27 @@ fn strict_up(orphans: &[&str], up2: &str) -> (tempfile::TempDir, UpOutcomeAndDb)
 
 type UpOutcomeAndDb = (crate::UpOutcome, Connection);
 
+/// Contract 5.7: past MAX_REPORTED violations, the off-strict message and
+/// `more` count the rest.
+#[test]
+fn fk_off_strict_counts_violations_past_the_reported_ones() {
+    let orphans: Vec<String> = (701..708)
+        .map(|i| format!("INSERT INTO notes (author_id, body) VALUES ({i}, 'o{i}')"))
+        .collect();
+    let orphans: Vec<&str> = orphans.iter().map(String::as_str).collect();
+    let (_d, (out, _h)) = strict_up(&orphans, STRICT_REBUILD);
+    let e = out.error.expect("off-strict must fail");
+    assert_eq!(e.category, Category::FkViolation, "{e:?}");
+    assert_eq!(e.fields.violations.len(), 5, "{e:?}");
+    assert_eq!(e.fields.more, Some(2));
+    assert!(
+        e.message
+            .ends_with("; and 2 more; the migration was rolled back"),
+        "{}",
+        e.message
+    );
+}
+
 /// Contract 5.7: `off-strict` fails on an orphan that was already there.
 #[test]
 fn fk_off_strict_rejects_preexisting_orphan() {

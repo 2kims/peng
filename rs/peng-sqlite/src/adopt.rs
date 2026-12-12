@@ -179,3 +179,35 @@ fn select(all: &[Migration], n: i64) -> Result<Vec<&Migration>, Error> {
     }
     Ok(sel)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::borrow::Cow;
+
+    fn m(version: &str, name: &str) -> Migration {
+        Migration {
+            version: version.to_owned(),
+            name: name.to_owned(),
+            up: Cow::Borrowed(b"SELECT 1;"),
+            down: Cow::Borrowed(b"SELECT 1;"),
+            up_label: String::new(),
+            down_label: String::new(),
+        }
+    }
+
+    // Two versions with one counter (01, 1): the highest is the first in
+    // version order, as Go's adoptSelect (`c > counters[highest]`).
+    #[test]
+    fn the_highest_of_equal_counters_is_the_first() {
+        let all = [m("01", "a"), m("1", "b")];
+        let e = select(&all, 5).unwrap_err();
+        assert_eq!(e.category, Category::Usage);
+        assert!(
+            e.message
+                .ends_with("version 5 is beyond the highest migration, 01_a"),
+            "{}",
+            e.message
+        );
+    }
+}

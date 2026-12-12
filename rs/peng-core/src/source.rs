@@ -590,6 +590,33 @@ impl LazyBuf<'_> {
 mod tests {
     use super::*;
 
+    // `require_migrations`' "missing" case (contract 5.2): only a path that
+    // does not exist is missing; an existing directory or file is not.
+    #[test]
+    fn dir_is_missing_only_when_nothing_is_there() {
+        let root = std::env::temp_dir().join(format!("peng-core-missing-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("f");
+        std::fs::write(&file, b"x").unwrap();
+        for (p, want) in [
+            (root.clone(), false),
+            (file.clone(), false),
+            (root.join("nope"), true),
+            (root.join("nope").join("deeper"), true),
+        ] {
+            assert_eq!(dir_is_missing(&p), want, "{}", p.display());
+            assert_eq!(crate::dir_is_missing(&p), want, "{}", p.display());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_dir_source_reports_its_directory() {
+        use crate::MigrationSource as _;
+        let p = std::path::PathBuf::from("some/migrations");
+        assert_eq!(crate::DirSource(p.clone()).dir(), Some(p.as_path()));
+    }
+
     // Contract 5.2: in-memory and hand-built embedded migrations must be
     // ids a directory could hold, or Go could not read the database after.
     #[test]
