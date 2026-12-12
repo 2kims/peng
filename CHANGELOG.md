@@ -49,9 +49,21 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
   `peng.Describer`, `peng.Scratcher` and `peng.BaselineWrapper`
   capability interfaces. `peng.Seed`, `SeedKind` and `DiscoverSeeds`
   moved to the root package; the `pg` names remain as aliases.
+- `squash create`, `squash plan` and `peng adopt` take `--version <v>`
+  to set the version of the generated migration (the squashed or adopted
+  baseline). It must be ASCII digits, unused, and sort above the current
+  head in byte order ([docs/migrations.md](docs/migrations.md#versions-of-generated-migrations)).
 
 ### Changed
 
+- `squash create` and the `peng adopt` baseline follow the project's
+  version format: when every existing version is a zero-padded counter of
+  one width (`0001` … `0084`), the generated migration is the next counter
+  (`0085`) instead of a UTC timestamp, so later counter migrations still
+  sort after it and `peng up` does not refuse them as out of order. A
+  counter that no longer fits its width fails and asks for `--version`.
+  Projects using timestamps, mixed widths or no migrations keep the
+  timestamp (#18).
 - **Go 1.26 is now the minimum** (`go.mod`, and the `.peng/go.mod` that
   `peng init --dialect=sqlite` writes). Go 1.25 is past end of life and
   several standard-library vulnerabilities are fixed only in 1.26. CI and

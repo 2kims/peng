@@ -56,17 +56,21 @@ func runSquashPlanTo(ctx context.Context, w io.Writer, args []string) error {
 	name := fs.String("name", defaultSquashName, "name for the generated squashed migration")
 	archiveDir := fs.String("archive-dir", "", "directory for archived old migrations (defaults to <migrations_dir>/archive/<version>)")
 	scratchDSN := fs.String("scratch-dsn", "", "optional scratch database DSN for full schema drift check")
+	explicitVersion := fs.String("version", "", "version for the squashed migration (default: the next counter when every version is a counter of one width, else a UTC timestamp)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if !peng.MigrationNamePattern.MatchString(*name) {
 		return fmt.Errorf("squash plan: invalid --name %q (must match %s)", *name, peng.MigrationNamePattern.String())
 	}
+	if err := checkVersionFlag("squash plan", *explicitVersion); err != nil {
+		return err
+	}
 
 	return squashContext(ctx, func(cfg *fileConfig, p Provider, plan squashPlan) error {
-		version := squashNow().UTC().Format("20060102150405")
-		if plan.HeadVersion != "" && version <= plan.HeadVersion {
-			return fmt.Errorf("squash plan: generated version %s is not greater than current head %s; retry later or rename newer migrations first", version, plan.HeadVersion)
+		version, err := squashVersion("squash plan", plan, *explicitVersion)
+		if err != nil {
+			return err
 		}
 		targetArchive := squashArchiveDir(cfg.MigrationsDir, *archiveDir, version)
 		fmt.Fprintln(w, "Squash plan:")
@@ -99,20 +103,24 @@ func runSquashCreateTo(ctx context.Context, w io.Writer, r io.Reader, args []str
 	scratchDSN := fs.String("scratch-dsn", "", "optional scratch database DSN for full schema drift check")
 	skipDriftCheck := fs.Bool("skip-drift-check", false, "skip checksum/orphan/out-of-order and optional schema drift checks")
 	confirm := fs.Bool("confirm", false, "skip the interactive confirmation prompt")
+	explicitVersion := fs.String("version", "", "version for the squashed migration (default: the next counter when every version is a counter of one width, else a UTC timestamp)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if !peng.MigrationNamePattern.MatchString(*name) {
 		return fmt.Errorf("squash create: invalid --name %q (must match %s)", *name, peng.MigrationNamePattern.String())
 	}
+	if err := checkVersionFlag("squash create", *explicitVersion); err != nil {
+		return err
+	}
 
 	return squashContext(ctx, func(cfg *fileConfig, p Provider, plan squashPlan) error {
 		if err := checkSquashSafety(ctx, p, cfg, plan, *scratchDSN, *skipDriftCheck); err != nil {
 			return err
 		}
-		version := squashNow().UTC().Format("20060102150405")
-		if plan.HeadVersion != "" && version <= plan.HeadVersion {
-			return fmt.Errorf("squash create: generated version %s is not greater than current head %s; retry later or rename newer migrations first", version, plan.HeadVersion)
+		version, err := squashVersion("squash create", plan, *explicitVersion)
+		if err != nil {
+			return err
 		}
 		targetArchive := squashArchiveDir(cfg.MigrationsDir, *archiveDir, version)
 
@@ -151,11 +159,11 @@ func runSquashCreateTo(ctx context.Context, w io.Writer, r io.Reader, args []str
 		if err != nil {
 			return err
 		}
-		mig, err := peng.CreateMigration(cfg.MigrationsDir, *name, &peng.CreateMigrationOptions{
-			Now: func() time.Time {
-				t, _ := time.ParseInLocation("20060102150405", version, time.UTC)
-				return t
-			},
+		// Written under the version plan and the archive dir were named
+		// after: CreateMigration would stamp a timestamp of its own.
+		mig, err := writeNewMigrationPair(cfg.MigrationsDir, peng.Migration{
+			Version: version,
+			Name:    *name,
 			UpSQL:   upSQL,
 			DownSQL: squashDownSQL(version, *name),
 		})
@@ -231,6 +239,26 @@ func runSquashMarkAppliedTo(ctx context.Context, w io.Writer, r io.Reader, args 
 	}
 	fmt.Fprintf(w, "\n  ✓  Recorded %s_%s as the applied baseline\n", mig.Version, mig.Name)
 	return nil
+}
+
+// squashVersion is the version `squash plan` predicts and `squash
+// create` writes. The versions it sees are the active migrations (which
+// the squash archives) and the applied head.
+func squashVersion(cmd string, plan squashPlan, explicit string) (string, error) {
+	existing := make([]string, 0, len(plan.Migrations)+1)
+	for _, m := range plan.Migrations {
+		existing = append(existing, m.Version)
+	}
+	if plan.HeadVersion != "" {
+		existing = append(existing, plan.HeadVersion)
+	}
+	return generateVersion(versionRequest{
+		cmd:                cmd,
+		existing:           existing,
+		explicit:           explicit,
+		now:                squashNow(),
+		timestampAboveHead: true,
+	})
 }
 
 type squashPlan struct {

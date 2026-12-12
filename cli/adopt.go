@@ -18,6 +18,7 @@ import (
 var (
 	adoptLoadConfig = loadFileConfig
 	adoptOpen       = openProvider
+	adoptNow        = func() time.Time { return time.Now().UTC() }
 )
 
 // adoptProvider is the Provider subset `peng adopt` needs to record
@@ -49,12 +50,17 @@ func runAdopt(ctx context.Context, args []string) error {
 //	--yes                         skip the confirmation prompt
 //	--force                       proceed even if .peng/migrations is
 //	                              non-empty or the DB already has rows
+//	--version <v>                 version of the baseline (default: the
+//	                              next counter when every version seen
+//	                              is a counter of one width, else a UTC
+//	                              timestamp)
 func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error {
 	fs := flag.NewFlagSet("adopt", flag.ContinueOnError)
 	fs.SetOutput(w)
 	mode := fs.String("mode", "auto", "auto | import | baseline")
 	yes := fs.Bool("yes", false, "skip the confirmation prompt")
 	force := fs.Bool("force", false, "proceed even if .peng/migrations is non-empty or the database already has recorded migrations")
+	explicitVersion := fs.String("version", "", "version of the baseline migration (default: the next counter when every version is a counter of one width, else a UTC timestamp)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -62,6 +68,13 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	case "auto", "import", "baseline":
 	default:
 		return fmt.Errorf("adopt: invalid --mode %q (expected auto | import | baseline)", *mode)
+	}
+	if err := checkVersionFlag("adopt", *explicitVersion); err != nil {
+		return err
+	}
+	versionNotForImport := fmt.Errorf("adopt: --version applies only to a baseline; an import keeps the source's versions")
+	if *explicitVersion != "" && *mode == "import" {
+		return versionNotForImport
 	}
 
 	cfg, err := adoptLoadConfig(defaultConfigPath)
@@ -91,6 +104,12 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	// Decide the mode and gather the migrations to write.
 	chosenMode := *mode
 	var migs []peng.Migration
+	// The versions a baseline must follow: the peng migrations already
+	// there, and the source migrations the baseline stands in for.
+	seenVersions := make([]string, 0, len(existing))
+	for _, m := range existing {
+		seenVersions = append(seenVersions, m.Version)
+	}
 
 	if *mode != "baseline" {
 		if source == "" {
@@ -103,9 +122,20 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		printScanReport(w, source, scan)
 
 		if scan.Importable() {
+			if *explicitVersion != "" {
+				return versionNotForImport
+			}
 			chosenMode = "import"
 			migs = scan.Migrations
 		} else {
+			for _, m := range scan.Migrations {
+				seenVersions = append(seenVersions, m.Version)
+			}
+			skipped := make([]string, 0, len(scan.Skipped))
+			for _, sk := range scan.Skipped {
+				skipped = append(skipped, sk.Path)
+			}
+			seenVersions = append(seenVersions, versionsOfFiles(skipped)...)
 			if *mode == "import" {
 				return fmt.Errorf("adopt: %s is not cleanly importable (see report above) — fix the flagged files or use --mode=baseline", source)
 			}
@@ -129,6 +159,15 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		if err := checkBaselineAdoptSupported(p, cfg, *mode); err != nil {
 			return err
 		}
+		version, err := generateVersion(versionRequest{
+			cmd:      "adopt",
+			existing: seenVersions,
+			explicit: *explicitVersion,
+			now:      adoptNow(),
+		})
+		if err != nil {
+			return err
+		}
 		dp, ok := p.(schemaDumpProvider)
 		if !ok {
 			return fmt.Errorf("adopt: this dialect's Provider does not implement SchemaDump (needed for a baseline)")
@@ -141,7 +180,6 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		if err != nil {
 			return err
 		}
-		version := time.Now().UTC().Format("20060102150405")
 		migs = []peng.Migration{{
 			Version: version,
 			Name:    "baseline",

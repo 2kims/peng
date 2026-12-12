@@ -126,6 +126,20 @@ That command prompts unless `--confirm` is passed, computes the checksum of the 
 
 Fresh databases just run `peng up`; the squashed baseline is applied like any other migration.
 
+### Versions of generated migrations
+
+`squash create` and the baseline of `peng adopt` (`--mode=baseline`, or `--mode=auto` when the source folder is not cleanly importable) generate a migration, and pick its version from the project's own format:
+
+- When every version the command sees is a decimal counter of one width (`0001` … `0084`), the new version is the head + 1 at the same width (`0085`). If that does not fit in the width (`9999`), the command fails; pass `--version`.
+- Otherwise (counters of mixed widths, 14-digit timestamps such as `20261211120000`, or no migrations at all) the new version is the current UTC timestamp, as before. A 14-digit version always counts as a timestamp.
+
+The versions a command sees:
+
+- `squash plan` / `squash create`: the active migration files (the ones the squash archives) and the applied head. `squash plan` prints the version `squash create` will write, and the default archive directory is named after it.
+- `peng adopt`: the migrations already in `.peng/migrations` (only present with `--force`) and, on a baseline fallback, the source folder's migrations the baseline replaces, skipped files included.
+
+Pass `--version <v>` to `squash plan`, `squash create` or `peng adopt` to set the version yourself. It is refused when it is not ASCII digits (the version part of `<version>_<name>.up.sql`), when an existing migration already uses it, or when it does not sort above the current head byte by byte, the order `peng up` uses (`00049` is below `0005`). `peng adopt --version` applies only to a baseline: with `--mode=import`, or when `--mode=auto` imports the source, it is an error.
+
 ## Failure scenarios
 
 - **Migration N succeeds, N+1 fails mid-run.** `Up` returns the partial success list along with the error. N is committed; N+1 is rolled back. Run `up` again after fixing N+1 to continue.
