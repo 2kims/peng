@@ -206,12 +206,14 @@ pub struct UpOutcome {
 }
 
 /// What [`Migrator::adopt`] records migrations through (contract 5.11).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Adopt {
-    /// The database's `PRAGMA user_version`.
+    /// The migration whose counter is the database's `PRAGMA
+    /// user_version` (counter versions only).
     FromUserVersion,
-    /// This version, as an integer.
-    Through(u32),
+    /// The migration with exactly this version, of any naming: every
+    /// migration that sorts at or below it in byte order is adopted.
+    Through(String),
 }
 
 /// Result of [`Migrator::adopt`]: the migrations recorded as applied, in

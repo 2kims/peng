@@ -118,26 +118,90 @@ fn adopt_from_user_version_then_up_applies_the_rest() {
     assert!(e.m().drift().unwrap().issues.is_empty());
 }
 
+fn through(v: &str) -> Adopt {
+    Adopt::Through(v.to_owned())
+}
+
 #[test]
 fn adopt_through_ignores_user_version() {
     let e = Env::new(2, 3);
-    let out = e.m().adopt(Adopt::Through(1));
+    let out = e.m().adopt(through("0001"));
     assert!(out.error.is_none(), "{:?}", out.error);
     assert_eq!(ids(&out.adopted), ["0001_m1"]);
+}
+
+/// Through takes any version naming: a timestamp project adopts through
+/// the middle migration, and up applies the rest.
+#[test]
+fn adopt_through_timestamp_versions() {
+    let e = Env::new(0, 0);
+    for (i, v) in ["20260101120000", "20260102120000", "20260103120000"]
+        .iter()
+        .enumerate()
+    {
+        e.write(
+            v,
+            &format!("m{}", i + 1),
+            &format!("CREATE TABLE t{} (x);\n", i + 1),
+        );
+    }
+    std::fs::create_dir_all(e.db.parent().unwrap()).unwrap();
+    e.sql()
+        .execute_batch("CREATE TABLE t1 (x); CREATE TABLE t2 (x);")
+        .unwrap();
+    let out = e.m().adopt(through("20260102120000"));
+    assert!(out.error.is_none(), "{:?}", out.error);
+    assert_eq!(
+        ids(&out.adopted),
+        ["20260101120000_m1", "20260102120000_m2"]
+    );
+    let up = e.m().up();
+    assert!(up.error.is_none(), "{:?}", up.error);
+    assert_eq!(ids(&up.applied), ["20260103120000_m3"]);
+    assert!(e.m().drift().unwrap().issues.is_empty());
+}
+
+/// Through selects in byte order, the order up uses, with no counter
+/// checks: unpadded counters through 2 take 1, 10, 11, 12 and 2.
+#[test]
+fn adopt_through_selects_in_byte_order() {
+    let e = Env::new(0, 0);
+    for i in 1..=12 {
+        e.write(&i.to_string(), &format!("m{i}"), "SELECT 1;");
+    }
+    std::fs::create_dir_all(e.db.parent().unwrap()).unwrap();
+    e.sql().execute_batch("CREATE TABLE other (x)").unwrap();
+    let out = e.m().adopt(through("2"));
+    assert!(out.error.is_none(), "{:?}", out.error);
+    assert_eq!(
+        ids(&out.adopted),
+        ["1_m1", "10_m10", "11_m11", "12_m12", "2_m2"]
+    );
+}
+
+/// Version 0 is a version like any other: it must exist, then it is
+/// adopted.
+#[test]
+fn adopt_through_zero_is_a_version() {
+    let e = Env::new(2, 3);
+    e.write("0", "init", "SELECT 1;");
+    let out = e.m().adopt(through("0"));
+    assert!(out.error.is_none(), "{:?}", out.error);
+    assert_eq!(ids(&out.adopted), ["0_init"]);
 }
 
 #[test]
 fn adopt_no_ops() {
     // A missing file: nothing created, not even the lock sidecar.
     let e = Env::new(0, 2);
-    let out = e.m().adopt(Adopt::Through(2));
+    let out = e.m().adopt(through("0002"));
     assert!(out.error.is_none() && out.adopted.is_empty(), "{out:?}");
     assert!(!exists(&e.db) && !exists(e.db.parent().unwrap()));
 
     // An empty file stays empty.
     std::fs::create_dir_all(e.db.parent().unwrap()).unwrap();
     std::fs::write(&e.db, b"").unwrap();
-    let out = e.m().adopt(Adopt::Through(2));
+    let out = e.m().adopt(through("0002"));
     assert!(out.error.is_none() && out.adopted.is_empty(), "{out:?}");
     assert_eq!(std::fs::metadata(&e.db).unwrap().len(), 0);
 
@@ -152,64 +216,80 @@ fn adopt_no_ops() {
     // A rerun.
     let e = Env::new(2, 3);
     assert_eq!(e.m().adopt(Adopt::FromUserVersion).adopted.len(), 2);
-    let out = e.m().adopt(Adopt::Through(3));
+    let out = e.m().adopt(through("0003"));
     assert!(out.error.is_none() && out.adopted.is_empty(), "{out:?}");
 }
 
+fn user_version(e: &Env, n: i64) {
+    e.sql()
+        .execute_batch(&format!("PRAGMA user_version = {n}"))
+        .unwrap();
+}
+
+fn remove_all(e: &Env) {
+    for i in 1..=3 {
+        e.remove(&pad(i), &format!("m{i}"));
+    }
+}
+
 #[test]
-fn adopt_refuses_non_counters() {
+fn adopt_refusals() {
     type Setup = fn(&Env);
-    let cases: [(&str, Setup, Adopt, &str); 9] = [
+    let cases: [(&str, Setup, Adopt, &str); 15] = [
         (
             "beyond",
-            |_| {},
-            Adopt::Through(4),
+            |e| user_version(e, 4),
+            Adopt::FromUserVersion,
             "peng/sqlite: adopt: version 4 is beyond the highest migration, 0003_m3",
         ),
         (
             "none",
             |e| {
-                for i in 1..=3 {
-                    e.remove(&pad(i), &format!("m{i}"));
-                }
+                remove_all(e);
+                user_version(e, 1);
             },
-            Adopt::Through(1),
+            Adopt::FromUserVersion,
             "peng/sqlite: adopt: version 1 is beyond the highest migration: there are no migrations",
         ),
         (
             "int32",
-            |e| e.write("20260101120000", "ts", "SELECT 1;"),
-            Adopt::Through(1),
+            |e| {
+                e.write("20260101120000", "ts", "SELECT 1;");
+                user_version(e, 1);
+            },
+            Adopt::FromUserVersion,
             "peng/sqlite: adopt: migration 20260101120000_ts has version 20260101120000, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …",
         ),
         (
             "gap",
-            |e| e.remove("0002", "m2"),
-            Adopt::Through(3),
+            |e| {
+                e.remove("0002", "m2");
+                user_version(e, 3);
+            },
+            Adopt::FromUserVersion,
             "peng/sqlite: adopt: no migration has version 2; adopt needs migrations 1 to 3 without gaps",
         ),
         (
             "zero",
             |e| e.write("0", "init", "SELECT 1;"),
-            Adopt::Through(2),
+            Adopt::FromUserVersion,
             "peng/sqlite: adopt: migration 0_init has version 0; adopt needs counter versions starting at 1",
         ),
         (
             "same counter",
             |e| e.write("2", "again", "SELECT 1;"),
-            Adopt::Through(2),
+            Adopt::FromUserVersion,
             "peng/sqlite: adopt: migrations 0003_m3 and 2_again are out of numeric order: up applies them in byte order (0003 sorts before 2), so counter versions must be zero-padded to one width",
         ),
         (
             "duplicate counter",
             |e| {
-                for i in 1..=3 {
-                    e.remove(&pad(i), &format!("m{i}"));
-                }
+                remove_all(e);
                 e.write("1", "a", "SELECT 1;");
                 e.write("01", "b", "SELECT 1;");
+                user_version(e, 1);
             },
-            Adopt::Through(1),
+            Adopt::FromUserVersion,
             "peng/sqlite: adopt: migrations 01_b and 1_a are both version 1; adopt needs one migration per counter value",
         ),
         (
@@ -218,15 +298,52 @@ fn adopt_refuses_non_counters() {
                 for i in 4..=10 {
                     e.write(&i.to_string(), &format!("m{i}"), "SELECT 1;");
                 }
+                user_version(e, 3);
             },
-            Adopt::Through(3),
+            Adopt::FromUserVersion,
             "peng/sqlite: adopt: migrations 10_m10 and 4_m4 are out of numeric order: up applies them in byte order (10 sorts before 4), so counter versions must be zero-padded to one width",
         ),
         (
             "negative user_version",
-            |e| e.sql().execute_batch("PRAGMA user_version = -3").unwrap(),
+            |e| user_version(e, -3),
             Adopt::FromUserVersion,
             "peng/sqlite: adopt: PRAGMA user_version is -3; adopt needs a version of 0 or more",
+        ),
+        (
+            "through not a version",
+            |_| {},
+            through("-1"),
+            "peng/sqlite: adopt: through \"-1\" is not a migration version (one or more ASCII digits)",
+        ),
+        (
+            "through empty",
+            |_| {},
+            through(""),
+            "peng/sqlite: adopt: through \"\" is not a migration version (one or more ASCII digits)",
+        ),
+        (
+            "through unknown",
+            |_| {},
+            through("0004"),
+            "peng/sqlite: adopt: no migration has version 0004",
+        ),
+        (
+            "through unpadded",
+            |_| {},
+            through("2"),
+            "peng/sqlite: adopt: no migration has version 2",
+        ),
+        (
+            "through 0 without migration 0",
+            |_| {},
+            through("0"),
+            "peng/sqlite: adopt: no migration has version 0",
+        ),
+        (
+            "through none",
+            remove_all,
+            through("0001"),
+            "peng/sqlite: adopt: no migration has version 0001",
         ),
     ];
     for (name, setup, how, want) in cases {

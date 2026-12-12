@@ -76,8 +76,8 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   then empty and a hot journal may remain, which the next open rolls back.
 - `adopt` (5.11) takes exactly one of `--from-user-version` and `--through`;
   neither or both is a usage error. `--from-user-version` is a switch.
-  `--through` is ASCII digits for a value from 0 to 2147483647 (leading
-  zeros allowed); anything else is a usage error.
+  `--through` is a migration version: one or more ASCII digits, compared
+  as a string (`0084` and `84` differ); anything else is a usage error.
 - Exactly one JSON object is written to stdout, followed by `\n`, for every
   command except `vectors --stdio` (section 7). Nothing else is written to
   stdout. Diagnostics may go to stderr.
@@ -418,10 +418,21 @@ directory, `sqlite3_open_v2`, a `_pragma` that fails): category
 
 ### 5.11 Adopt
 
-For a database another runner built and versioned with counters (migrations
-`1`, `2`, … , often zero-padded as `0001`), `adopt` records the migrations it
-already has without running them, so `up` applies only the rest. Steps:
+For a database another runner built, `adopt` records the migrations it
+already has without running them, so `up` applies only the rest. It adopts
+through a target version, either given (`--through <version>`, any version
+naming, timestamps included) or found from `PRAGMA user_version` for a
+project versioned with counters (`--from-user-version`: migrations `1`, `2`,
+…, often zero-padded as `0001`). Library and Node API: Go
+`AdoptOptions{Through: "0084"}` or `{FromUserVersion: true}`; Rust
+`Adopt::Through(String)` or `Adopt::FromUserVersion`; peng-node
+`through: '0084'` (a string; any other type is a `TypeError`) or
+`fromUserVersion: true`. Steps:
 
+0. A given version that is not one or more ASCII digits is refused before
+   anything else (the CLI refuses it as a flag error, section 1). In Go an
+   empty `Through` without `FromUserVersion` is neither option:
+   `peng/sqlite: adopt: give FromUserVersion or Through`.
 1. If the database file does not exist or is empty (0 bytes): success,
    `adopted: []`. Nothing is created, not even the lock sidecar or the
    directory. (A path that cannot be examined goes on, so opening it
@@ -434,22 +445,32 @@ already has without running them, so `up` applies only the rest. Steps:
 4. If `main.peng_migrations` exists and has rows: success, `adopted: []`
    (peng already manages the database; so `adopt && up` can run on every
    start).
-5. N is `PRAGMA main.user_version` (`--from-user-version`) or the
-   `--through` value. A negative user_version fails. N = 0: success,
-   `adopted: []`, nothing written (not even the bookkeeping tables).
+5. `--from-user-version` only: N is `PRAGMA main.user_version`. A negative
+   user_version fails. N = 0: success, `adopted: []`, nothing written (not
+   even the bookkeeping tables).
 6. Collect the migrations (5.2; collection errors are reported as for up).
-   Each version, read as a decimal integer (leading zeros ignored), must fit
-   in a 32-bit signed integer, and their byte order (the order up applies
-   them in, 5.2) must be their numeric order; N must not be above the highest; the
-   migrations whose integer is at most N must be exactly 1..N, once each.
+   The target version is:
+   - `--through`: the given version, which must be exactly the version of
+     one of the migrations (byte for byte: `0084` is not `84`). There are no
+     other checks on the versions: any naming works. `0` is a version like
+     any other.
+   - `--from-user-version`: the version of the migration whose counter is
+     N. Each version, read as a decimal integer (leading zeros ignored),
+     must fit in a 32-bit signed integer, and their byte order (the order up
+     applies them in, 5.2) must be their numeric order; N must not be above
+     the highest; the migrations whose integer is at most N must be exactly
+     1..N, once each.
 7. Execute the bookkeeping DDL (5.1), then insert one row per migration
-   whose integer is at most N, in version order, with `duration_ms` 0 and
-   the checksum up records (5.1), so drift works afterwards. `COMMIT`.
+   whose version sorts at or below the target in byte order (the order up
+   uses, 5.2), in version order, with `duration_ms` 0 and the checksum up
+   records (5.1), so drift works afterwards. `COMMIT`.
 
 Refusals are category `usage` (exit 2), checked in this order, with these
 messages (both engines produce them byte for byte, though usage messages
 are not compared by the corpus):
 
+- `peng/sqlite: adopt: through "<v>" is not a migration version (one or more ASCII digits)` (step 0; the library and Node API only, `<v>` as given, unescaped)
+- `peng/sqlite: adopt: no migration has version <v>` (`--through`)
 - `peng/sqlite: adopt: PRAGMA user_version is <n>; adopt needs a version of 0 or more`
 - `peng/sqlite: adopt: migration <v>_<n> has version <v>, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …` (the first such migration in version order, whatever N is)
 - `peng/sqlite: adopt: migrations <v>_<a> and <w>_<b> are out of numeric order: up applies them in byte order (<v> sorts before <w>), so counter versions must be zero-padded to one width` (the first adjacent pair in version order whose integer decreases, whatever N is; for example `10` and `2` among unpadded counters 1..12, or `0003` and `2`). Checked in the same pass as the previous one, migration by migration in version order
@@ -458,9 +479,13 @@ are not compared by the corpus):
 - `peng/sqlite: adopt: migrations <v>_<a> and <w>_<b> are both version <k>; adopt needs one migration per counter value` (for example `0002` and `2`)
 - `peng/sqlite: adopt: no migration has version <k>; adopt needs migrations 1 to <N> without gaps` (the smallest missing k)
 
-Versions are compared as integers only here: up still orders them byte-wise
-(5.2), which is why adopt refuses a set whose byte order is not its numeric
-order. Mixed widths that sort correctly (`0002`, `10`) are accepted.
+The messages from `PRAGMA user_version is …` on apply to
+`--from-user-version` only.
+Versions are compared as integers only there: up still orders them
+byte-wise (5.2), which is why the counter shortcut refuses a set whose byte
+order is not its numeric order. Mixed widths that sort correctly (`0002`,
+`10`) are accepted. `--through` compares bytes, as up does: among unpadded
+`1`..`12`, `--through 2` adopts `1`, `10`, `11`, `12` and `2`.
 
 ## 6. Error wrapping summary
 

@@ -288,8 +288,7 @@ fn lock_timeout(v: &str) -> Result<Duration, Usage> {
 }
 
 /// What `adopt` records through: exactly one of `--from-user-version` and
-/// `--through <version>`, a version from 0 to 2147483647 (leading zeros
-/// allowed).
+/// `--through <version>`, a migration version (one or more ASCII digits).
 fn adopt_how(flags: &Flags) -> Result<Adopt, Usage> {
     match (flags.get("from-user-version"), flags.get("through")) {
         (Some(_), Some(_)) => Err(Usage(
@@ -300,19 +299,12 @@ fn adopt_how(flags: &Flags) -> Result<Adopt, Usage> {
         )),
         (Some(_), None) => Ok(Adopt::FromUserVersion),
         (None, Some(v)) => {
-            let bad = || {
-                Usage(format!(
-                    "adopt: --through must be a version from 0 to 2147483647, not {v:?}"
-                ))
-            };
             if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(bad());
+                return Err(Usage(format!(
+                    "adopt: --through must be a migration version (one or more ASCII digits), not {v:?}"
+                )));
             }
-            let n: u32 = v.parse().map_err(|_| bad())?;
-            if i32::try_from(n).is_err() {
-                return Err(bad());
-            }
-            Ok(Adopt::Through(n))
+            Ok(Adopt::Through(v.to_owned()))
         }
     }
 }

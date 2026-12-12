@@ -1,6 +1,6 @@
 {
   "id": "adopt_through_ignores_user_version",
-  "description": "--through adopts up to the given version (leading zeros allowed), whatever user_version says",
+  "description": "--through adopts up to the migration with exactly that version, whatever user_version says",
   "steps": [
     {
       "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
@@ -51,7 +51,7 @@
         "ok": true
       },
       "op": "adopt",
-      "through": "001"
+      "through": "0001"
     },
     {
       "bookkeeping_rows": [

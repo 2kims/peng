@@ -59,13 +59,17 @@ export type ProgressEvent =
   | { event: 'migration_applied'; version: string; name: string; duration_ms: number }
 
 /**
- * `adopt` (contract 5.11): exactly one of `fromUserVersion: true` (read
- * `PRAGMA user_version`) and `through` (an integer version from 0 to
- * 2147483647). Anything else is misuse (TypeError).
+ * `adopt` (contract 5.11): exactly one of `through` (the exact version of
+ * one of the migrations, any naming, such as `'20260101120000'` or
+ * `'0084'`: every migration that sorts at or below it is adopted) and
+ * `fromUserVersion: true` (the migration whose counter is
+ * `PRAGMA user_version`; counter versions only). Anything else, or a
+ * `through` that is not a string, is misuse (TypeError); a string that is
+ * not a version resolves with `usage`.
  */
 export type AdoptOptions = Options & (
   | { fromUserVersion: true; through?: undefined }
-  | { through: number; fromUserVersion?: undefined }
+  | { through: string; fromUserVersion?: undefined }
 )
 
 export type Category =
@@ -164,10 +168,10 @@ export function up(o: Options, signal?: AbortSignal): Promise<UpResult>
 export function down(o: Options, signal?: AbortSignal): Promise<DownResult>
 /**
  * Records, without running them, the migrations a database built by another
- * runner already has, through `PRAGMA user_version` or `through`. A no-op
- * (`adopted: []`) when the file is missing or empty (nothing is created),
- * when bookkeeping already has rows, or at version 0, so `adopt` then `up`
- * can run on every start.
+ * runner already has, through the version `through` or the counter in
+ * `PRAGMA user_version`. A no-op (`adopted: []`) when the file is missing
+ * or empty (nothing is created), when bookkeeping already has rows, or at
+ * user_version 0, so `adopt` then `up` can run on every start.
  */
 export function adopt(o: AdoptOptions, signal?: AbortSignal): Promise<AdoptResult>
 /** Never creates the database and never takes the lock. */

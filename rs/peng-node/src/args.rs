@@ -173,10 +173,11 @@ pub(crate) fn options(env: &Env, o: &Object) -> napi::Result<Parsed> {
 
 const ADOPT_MSG: &str =
     "adopt options need exactly one of fromUserVersion: true and through: <version>";
-const THROUGH_MSG: &str = "options.through must be an integer version from 0 to 2147483647";
+const THROUGH_MSG: &str = "options.through must be a version string, such as '0084'";
 
 /// What `adopt` records through (contract 5.11): exactly one of
-/// `fromUserVersion: true` and `through`, an integer from 0 to 2^31 - 1.
+/// `fromUserVersion: true` and `through`, a version string (the engine
+/// refuses one that is not ASCII digits with `usage`).
 pub(crate) fn adopt_how(env: &Env, o: &Object) -> napi::Result<Adopt> {
     let from = field::<bool>(
         env,
@@ -184,24 +185,12 @@ pub(crate) fn adopt_how(env: &Env, o: &Object) -> napi::Result<Adopt> {
         "fromUserVersion",
         "options.fromUserVersion must be true",
     )?;
-    let through = field::<f64>(env, o, "through", THROUGH_MSG)?;
+    let through = field::<String>(env, o, "through", THROUGH_MSG)?;
     match (from, through) {
         (Some(true), None) => Ok(Adopt::FromUserVersion),
-        (None, Some(v)) => adopt_through(v)
-            .map(Adopt::Through)
-            .ok_or_else(|| type_error(env, THROUGH_MSG)),
+        (None, Some(v)) => Ok(Adopt::Through(v)),
         (Some(false), _) => Err(type_error(env, "options.fromUserVersion must be true")),
         _ => Err(type_error(env, ADOPT_MSG)),
-    }
-}
-
-/// An adopt version: an integer from 0 to 2^31 - 1.
-pub(crate) fn adopt_through(v: f64) -> Option<u32> {
-    if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= f64::from(i32::MAX) {
-        // Exact: an integer in [0, 2^31) converts without loss.
-        Some(v as u32)
-    } else {
-        None
     }
 }
 
@@ -280,15 +269,6 @@ mod tests {
             MAX_SAFE_INTEGER + 2.0,
         ] {
             assert_eq!(lock_timeout(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn adopt_versions_are_non_negative_int32s() {
-        assert_eq!(adopt_through(0.0), Some(0));
-        assert_eq!(adopt_through(2_147_483_647.0), Some(2_147_483_647));
-        for bad in [-1.0, 1.5, f64::NAN, f64::INFINITY, 2_147_483_648.0, -0.5] {
-            assert_eq!(adopt_through(bad), None, "{bad}");
         }
     }
 

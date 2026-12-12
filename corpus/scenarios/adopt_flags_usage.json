@@ -1,6 +1,6 @@
 {
   "id": "adopt_flags_usage",
-  "description": "adopt needs exactly one of --from-user-version and --through, and --through a version from 0 to 2147483647",
+  "description": "adopt needs exactly one of --from-user-version and --through, and --through a migration version (one or more ASCII digits)",
   "steps": [
     {
       "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
@@ -70,7 +70,7 @@
         "ok": false
       },
       "op": "adopt",
-      "through": "2147483648"
+      "through": "1a"
     },
     {
       "op": "assert",

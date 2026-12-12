@@ -1,6 +1,6 @@
 {
   "id": "adopt_unpadded_counters_rejected",
-  "description": "counters 1..12 without zero padding sort 10 before 2, so up would apply them out of order: adopt refuses them with usage, whatever N is",
+  "description": "counters 1..12 without zero padding sort 10 before 2, so up would apply them out of order: --from-user-version refuses them with usage, whatever N is; --through 2 adopts what sorts at or below 2 in byte order (1, 10, 11, 12, 2)",
   "steps": [
     {
       "body_b64": "Q1JFQVRFIFRBQkxFIHQxICh4KTsK",
@@ -143,20 +143,37 @@
       "op": "adopt"
     },
     {
+      "op": "assert",
+      "table_absent": "peng_migrations"
+    },
+    {
       "expect": {
-        "adopted": [],
-        "error": {
-          "category": "usage"
-        },
-        "exit": 2,
-        "ok": false
+        "adopted": [
+          {
+            "name": "m1",
+            "version": "1"
+          },
+          {
+            "name": "m10",
+            "version": "10"
+          },
+          {
+            "name": "m11",
+            "version": "11"
+          },
+          {
+            "name": "m12",
+            "version": "12"
+          },
+          {
+            "name": "m2",
+            "version": "2"
+          }
+        ],
+        "ok": true
       },
       "op": "adopt",
       "through": "2"
-    },
-    {
-      "op": "assert",
-      "table_absent": "peng_migrations"
     }
   ]
 }

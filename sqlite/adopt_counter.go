@@ -13,12 +13,13 @@ import (
 	"github.com/2kims/peng"
 )
 
-// AdoptOptions selects the version Adopt records migrations through:
-// PRAGMA user_version (FromUserVersion) or Through. Through 0 adopts
-// nothing.
+// AdoptOptions selects the migration Adopt records migrations through,
+// exactly one of: the migration whose counter is PRAGMA user_version
+// (FromUserVersion), or the migration whose version is Through (any
+// version naming, timestamps included).
 type AdoptOptions struct {
 	FromUserVersion bool
-	Through         int64
+	Through         string
 }
 
 // AdoptError is Adopt refusing its options or the migrations' versions
@@ -31,22 +32,31 @@ func adoptErrorf(format string, args ...any) error {
 	return &AdoptError{Msg: "peng/sqlite: adopt: " + fmt.Sprintf(format, args...)}
 }
 
-// Adopt takes over a database that another runner built and versioned
-// with counters (contract 5.11): under the lock, in one transaction, it
-// records every migration whose version, as an integer, is at most N as
-// applied, with the checksum Up records, without running its SQL. N is
-// PRAGMA user_version or opts.Through. The migrations up to N must be
-// exactly 1..N, and every version must fit in a 32-bit signed integer.
+// Adopt takes over a database that another runner built (contract
+// 5.11): under the lock, in one transaction, it records every migration
+// whose version sorts at or below a target version in byte order (the
+// order Up applies them in) as applied, with the checksum Up records,
+// without running its SQL.
+//
+// With opts.Through the target is that version, which must be exactly
+// the version of one of the migrations; any naming works. With
+// FromUserVersion it is the migration whose counter is N = PRAGMA
+// user_version: then every version must fit in a 32-bit signed integer,
+// sort in numeric order, and the migrations up to N must be exactly 1..N.
 //
 // It is a no-op returning nothing when the database file is missing or
 // empty (the file is not created), when peng_migrations already has
-// rows, or when N is 0; so `adopt` then `up` can run on every start.
+// rows, or when user_version is 0; so `adopt` then `up` can run on every
+// start.
 func (p *Provider) Adopt(ctx context.Context, opts AdoptOptions) ([]peng.Migration, error) {
-	if opts.FromUserVersion && opts.Through != 0 {
+	switch {
+	case opts.FromUserVersion && opts.Through != "":
 		return nil, adoptErrorf("give FromUserVersion or Through, not both")
-	}
-	if opts.Through < 0 {
-		return nil, adoptErrorf("version %d is negative", opts.Through)
+	case !opts.FromUserVersion && opts.Through == "":
+		return nil, adoptErrorf("give FromUserVersion or Through")
+	case !opts.FromUserVersion && !isVersion(opts.Through):
+		// Quoted as is, not with %q, so the Rust engine gives the same bytes.
+		return nil, &AdoptError{Msg: `peng/sqlite: adopt: through "` + opts.Through + `" is not a migration version (one or more ASCII digits)`}
 	}
 
 	p.mu.Lock()
@@ -96,7 +106,8 @@ func (p *Provider) Adopt(ctx context.Context, opts AdoptOptions) ([]peng.Migrati
 				return nil
 			}
 		}
-		n := opts.Through
+		through := opts.Through
+		var n int64
 		if opts.FromUserVersion {
 			if err := tx.QueryRowContext(ctx, "PRAGMA main.user_version").Scan(&n); err != nil {
 				return fmt.Errorf("read user_version: %w", toSQLError(err))
@@ -104,15 +115,20 @@ func (p *Provider) Adopt(ctx context.Context, opts AdoptOptions) ([]peng.Migrati
 			if n < 0 {
 				return adoptErrorf("PRAGMA user_version is %d; adopt needs a version of 0 or more", n)
 			}
-		}
-		if n == 0 {
-			return nil
+			if n == 0 {
+				return nil
+			}
 		}
 		all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
 		if err != nil {
 			return err
 		}
-		sel, err := adoptSelect(all, n)
+		if opts.FromUserVersion {
+			if through, err = counterVersion(all, n); err != nil {
+				return err
+			}
+		}
+		sel, err := adoptThrough(all, through)
 		if err != nil {
 			return err
 		}
@@ -144,11 +160,43 @@ func nonEmptyFile(path string) bool {
 	return err != nil || fi.IsDir() || fi.Size() > 0
 }
 
-// adoptSelect returns the migrations (in version order) whose counter
-// is at most n, after checking that every version is a counter and the
-// ones up to n are exactly 1..n, and that their byte order (the order
-// Up applies them in) is their numeric order.
-func adoptSelect(all []peng.Migration, n int64) ([]peng.Migration, error) {
+// isVersion reports whether v is a migration version: one or more ASCII
+// digits, as in migration file names (contract 5.2).
+func isVersion(v string) bool {
+	if v == "" {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// adoptThrough returns the migrations (in version order) whose version
+// sorts at or below v in byte order, the order Up applies them in. v must
+// be the version of one of them.
+func adoptThrough(all []peng.Migration, v string) ([]peng.Migration, error) {
+	for i := range all {
+		if all[i].Version == v {
+			var sel []peng.Migration
+			for _, m := range all {
+				if m.Version <= v {
+					sel = append(sel, m)
+				}
+			}
+			return sel, nil
+		}
+	}
+	return nil, adoptErrorf("no migration has version %s", v)
+}
+
+// counterVersion returns the version of the migration whose counter is
+// n, after checking that every version is a counter, that their byte
+// order (the order Up applies them in) is their numeric order, and that
+// the ones up to n are exactly 1..n.
+func counterVersion(all []peng.Migration, n int64) (string, error) {
 	counters := make([]int64, len(all))
 	highest := -1
 	for i := range all {
@@ -160,45 +208,43 @@ func adoptSelect(all []peng.Migration, n int64) ([]peng.Migration, error) {
 			c, err = strconv.ParseInt(digits, 10, 32)
 		}
 		if err != nil {
-			return nil, adoptErrorf("migration %s_%s has version %s, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …", m.Version, m.Name, m.Version)
+			return "", adoptErrorf("migration %s_%s has version %s, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …", m.Version, m.Name, m.Version)
 		}
 		counters[i] = c
 		// Up applies migrations in byte order (contract 5.2): it must be
 		// the numeric order, or up would run them out of counter order.
 		if i > 0 && c < counters[i-1] {
 			p := &all[i-1]
-			return nil, adoptErrorf("migrations %s_%s and %s_%s are out of numeric order: up applies them in byte order (%s sorts before %s), so counter versions must be zero-padded to one width", p.Version, p.Name, m.Version, m.Name, p.Version, m.Version)
+			return "", adoptErrorf("migrations %s_%s and %s_%s are out of numeric order: up applies them in byte order (%s sorts before %s), so counter versions must be zero-padded to one width", p.Version, p.Name, m.Version, m.Name, p.Version, m.Version)
 		}
 		if highest < 0 || c > counters[highest] {
 			highest = i
 		}
 	}
 	if highest < 0 {
-		return nil, adoptErrorf("version %d is beyond the highest migration: there are no migrations", n)
+		return "", adoptErrorf("version %d is beyond the highest migration: there are no migrations", n)
 	}
 	if n > counters[highest] {
-		return nil, adoptErrorf("version %d is beyond the highest migration, %s_%s", n, all[highest].Version, all[highest].Name)
+		return "", adoptErrorf("version %d is beyond the highest migration, %s_%s", n, all[highest].Version, all[highest].Name)
 	}
 	seen := make(map[int64]*peng.Migration, len(all))
-	var sel []peng.Migration
 	for i := range all {
 		m, c := &all[i], counters[i]
 		if c > n {
 			continue
 		}
 		if c == 0 {
-			return nil, adoptErrorf("migration %s_%s has version 0; adopt needs counter versions starting at 1", m.Version, m.Name)
+			return "", adoptErrorf("migration %s_%s has version 0; adopt needs counter versions starting at 1", m.Version, m.Name)
 		}
 		if o, dup := seen[c]; dup {
-			return nil, adoptErrorf("migrations %s_%s and %s_%s are both version %d; adopt needs one migration per counter value", o.Version, o.Name, m.Version, m.Name, c)
+			return "", adoptErrorf("migrations %s_%s and %s_%s are both version %d; adopt needs one migration per counter value", o.Version, o.Name, m.Version, m.Name, c)
 		}
 		seen[c] = m
-		sel = append(sel, *m)
 	}
 	for k := int64(1); k <= n; k++ {
 		if seen[k] == nil {
-			return nil, adoptErrorf("no migration has version %d; adopt needs migrations 1 to %d without gaps", k, n)
+			return "", adoptErrorf("no migration has version %d; adopt needs migrations 1 to %d without gaps", k, n)
 		}
 	}
-	return sel, nil
+	return seen[n].Version, nil
 }

@@ -200,8 +200,8 @@ async function main () {
     case 'up': result = await addon.up(options(command, flags)); break
     case 'down': result = await addon.down(options(command, flags)); break
     case 'adopt': {
-      // As peng-migrate: exactly one of the two; --through is digits for
-      // a version from 0 to 2147483647. Engine refusals are usage (exit 2).
+      // As peng-migrate: exactly one of the two; --through is a migration
+      // version (one or more ASCII digits). Engine refusals are usage (exit 2).
       const o = options(command, flags)
       const fromUV = 'from-user-version' in flags
       if (fromUV === ('through' in flags)) fail(command, 'adopt: give exactly one of --from-user-version and --through <version>', 2)
@@ -209,8 +209,8 @@ async function main () {
         o.fromUserVersion = true
       } else {
         const v = flags.through
-        if (!/^[0-9]+$/.test(v) || BigInt(v) > 2147483647n) fail(command, '--through must be a version from 0 to 2147483647', 2)
-        o.through = Number(v)
+        if (!/^[0-9]+$/.test(v)) fail(command, `adopt: --through must be a migration version (one or more ASCII digits), not ${JSON.stringify(v)}`, 2)
+        o.through = v
       }
       result = await addon.adopt(o)
       print(result)

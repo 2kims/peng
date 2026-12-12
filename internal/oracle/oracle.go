@@ -361,8 +361,8 @@ func downCmd(ctx context.Context, flags map[string]string, lockTimeout time.Dura
 }
 
 // adoptCmd runs `adopt` (contract 5.11): exactly one of
-// --from-user-version and --through, whose value is a version of 0 to
-// 2147483647 (leading zeros allowed).
+// --from-user-version and --through, whose value is a migration version
+// (one or more ASCII digits).
 func adoptCmd(ctx context.Context, flags map[string]string, lockTimeout time.Duration) result {
 	_, fromUV := flags["from-user-version"]
 	through, hasThrough := flags["through"]
@@ -374,11 +374,10 @@ func adoptCmd(ctx context.Context, flags map[string]string, lockTimeout time.Dur
 	}
 	opts := sqlite.AdoptOptions{FromUserVersion: fromUV}
 	if hasThrough {
-		n, err := strconv.ParseUint(through, 10, 31)
-		if err != nil || strings.ContainsAny(through, "+-") {
-			return failure("adopt", usageError("adopt: --through must be a version from 0 to 2147483647, not %q", through))
+		if through == "" || strings.Trim(through, "0123456789") != "" {
+			return failure("adopt", usageError("adopt: --through must be a migration version (one or more ASCII digits), not %q", through))
 		}
-		opts.Through = int64(n)
+		opts.Through = through
 	}
 	adopted := []migrationID{}
 	done := func(err error) result {

@@ -174,8 +174,8 @@ async function down (o, signal) {
 
 /**
  * Records the migrations a database built by another runner already has
- * (`fromUserVersion: true` or `through`); a no-op on a missing or empty
- * file, on a database with bookkeeping rows, and at version 0.
+ * (`through: '<version>'` or `fromUserVersion: true`); a no-op on a missing
+ * or empty file, on a database with bookkeeping rows, and at user_version 0.
  */
 async function adopt (o, signal) {
   return cancellable(native.adopt, o, signal)

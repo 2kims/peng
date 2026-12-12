@@ -21,7 +21,7 @@ use crate::args::{Parsed, Source};
 use crate::progress::Sink;
 
 /// Which operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
     Up,
     Down,
@@ -51,7 +51,7 @@ impl<'task> ScopedTask<'task> for Operation {
     type JsValue = Unknown<'task>;
 
     fn compute(&mut self) -> napi::Result<Value> {
-        let command = self.command;
+        let command = self.command.clone();
         let input = self
             .input
             .take()
@@ -78,8 +78,9 @@ pub(crate) fn spawn_with<'e>(
     sink: Option<Sink>,
 ) -> napi::Result<Object<'e>> {
     let (deferred, promise) = env.create_deferred()?;
+    let label = format!("{command:?}");
     std::thread::Builder::new()
-        .name(format!("peng-node-{command:?}").to_lowercase())
+        .name(format!("peng-node-{label}").to_lowercase())
         .spawn(move || {
             let result = guard(|| match &sink {
                 Some(s) if command == Command::Up => {
@@ -95,9 +96,7 @@ pub(crate) fn spawn_with<'e>(
                 Err(msg) => deferred.reject(napi::Error::from_reason(msg)),
             }
         })
-        .map_err(|e| {
-            napi::Error::from_reason(format!("peng-node: start {command:?} thread: {e}"))
-        })?;
+        .map_err(|e| napi::Error::from_reason(format!("peng-node: start {label} thread: {e}")))?;
     Ok(promise)
 }
 

@@ -181,14 +181,19 @@ await peng.adopt({ dsn, migrations: bundledMigrations, fromUserVersion: true })
 await peng.up({ dsn, migrations: bundledMigrations })
 ```
 
-`adopt` records migrations 1..N as applied without running them (N is
-`user_version`, or `--through <version>` / `through: n`), with the checksums
-`up` would record. It needs counter versions (`0001_…`, `0002_…`, no gaps, zero-padded so
-that byte order is numeric order)
-and refuses anything else with category `usage`. It does nothing when the
-file is missing or empty, when peng already manages the database, or when N
-is 0, so the pair can run on every start, and a crash between them is safe
-to retry. Contract section 5.11 has the details.
+`adopt` records migrations as applied without running them, with the
+checksums `up` would record. `--through <version>` (`through: '<version>'`,
+a string) names the last migration the database already has, by its exact
+version and with any naming (`20260101120000`, `0084`): every migration that
+sorts at or below it, in the byte order `up` uses, is adopted. A version no
+migration has is refused with category `usage`. `--from-user-version` is the
+shortcut for counter versions: it adopts through the migration whose counter
+is `user_version` = N, and needs `0001_…`, `0002_…` with no gaps,
+zero-padded so that byte order is numeric order; anything else is refused
+with category `usage`. It does nothing when the file is missing or empty,
+when peng already manages the database, or when N is 0, so the pair can run
+on every start, and a crash between them is safe to retry. Contract section
+5.11 has the details.
 
 `up` takes an `onProgress` callback, called on the JavaScript thread with
 the same objects `peng-migrate up --progress` writes, all before the

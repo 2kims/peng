@@ -105,18 +105,22 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
 - **Adopt a SQLite database that predates peng** (#8):
   `peng-migrate adopt --dsn … --dir … (--from-user-version | --through <version>)`,
   `adopt(options)` in `peng-node` and `sqlite.Provider.Adopt` in Go. For a
-  database another runner built with counter versions, it records
-  migrations 1..N as applied (N from `PRAGMA user_version` or
-  `--through`) with the checksums `up` records, without running them, so
-  `up` applies only the rest and drift works. It does nothing when the
-  file is missing or empty (and does not create it), when peng already
-  has bookkeeping rows, or when N is 0, so an installer can run
-  `adopt && up` on every start. Versions that are not a gapless 1..N
-  counter sequence, counters whose byte order (the order `up` applies
-  them in) is not their numeric order (unpadded `1`..`12`: zero-pad them
-  to one width), or N beyond the highest migration, are refused with
-  category `usage` (exit 2). The output lists `adopted` in the shape of
-  `up`'s `applied`.
+  database another runner built, it records migrations as applied with
+  the checksums `up` records, without running them, so `up` applies only
+  the rest and drift works. `--through <version>` (a string in every API:
+  `through: '20260101120000'`, `AdoptOptions.Through`, `Adopt::Through`)
+  works with any version naming, timestamps included: it adopts every
+  migration that sorts at or below that version in byte order (the order
+  `up` uses), and the version must be exactly one of the migrations'.
+  `--from-user-version` is the counter shortcut: it adopts through the
+  migration whose counter is `PRAGMA user_version` = N, and needs counter
+  versions (a gapless 1..N sequence, byte order equal to numeric order:
+  zero-pad unpadded `1`..`12` to one width, N not beyond the highest).
+  It does nothing when the file is missing or empty (and does not create
+  it), when peng already has bookkeeping rows, or when N is 0, so an
+  installer can run `adopt && up` on every start. Refusals are category
+  `usage` (exit 2). The output lists `adopted` in the shape of `up`'s
+  `applied`.
 
 ### Changed
 

@@ -45,7 +45,7 @@ A database built by another runner, which kept its version in `PRAGMA user_versi
 1. Name your migrations as counters matching the old versions: `0001_…` is user_version 1, and so on, without gaps.
 2. Run `peng-migrate adopt --from-user-version` before `up` (peng-node: `adopt({ fromUserVersion: true, … })`). It records every migration up to the database's `user_version` as applied, with its checksum, so `drift` works afterwards.
    - It does nothing when the database already has peng bookkeeping, when the file is missing or empty, or when `user_version` is 0. So the installer can run `adopt && up` on every launch, and a crash between the two is safe to retry.
-   - Use `--through <version>` instead when the app knows the version some other way.
+   - Use `--through <version>` instead when the app knows its version some other way: pass the exact version of the last migration the database has (`--through 20260101120000` or `--through 0084`). It works with any version naming, timestamps included, and adopts every migration that sorts at or below it.
 3. Add a **fence migration** that sets `PRAGMA user_version` to a value older builds don't know (for example their highest version + 1000). Builds from before the switch then refuse the database instead of running their old migrations over it.
    - `up` applies `PRAGMA user_version = …` inside the migration's transaction. A failure later in the same migration rolls it back (corpus `user_version_set_in_a_migration_rolls_back_with_it`).
    - `user_version` is a 32-bit signed integer. The validator accepts larger literals, but SQLite silently stores `2147483648` as 0 (corpus `user_version_beyond_int32_is_stored_as_zero`). Keep the fence within 1..2147483647.

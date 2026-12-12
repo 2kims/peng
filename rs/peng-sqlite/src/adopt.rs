@@ -1,6 +1,7 @@
 //! Adopt (contract 5.11), as `sqlite/adopt_counter.go` does it: record the
-//! migrations a database built by another runner already has, from
-//! `PRAGMA user_version` or an explicit version, without running them.
+//! migrations a database built by another runner already has, through an
+//! explicit version or the counter in `PRAGMA user_version`, without
+//! running them.
 //!
 //! Planted fault: `AdoptCrashBeforeCommit` aborts the process after the
 //! rows are inserted, before COMMIT.
@@ -36,6 +37,13 @@ fn non_empty_file(m: &Migrator) -> bool {
 }
 
 fn run(m: &Migrator, how: Adopt, adopted: &mut Vec<peng_core::MigrationId>) -> Result<(), Error> {
+    if let Adopt::Through(v) = &how
+        && !is_version(v)
+    {
+        return Err(usage(format!(
+            "through \"{v}\" is not a migration version (one or more ASCII digits)"
+        )));
+    }
     // A missing or empty file: nothing to adopt, and nothing is created.
     if !non_empty_file(m) {
         return Ok(());
@@ -61,8 +69,9 @@ fn run(m: &Migrator, how: Adopt, adopted: &mut Vec<peng_core::MigrationId>) -> R
         {
             return Ok(());
         }
-        let n = match how {
-            Adopt::Through(v) => i64::from(v),
+        // N, for the counter shortcut only.
+        let n = match &how {
+            Adopt::Through(_) => 0,
             Adopt::FromUserVersion => {
                 let v: i64 = c
                     .db
@@ -73,14 +82,18 @@ fn run(m: &Migrator, how: Adopt, adopted: &mut Vec<peng_core::MigrationId>) -> R
                         "PRAGMA user_version is {v}; adopt needs a version of 0 or more"
                     )));
                 }
+                if v == 0 {
+                    return Ok(());
+                }
                 v
             }
         };
-        if n == 0 {
-            return Ok(());
-        }
         let all = m.source.load()?;
-        let sel = select(&all, n)?;
+        let target = match &how {
+            Adopt::Through(v) => v.as_str(),
+            Adopt::FromUserVersion => counter_version(&all, n)?,
+        };
+        let sel = through(&all, target)?;
         store::ensure_tables(&c.db).map_err(|e| e.wrap("ensure tables"))?;
         for x in &sel {
             store::insert(&c.db, &x.version, &x.name, 0, &x.up_checksum())
@@ -104,11 +117,27 @@ fn run(m: &Migrator, how: Adopt, adopted: &mut Vec<peng_core::MigrationId>) -> R
     Ok(())
 }
 
-/// The migrations, in version order, whose counter is at most `n`, after
-/// checking that every version is a counter and those up to `n` are
-/// exactly 1..n, and that their byte order (the order up applies them in) is
-/// their numeric order (Go `adoptSelect`).
-fn select(all: &[Migration], n: i64) -> Result<Vec<&Migration>, Error> {
+/// A migration version: one or more ASCII digits, as in file names
+/// (contract 5.2).
+fn is_version(v: &str) -> bool {
+    !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The migrations, in version order, whose version sorts at or below `v`
+/// in byte order (the order up applies them in); `v` must be the version
+/// of one of them (Go `adoptThrough`).
+fn through<'a>(all: &'a [Migration], v: &str) -> Result<Vec<&'a Migration>, Error> {
+    if !all.iter().any(|x| x.version == v) {
+        return Err(usage(format!("no migration has version {v}")));
+    }
+    Ok(all.iter().filter(|x| x.version.as_str() <= v).collect())
+}
+
+/// The version of the migration whose counter is `n`, after checking that
+/// every version is a counter, that their byte order (the order up applies
+/// them in) is their numeric order, and that those up to `n` are exactly
+/// 1..n (Go `counterVersion`).
+fn counter_version(all: &[Migration], n: i64) -> Result<&str, Error> {
     let mut counters = Vec::with_capacity(all.len());
     let mut highest: Option<usize> = None;
     for (i, x) in all.iter().enumerate() {
@@ -152,7 +181,6 @@ fn select(all: &[Migration], n: i64) -> Result<Vec<&Migration>, Error> {
         )));
     }
     let mut seen: BTreeMap<i64, &Migration> = BTreeMap::new();
-    let mut sel = Vec::new();
     for (x, &c) in all.iter().zip(&counters) {
         if c > n {
             continue;
@@ -170,14 +198,13 @@ fn select(all: &[Migration], n: i64) -> Result<Vec<&Migration>, Error> {
             )));
         }
         seen.insert(c, x);
-        sel.push(x);
     }
     if let Some(k) = (1..=n).find(|k| !seen.contains_key(k)) {
         return Err(usage(format!(
             "no migration has version {k}; adopt needs migrations 1 to {n} without gaps"
         )));
     }
-    Ok(sel)
+    Ok(seen[&n].version.as_str())
 }
 
 #[cfg(test)]
@@ -201,7 +228,7 @@ mod tests {
     #[test]
     fn the_highest_of_equal_counters_is_the_first() {
         let all = [m("01", "a"), m("1", "b")];
-        let e = select(&all, 5).unwrap_err();
+        let e = counter_version(&all, 5).unwrap_err();
         assert_eq!(e.category, Category::Usage);
         assert!(
             e.message
@@ -209,5 +236,50 @@ mod tests {
             "{}",
             e.message
         );
+    }
+
+    // The counter shortcut finds the migration whose counter is N; the
+    // selection is then the one through its version.
+    #[test]
+    fn the_counter_version_is_the_migration_with_counter_n() {
+        let all = [m("0001", "a"), m("0002", "b"), m("0003", "c")];
+        assert_eq!(counter_version(&all, 2).unwrap(), "0002");
+    }
+
+    // Through compares bytes, not integers, and needs an exact version.
+    #[test]
+    fn through_selects_in_byte_order_and_needs_an_exact_version() {
+        let all = [
+            m("1", "a"),
+            m("10", "j"),
+            m("2", "b"),
+            m("20260101120000", "t"),
+        ];
+        let ids = |v: &str| -> Vec<String> {
+            through(&all, v)
+                .unwrap()
+                .iter()
+                .map(|x| x.version.clone())
+                .collect()
+        };
+        assert_eq!(ids("2"), ["1", "10", "2"]);
+        assert_eq!(ids("1"), ["1"]);
+        assert_eq!(ids("20260101120000"), ["1", "10", "2", "20260101120000"]);
+        for missing in ["02", "3", "0"] {
+            let e = through(&all, missing).unwrap_err();
+            assert_eq!(e.category, Category::Usage);
+            assert_eq!(
+                e.message,
+                format!("peng/sqlite: adopt: no migration has version {missing}")
+            );
+        }
+    }
+
+    #[test]
+    fn versions_are_ascii_digits() {
+        assert!(is_version("0") && is_version("0084") && is_version("20260101120000"));
+        for bad in ["", "-1", "+1", "1a", " 1", "١"] {
+            assert!(!is_version(bad), "{bad:?}");
+        }
     }
 }

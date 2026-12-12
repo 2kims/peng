@@ -64,7 +64,8 @@ fn adopt_flags_are_checked() {
         &["--through", "x"],
         &["--through", "-1"],
         &["--through", "+1"],
-        &["--through", "2147483648"],
+        &["--through", "1a"],
+        &["--through", " 1"],
         &["--through", ""],
         &["--through"],
         &["--through", "1", "--through", "2"],
@@ -146,13 +147,79 @@ fn adopt_then_up() {
 fn adopt_refusals_are_usage_with_adopted_list() {
     let root = fixture();
     built(root.path());
-    let out = adopt(root.path(), &["--through", "4"]);
-    assert_eq!(out.exit, 2, "{}", out.stdout);
-    assert_eq!(out.json["ok"], false);
-    assert_eq!(out.json["adopted"], json!([]));
-    assert_eq!(out.json["error"]["category"], "usage");
+    let c = rusqlite::Connection::open(root.path().join("db/app.db")).unwrap();
+    c.execute_batch("PRAGMA user_version = 4").unwrap();
+    for (extra, msg) in [
+        (
+            &["--from-user-version"][..],
+            "peng/sqlite: adopt: version 4 is beyond the highest migration, 0003_c",
+        ),
+        (
+            &["--through", "4"],
+            "peng/sqlite: adopt: no migration has version 4",
+        ),
+        (
+            &["--through", "2147483648"],
+            "peng/sqlite: adopt: no migration has version 2147483648",
+        ),
+    ] {
+        let out = adopt(root.path(), extra);
+        assert_eq!(out.exit, 2, "{extra:?}: {}", out.stdout);
+        assert_eq!(out.json["ok"], false);
+        assert_eq!(out.json["adopted"], json!([]));
+        assert_eq!(out.json["error"]["category"], "usage");
+        assert_eq!(out.json["error"]["message"], msg, "{extra:?}");
+    }
+}
+
+/// `--through` takes any version naming: timestamps adopt through the
+/// middle one, and up applies the rest.
+#[test]
+fn adopt_through_timestamp_versions() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let r = root.path();
+    let m = r.join("m");
+    std::fs::create_dir(&m).unwrap();
+    for (v, n) in [
+        ("20260101120000", "a"),
+        ("20260102120000", "b"),
+        ("20260103120000", "c"),
+    ] {
+        std::fs::write(
+            m.join(format!("{v}_{n}.up.sql")),
+            format!("CREATE TABLE {n} (x);\n"),
+        )
+        .unwrap();
+        std::fs::write(m.join(format!("{v}_{n}.down.sql")), "SELECT 1;\n").unwrap();
+    }
+    built(r);
+    let out = adopt(r, &["--through", "20260102120000"]);
+    assert_eq!(out.exit, 0, "{}", out.stdout);
     assert_eq!(
-        out.json["error"]["message"],
-        "peng/sqlite: adopt: version 4 is beyond the highest migration, 0003_c"
+        out.json["adopted"],
+        json!([
+            {"version": "20260101120000", "name": "a"},
+            {"version": "20260102120000", "name": "b"}
+        ])
+    );
+    let base = r.to_str().unwrap();
+    let up = run_in(
+        &[
+            "up",
+            "--dsn",
+            "sqlite:db/app.db",
+            "--dir",
+            "m",
+            "--base-dir",
+            base,
+        ],
+        r,
+        &[],
+    );
+    assert_eq!(
+        up.json["applied"],
+        json!([{"version": "20260103120000", "name": "c"}]),
+        "{}",
+        up.stdout
     );
 }
