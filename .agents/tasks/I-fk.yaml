@@ -1,0 +1,21 @@
+id: I-fk
+title: "-- peng:foreign_keys off-strict directive value (#12), in Go and Rust"
+owns:
+  - "sqlite/**"
+  - "rs/peng-core/src/**"
+  - "rs/peng-sqlite/**"
+  - "rs/peng-node/**"
+  - "corpus/vectors/**"
+  - "docs/*.md"
+  - "corpus/scenarios/**"
+  - "corpus/MANIFEST"
+  - "corpus/README.md"
+  - "internal/corpus/**"
+  - "rs/peng-conformance/**"
+  - "CHANGELOG.md"
+  - "docs/rust-compat-contract.md"
+required_tests:
+  - 'peng-core::.*'
+  - 'peng-sqlite::.*'
+corpus_digest:
+  kinds: [scenario, validator]

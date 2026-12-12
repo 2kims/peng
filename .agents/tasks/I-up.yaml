@@ -1,0 +1,23 @@
+id: I-up
+title: "up guards: --require-dir (#13), --newer / --checksum-changed and drift --exit-code (#9), --atomic (#10), in Go and Rust"
+owns:
+  - "sqlite/**"
+  - "cli/**"
+  - "peng/**"
+  - "rs/peng-core/src/**"
+  - "rs/peng-sqlite/**"
+  - "rs/peng-migrate/**"
+  - "rs/peng-node/**"
+  - "docs/*.md"
+  - "corpus/scenarios/**"
+  - "corpus/MANIFEST"
+  - "corpus/README.md"
+  - "internal/corpus/**"
+  - "rs/peng-conformance/**"
+  - "CHANGELOG.md"
+  - "docs/rust-compat-contract.md"
+required_tests:
+  - 'peng-sqlite::.*'
+  - 'peng-migrate::.*'
+corpus_digest:
+  kinds: [scenario]

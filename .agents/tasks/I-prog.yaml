@@ -1,0 +1,21 @@
+id: I-prog
+title: "progress events for up (#11) and graceful stop on SIGTERM / Ctrl-Break (#14 item 3)"
+owns:
+  - "rs/peng-sqlite/**"
+  - "rs/peng-migrate/**"
+  - "rs/peng-node/**"
+  - "rs/Cargo.toml"
+  - "rs/Cargo.lock"
+  - "cmd/**"
+  - "cli/**"
+  - "main.go"
+  - "docs/*.md"
+  - "corpus/scenarios/**"
+  - "corpus/MANIFEST"
+  - "corpus/README.md"
+  - "internal/corpus/**"
+  - "rs/peng-conformance/**"
+  - "CHANGELOG.md"
+  - "docs/rust-compat-contract.md"
+required_tests:
+  - 'peng-migrate::.*'

@@ -1,0 +1,22 @@
+id: I-adopt
+title: "adopt a SQLite database that predates peng, from PRAGMA user_version or --through (#8), in Rust, peng-node and the Go engine"
+owns:
+  - "sqlite/**"
+  - "cli/**"
+  - "rs/peng-core/src/**"
+  - "rs/peng-sqlite/**"
+  - "rs/peng-migrate/**"
+  - "rs/peng-node/**"
+  - "docs/*.md"
+  - "corpus/scenarios/**"
+  - "corpus/MANIFEST"
+  - "corpus/README.md"
+  - "internal/corpus/**"
+  - "rs/peng-conformance/**"
+  - "CHANGELOG.md"
+  - "docs/rust-compat-contract.md"
+required_tests:
+  - 'peng-sqlite::.*'
+  - 'peng-migrate::.*'
+corpus_digest:
+  kinds: [scenario]

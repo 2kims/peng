@@ -1,0 +1,16 @@
+id: I-src
+title: "peng-migrate reads migrations from JSON on stdin as well as --dir (#17)"
+owns:
+  - "rs/peng-migrate/**"
+  - "rs/peng-core/src/**"
+  - "rs/node-shim/**"
+  - "docs/*.md"
+  - "corpus/scenarios/**"
+  - "corpus/MANIFEST"
+  - "corpus/README.md"
+  - "internal/corpus/**"
+  - "rs/peng-conformance/**"
+  - "CHANGELOG.md"
+  - "docs/rust-compat-contract.md"
+required_tests:
+  - 'peng-migrate::.*'
