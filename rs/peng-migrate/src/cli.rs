@@ -335,7 +335,7 @@ fn migrator(flags: &Flags, cancel: Option<CancelToken>) -> Result<Result<Migrato
     if flags.get("stdin").is_some() {
         // Read and parsed before the database is opened: input that is
         // not a migration list fails without touching it.
-        return Ok(crate::stdin::read()
+        return Ok(crate::stdin::read(opts.cancel.as_ref())
             .and_then(|list| Migrator::new(flags.required("dsn"), MemorySource(list), opts)));
     }
     let dir = DirSource(PathBuf::from(flags.required("dir")));

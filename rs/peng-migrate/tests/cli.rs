@@ -887,6 +887,63 @@ fn signal_cancels_a_running_migration(sig: &str) {
     assert_eq!(c, (0, 0), "table t or a bookkeeping row survived");
 }
 
+/// A stop signal ends `up --stdin` while it waits for its input: the
+/// pipe stays open (an installer that never closes it), SIGTERM still
+/// gives one JSON object with category `cancelled` and exit 1, and the
+/// database is not created. Unix only.
+#[test]
+fn sigterm_stops_an_up_waiting_on_stdin() {
+    if cfg!(windows) {
+        return;
+    }
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_peng-migrate"))
+        .args(["up", "--dsn", "app.db", "--stdin", "--base-dir"])
+        .arg(r)
+        .current_dir(r)
+        .env_remove("PENG_FAULT")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn peng-migrate");
+    let stdin = child.stdin.take();
+    // The stop handler is installed before the command runs; give the
+    // process time to reach the read.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "exited before the signal"
+    );
+    let sent = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("run kill");
+    assert!(sent.success());
+
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(20) {
+            let _ = child.kill();
+            panic!("peng-migrate kept waiting on stdin after SIGTERM");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{stdout}");
+    let json: Value = serde_json::from_str(stdout.trim_end()).unwrap();
+    assert_schema_valid(&json);
+    assert_eq!(json["error"]["category"], "cancelled", "{stdout}");
+    assert_eq!(json["applied"], json!([]), "{stdout}");
+    assert!(!r.join("app.db").exists(), "the database was created");
+}
+
 /// What survived a cancelled `up`: (1 if table t is still there, applied
 /// rows), read through the binary itself so this crate needs no SQLite
 /// dependency.

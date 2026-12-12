@@ -13,18 +13,55 @@
 
 use std::borrow::Cow;
 use std::io::Read;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use peng_core::{Category, Error, Migration};
+use peng_sqlite::CancelToken;
 use serde_json::{Map, Value};
 
-/// Reads standard input to the end and parses it.
-pub(crate) fn read() -> Result<Vec<Migration>, Error> {
+/// Reads standard input to the end and parses it. A stop signal
+/// (`cancel`) ends the wait for input with category `cancelled`: the stop
+/// handler replaces the signals' default action and a blocked read
+/// restarts after one, so the read runs on its own thread, which the
+/// process's exit ends.
+pub(crate) fn read(cancel: Option<&CancelToken>) -> Result<Vec<Migration>, Error> {
+    let input = match cancel {
+        None => read_all(),
+        Some(token) => {
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(read_all());
+            });
+            loop {
+                if token.is_cancelled() {
+                    return Err(Error::new(
+                        Category::Cancelled,
+                        "read migrations from stdin: context canceled",
+                    ));
+                }
+                match rx.recv_timeout(Duration::from_millis(20)) {
+                    Ok(input) => break input,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        break Err(fail(
+                            "read migrations from stdin: the reader stopped".to_owned(),
+                        ));
+                    }
+                }
+            }
+        }
+    }?;
+    parse(&input)
+}
+
+fn read_all() -> Result<Vec<u8>, Error> {
     let mut input = Vec::new();
     std::io::stdin()
         .lock()
         .read_to_end(&mut input)
         .map_err(|e| fail(format!("read migrations from stdin: {e}")))?;
-    parse(&input)
+    Ok(input)
 }
 
 fn fail(msg: String) -> Error {
