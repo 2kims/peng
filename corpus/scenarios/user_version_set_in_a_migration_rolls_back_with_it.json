@@ -1,0 +1,62 @@
+{
+  "description": "a migration may set PRAGMA user_version (an app's fence against older builds): up sets it, and a failure later in the same migration rolls it back with the rest",
+  "id": "user_version_set_in_a_migration_rolls_back_with_it",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIHQgKHgpOwpQUkFHTUEgdXNlcl92ZXJzaW9uID0gNzsK",
+      "op": "write",
+      "path": "m/0001_fence.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/0001_fence.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "fence",
+            "version": "0001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 7,
+        "sql_b64": "U0VMRUNUIHVzZXJfdmVyc2lvbiBGUk9NIHByYWdtYV91c2VyX3ZlcnNpb24="
+      }
+    },
+    {
+      "body_b64": "UFJBR01BIHVzZXJfdmVyc2lvbiA9IDg7ClNFTEVDVCAqIEZST00gbm9fc3VjaF90YWJsZTsK",
+      "op": "write",
+      "path": "m/0002_fails_late.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/0002_fails_late.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "sql"
+        },
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 7,
+        "sql_b64": "U0VMRUNUIHVzZXJfdmVyc2lvbiBGUk9NIHByYWdtYV91c2VyX3ZlcnNpb24="
+      }
+    }
+  ]
+}

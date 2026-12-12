@@ -4,10 +4,17 @@ All notable changes to peng are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
+Each release names the SQLite version that peng bundles, and an entry
+says when it changes, so apps reading the same database file with another
+SQLite can line up.
+
 ## [Unreleased]
+
+Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusqlite 0.43 bundled).
 
 ### Added
 
+- Docs: [running peng as an install or upgrade step](docs/install-time.md) (#14). Every release note now names the bundled SQLite version (#16).
 - **SQLite support** ([docs/sqlite.md](docs/sqlite.md)). Set
   `dialect: sqlite` (or run `peng init --dialect=sqlite`) and point
   `database_url` at a file. The driver is pure Go (`modernc.org/sqlite`),
@@ -54,6 +61,7 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- Docs: `docs/migrations.md` recommended `SELECT 'irreversible…'` for a down file that can't be reversed. That down succeeds and deletes the bookkeeping row while leaving the schema unchanged, and so does a `/* … */`-only down. The docs now recommend a down of only `--` line comments, which `down` refuses as `empty_migration` (#15).
 - SQLite foreign-keys-off checks beside a `TEMP` table: when a migration
   created a `TEMP` table with the same name as a main table, the check
   read that `TEMP` table's foreign keys or primary key instead of the main

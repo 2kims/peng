@@ -36,7 +36,17 @@ migration 20260604000100_create_orgs is missing its .down.sql file
 (every migration must have both files)
 ```
 
-Down files are **required**. This forces reversibility discipline. If a migration genuinely can't be reversed (e.g. a `DROP COLUMN` of PII data), the down file should contain a `SELECT 'irreversible per ...';` or similar acknowledgment — peng doesn't sniff content, it just verifies the file exists.
+Down files are **required**. This forces reversibility discipline.
+
+If a migration genuinely can't be reversed (e.g. a `DROP COLUMN` of PII data), make its down file **only `--` line comments**:
+
+```sql
+-- forward-only: 20260604000100_drop_ssn drops data that cannot be restored
+```
+
+`peng down` refuses such a file as `empty_migration`: the schema and the bookkeeping row are left as they are, so the database never claims a version it isn't at. peng writes its own generated downs this way (`squash create`, the `adopt` baseline).
+
+Don't write `SELECT 'irreversible';` or a `/* … */` block comment as the marker. Either one counts as SQL, so `peng down` **succeeds**: it runs the no-op, deletes the bookkeeping row, and leaves the schema unchanged, which is the state you were trying to prevent.
 
 ## Execution model
 

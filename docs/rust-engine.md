@@ -94,6 +94,8 @@ Every function resolves with the same JSON the CLI prints; a failed
 migration resolves with `ok: false` rather than rejecting. `up` and `down`
 accept an `AbortSignal`.
 
+For an app that runs `peng-migrate` from an installer or at first launch, see [running peng as an install or upgrade step](install-time.md).
+
 ## Compatibility with the Go engine
 
 The behavior is specified in

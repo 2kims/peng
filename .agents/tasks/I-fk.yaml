@@ -1,6 +1,8 @@
 id: I-fk
 title: "-- peng:foreign_keys off-strict directive value (#12), in Go and Rust"
 owns:
+  - "internal/oracle/**"
+  - "rs/schema/**"
   - "sqlite/**"
   - "rs/peng-core/src/**"
   - "rs/peng-sqlite/**"

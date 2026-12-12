@@ -1,6 +1,8 @@
 id: I-prog
 title: "progress events for up (#11) and graceful stop on SIGTERM / Ctrl-Break (#14 item 3)"
 owns:
+  - "internal/oracle/**"
+  - "rs/schema/**"
   - "rs/peng-sqlite/**"
   - "rs/peng-migrate/**"
   - "rs/peng-node/**"

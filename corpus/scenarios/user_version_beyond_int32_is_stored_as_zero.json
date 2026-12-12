@@ -1,0 +1,35 @@
+{
+  "description": "PRAGMA user_version is a 32-bit signed integer: the validator accepts 2147483648, and SQLite silently stores 0, so a fence migration must stay within int32",
+  "id": "user_version_beyond_int32_is_stored_as_zero",
+  "steps": [
+    {
+      "body_b64": "UFJBR01BIHVzZXJfdmVyc2lvbiA9IDIxNDc0ODM2NDg7Cg==",
+      "op": "write",
+      "path": "m/0001_too_big.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/0001_too_big.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "too_big",
+            "version": "0001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIHVzZXJfdmVyc2lvbiBGUk9NIHByYWdtYV91c2VyX3ZlcnNpb24="
+      }
+    }
+  ]
+}
