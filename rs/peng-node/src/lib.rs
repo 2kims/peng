@@ -20,9 +20,10 @@
 mod args;
 mod json;
 mod ops;
+mod progress;
 mod vectors;
 
-use napi::bindgen_prelude::{AsyncTask, Buffer, Either, Object, Unknown};
+use napi::bindgen_prelude::{AsyncTask, Buffer, Either, Function, Object, Unknown};
 use napi::{Env, ValueType};
 use napi_derive::napi;
 use peng_sqlite::CancelToken;
@@ -91,15 +92,20 @@ fn input(
     Ok(input)
 }
 
-/// Applies pending migrations.
+/// Applies pending migrations. `on_progress`, if given, is called on the
+/// JavaScript thread with the JSON text of each progress event (contract
+/// 1.1), all before the promise settles; it must not throw (`index.js`
+/// wraps the user's `onProgress`).
 #[napi(ts_return_type = "Promise<UpResult>")]
 pub fn up<'e>(
     env: &'e Env,
     o: Either<Object, Unknown>,
     cancel: Option<&CancelHandle>,
+    on_progress: Option<Function<'_, String, Unknown<'static>>>,
 ) -> napi::Result<Object<'e>> {
     let input = input(env, o, cancel)?;
-    ops::spawn(env, Command::Up, input)
+    let sink = on_progress.as_ref().map(progress::Sink::new).transpose()?;
+    ops::spawn_with(env, Command::Up, input, sink)
 }
 
 /// Reverts the most recently applied migration.

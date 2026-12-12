@@ -145,6 +145,32 @@ pub struct Options {
     pub base_dir: Option<PathBuf>,
 }
 
+/// One step of a running [`Migrator::up_with_progress`] (contract 1.1,
+/// issue #11). Events arrive in order: [`Progress::LockWait`], then
+/// [`Progress::LockAcquired`] once the lock is held, then for each pending
+/// migration [`Progress::MigrationStarted`] and, when its transaction has
+/// committed, [`Progress::MigrationApplied`]. A run that fails stops
+/// reporting where it failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Progress<'a> {
+    /// About to wait for the cross-process lock; `timeout` is
+    /// [`Options::lock_timeout`] (`None` waits forever). Reported before
+    /// the first attempt, so also when the lock is free.
+    LockWait { timeout: Option<Duration> },
+    /// The lock is held.
+    LockAcquired,
+    /// A migration's transaction is about to start.
+    MigrationStarted { version: &'a str, name: &'a str },
+    /// A migration's transaction committed. `duration` is the wall time
+    /// from its start event to the commit.
+    MigrationApplied {
+        version: &'a str,
+        name: &'a str,
+        duration: Duration,
+    },
+}
+
 /// Result of [`Migrator::up`]: the migrations applied, in order, and the
 /// error that stopped it, if any. Both can be set.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -264,7 +290,15 @@ impl Migrator {
 
     /// Applies every pending migration (contract 5.3).
     pub fn up(&self) -> UpOutcome {
-        engine::up(self)
+        engine::up(self, None)
+    }
+
+    /// [`Migrator::up`], calling `observer` on the calling thread at each
+    /// step (see [`Progress`]). The observer cannot change the run; it
+    /// runs while the lock (and, for `MigrationApplied`, no transaction)
+    /// is held, so it should return quickly.
+    pub fn up_with_progress(&self, observer: &mut dyn FnMut(Progress<'_>)) -> UpOutcome {
+        engine::up(self, Some(observer))
     }
 
     /// Reverts the most recently applied migration (contract 5.4).

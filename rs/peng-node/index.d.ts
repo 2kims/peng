@@ -27,7 +27,22 @@ export interface Options {
   outOfOrder?: 'error' | 'warn'
   /** Bound on the cross-process lock wait; absent waits forever. */
   lockTimeoutMs?: number
+  /**
+   * `up` only (other operations check the type and ignore it): called on
+   * the JavaScript thread with each progress event, in order, all before
+   * the promise settles (contract 1.1). What it throws, or a promise it
+   * returns rejects with, is ignored; the run goes on. The engine never
+   * waits for it.
+   */
+  onProgress?: (event: ProgressEvent) => void
 }
+
+/** A progress event of `up` (contract 1.1); `peng-migrate up --progress` writes the same objects. */
+export type ProgressEvent =
+  | { event: 'lock_wait'; timeout_ms: number | null }
+  | { event: 'lock_acquired' }
+  | { event: 'migration_started'; version: string; name: string }
+  | { event: 'migration_applied'; version: string; name: string; duration_ms: number }
 
 export type Category =
   | 'usage' | 'dsn_invalid' | 'database_not_found' | 'migrations_dir'

@@ -69,7 +69,11 @@ function normalizeOptions (o) {
     migrations: o.migrations,
     baseDir: o.baseDir,
     outOfOrder: o.outOfOrder,
-    lockTimeoutMs: o.lockTimeoutMs
+    lockTimeoutMs: o.lockTimeoutMs,
+    onProgress: o.onProgress
+  }
+  if (out.onProgress !== undefined && typeof out.onProgress !== 'function') {
+    throw new TypeError('options.onProgress must be a function')
   }
   if (Array.isArray(out.migrations)) {
     out.migrations = out.migrations.map(m => {
@@ -136,9 +140,25 @@ async function cancellable (fn, o, signal) {
   }
 }
 
+// The native progress callback for options.onProgress (contract 1.1): it
+// gets each event as JSON text on the JavaScript thread and passes the
+// parsed object on. Whatever onProgress throws, or a promise it returns
+// rejects with, is ignored: progress never changes the run or its result.
+function progressListener (onProgress) {
+  if (onProgress === undefined) return undefined
+  return text => {
+    try {
+      const r = onProgress(JSON.parse(text))
+      if (r !== null && (typeof r === 'object' || typeof r === 'function') && typeof r.then === 'function') {
+        quietly(() => r.then(undefined, () => {}))
+      }
+    } catch {}
+  }
+}
+
 /** Applies pending migrations. Aborting stops a lock wait and interrupts SQL. */
 async function up (o, signal) {
-  return cancellable(native.up, o, signal)
+  return cancellable((opts, handle) => native.up(opts, handle, progressListener(opts?.onProgress)), o, signal)
 }
 
 /** Reverts the most recently applied migration. */

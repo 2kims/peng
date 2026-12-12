@@ -6,7 +6,7 @@
 //! same shapes; `tests/schema.rs` checks they agree.
 
 use peng_core::{Error, MigrationId};
-use peng_sqlite::{DownOutcome, DriftReport, EngineInfo, MigrationStatus, UpOutcome};
+use peng_sqlite::{DownOutcome, DriftReport, EngineInfo, MigrationStatus, Progress, UpOutcome};
 use serde_json::{Map, Value, json};
 
 /// The envelope's schema version.
@@ -199,6 +199,34 @@ pub fn version(r: &Result<EngineInfo, Error>) -> Value {
     }
 }
 
+/// One progress event (contract 1.1): the object `peng-migrate up
+/// --progress` writes as one stderr line and peng-node's `onProgress`
+/// receives. `None` for an event this encoder does not know (`Progress`
+/// is non-exhaustive); callers skip it.
+pub fn progress(p: &Progress<'_>) -> Option<Value> {
+    let ms = |d: std::time::Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
+    Some(match *p {
+        Progress::LockWait { timeout } => {
+            json!({"event": "lock_wait", "timeout_ms": timeout.map(ms)})
+        }
+        Progress::LockAcquired => json!({"event": "lock_acquired"}),
+        Progress::MigrationStarted { version, name } => {
+            json!({"event": "migration_started", "version": version, "name": name})
+        }
+        Progress::MigrationApplied {
+            version,
+            name,
+            duration,
+        } => json!({
+            "event": "migration_applied",
+            "version": version,
+            "name": name,
+            "duration_ms": ms(duration),
+        }),
+        _ => return None,
+    })
+}
+
 /// Whether the result is a success (`ok: true`), for the exit status.
 pub fn is_ok(v: &Value) -> bool {
     v.get("ok").and_then(Value::as_bool).unwrap_or(false)
@@ -208,6 +236,38 @@ pub fn is_ok(v: &Value) -> bool {
 mod tests {
     use super::*;
     use peng_core::Category;
+
+    #[test]
+    fn progress_events_encode_as_the_contract_says() {
+        use std::time::Duration;
+        let enc = |p: Progress<'_>| progress(&p).unwrap().to_string();
+        assert_eq!(
+            enc(Progress::LockWait { timeout: None }),
+            r#"{"event":"lock_wait","timeout_ms":null}"#
+        );
+        assert_eq!(
+            enc(Progress::LockWait {
+                timeout: Some(Duration::from_micros(2_500_900))
+            }),
+            r#"{"event":"lock_wait","timeout_ms":2500}"#
+        );
+        assert_eq!(enc(Progress::LockAcquired), r#"{"event":"lock_acquired"}"#);
+        assert_eq!(
+            enc(Progress::MigrationStarted {
+                version: "0001",
+                name: "a\"b"
+            }),
+            r#"{"event":"migration_started","name":"a\"b","version":"0001"}"#
+        );
+        assert_eq!(
+            enc(Progress::MigrationApplied {
+                version: "0001",
+                name: "a",
+                duration: Duration::from_micros(12_999)
+            }),
+            r#"{"duration_ms":12,"event":"migration_applied","name":"a","version":"0001"}"#
+        );
+    }
 
     #[test]
     fn up_failure_keeps_applied() {

@@ -16,6 +16,7 @@ use peng_sqlite::{DirSource, DownOutcome, MemorySource, Migrator, Options, UpOut
 use serde_json::Value;
 
 use crate::args::{Parsed, Source};
+use crate::progress::Sink;
 
 /// Which operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,15 +63,35 @@ impl<'task> ScopedTask<'task> for Operation {
 
 /// Starts an `up` or `down` on a thread of its own and returns its promise.
 pub(crate) fn spawn<'e>(env: &'e Env, command: Command, input: Parsed) -> napi::Result<Object<'e>> {
+    spawn_with(env, command, input, None)
+}
+
+/// [`spawn`] with an optional progress sink (`up` only): its events are
+/// all delivered before the promise settles.
+pub(crate) fn spawn_with<'e>(
+    env: &'e Env,
+    command: Command,
+    input: Parsed,
+    sink: Option<Sink>,
+) -> napi::Result<Object<'e>> {
     let (deferred, promise) = env.create_deferred()?;
     std::thread::Builder::new()
         .name(format!("peng-node-{command:?}").to_lowercase())
-        .spawn(
-            move || match guard(move || run(command, input).to_string()) {
+        .spawn(move || {
+            let result = guard(|| match &sink {
+                Some(s) if command == Command::Up => {
+                    run_up_with(input, &mut |p| s.send(p)).to_string()
+                }
+                _ => run(command, input).to_string(),
+            });
+            if let Some(s) = sink {
+                s.flush();
+            }
+            match result {
                 Ok(text) => deferred.resolve(move |env: Env| crate::json::parse(&env, text)),
                 Err(msg) => deferred.reject(napi::Error::from_reason(msg)),
-            },
-        )
+            }
+        })
         .map_err(|e| {
             napi::Error::from_reason(format!("peng-node: start {command:?} thread: {e}"))
         })?;
@@ -110,6 +131,20 @@ fn new_migrator(dsn: &str, source: Source, options: Options) -> Result<Migrator,
         Source::Dir(d) => Migrator::new(dsn, DirSource(d), options),
         Source::Memory(list) => Migrator::new(dsn, MemorySource(list), options),
     }
+}
+
+/// `up` reporting progress to `observer`, encoded as [`run`] encodes it.
+pub(crate) fn run_up_with(
+    input: Parsed,
+    observer: &mut dyn FnMut(peng_sqlite::Progress<'_>),
+) -> Value {
+    peng_report::up(&match migrator(input) {
+        Ok(m) => m.up_with_progress(observer),
+        Err(e) => UpOutcome {
+            applied: Vec::new(),
+            error: Some(e),
+        },
+    })
 }
 
 /// Runs one operation and encodes its result exactly as `peng-migrate`

@@ -105,6 +105,26 @@ a migration's body as `<version>_<name>.up.sql` / `.down.sql`.
 Exit status 0 means success, 1 a failed operation (the JSON carries the
 error), 2 a usage error.
 
+SIGINT, SIGTERM and SIGHUP (Ctrl-C and Ctrl-Break on Windows) stop a run
+gracefully: the running migration rolls back, the JSON result (category
+`cancelled`) is still printed and the exit status is 1. Use one of them,
+not SIGKILL, to stop an install step.
+
+`up --progress` reports progress as one JSON object per line on stderr,
+for an installer to show; stdout does not change:
+
+```
+{"event":"lock_wait","timeout_ms":null}
+{"event":"lock_acquired"}
+{"event":"migration_started","name":"init","version":"0001"}
+{"duration_ms":3,"event":"migration_applied","name":"init","version":"0001"}
+```
+
+`timeout_ms` is the `--lock-timeout-ms` value (`null` without one), and
+`duration_ms` is the migration's wall time including its commit. The
+schema is in [contract section 1.1](rust-compat-contract.md#11-progress-events);
+ignore events and fields you do not know.
+
 Node and Electron (main process):
 
 ```js
@@ -116,6 +136,19 @@ if (!res.ok) console.error(res.error.category, res.error.message)
 Every function resolves with the same JSON the CLI prints; a failed
 migration resolves with `ok: false` rather than rejecting. `up` and `down`
 accept an `AbortSignal`.
+
+`up` takes an `onProgress` callback, called on the JavaScript thread with
+the same objects `peng-migrate up --progress` writes, all before the
+promise settles. An error it throws is ignored and does not stop the run:
+
+```js
+await peng.up({ dsn, migrations, onProgress: e => {
+  if (e.event === 'migration_started') status.textContent = `Updating (${e.version})…`
+} })
+```
+
+In Rust, `Migrator::up_with_progress` takes the observer
+(`peng_sqlite::Progress`).
 
 For an app that runs `peng-migrate` from an installer or at first launch, see [running peng as an install or upgrade step](install-time.md).
 

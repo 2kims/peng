@@ -11,7 +11,7 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 ## 1. Command line
 
 ```
-<engine> up            --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--out-of-order error|warn] [--lock-timeout-ms N]
+<engine> up            --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--out-of-order error|warn] [--lock-timeout-ms N] [--progress]
 <engine> down          --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--lock-timeout-ms N]
 <engine> status        --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>]
 <engine> drift         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>]
@@ -55,6 +55,15 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   `in-memory migrations`. The Go engine (`pengoracle`) has no `--stdin`:
   the Go CLI reads its migrations from the directory its config names,
   so the corpus does not cover this flag.
+- `--progress` (`up`, Rust engine) writes progress events to stderr
+  (section 1.1). It is a switch: `--progress=<value>` is a usage error.
+- Stop signals: SIGINT, SIGTERM and SIGHUP (on Windows: Ctrl-C and
+  Ctrl-Break) cancel the running operation instead of
+  killing the process. The operation stops as section 5.5 says (category
+  `cancelled`, or `lock` with `cancelled: true` while waiting for the
+  lock), the one JSON object is still written and the exit status is 1.
+  Later stop signals are absorbed. SIGKILL cannot be caught: stdout is
+  then empty and a hot journal may remain, which the next open rolls back.
 - Exactly one JSON object is written to stdout, followed by `\n`, for every
   command except `vectors --stdio` (section 7). Nothing else is written to
   stdout. Diagnostics may go to stderr.
@@ -65,6 +74,43 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   (`command` echoes the first argument even when it is not a known
   command). Usage messages are informational. An argument that is not
   valid UTF-8 is a usage error (command `""`) in the Rust engine.
+
+### 1.1 Progress events
+
+`up --progress` writes one JSON object per line to stderr while `up` runs;
+stdout is byte-for-byte what it is without the flag. Each line is a
+complete object followed by `\n` and is flushed when written. Every object
+has an `event` field; consumers must ignore events and fields they do not
+know (later versions may add some). Key order is not significant.
+
+| `event` | Other fields | When |
+|---|---|---|
+| `lock_wait` | `timeout_ms`: the `--lock-timeout-ms` value, or `null` (waits indefinitely) | before the first attempt to take the cross-process lock (section 5.8), also when it is free |
+| `lock_acquired` | — | the lock is held |
+| `migration_started` | `version`, `name` | before each pending migration's transaction |
+| `migration_applied` | `version`, `name`, `duration_ms` (integer; wall time from `migration_started` to the commit, so it can exceed the `duration_ms` status reports for the row) | after its transaction committed |
+
+The order is `lock_wait`, `lock_acquired`, then `migration_started` and
+`migration_applied` for each migration applied. A run that fails stops
+emitting where it failed: a lock failure after `lock_wait`, a pre-flight
+failure (such as out-of-order) after `lock_acquired`, a failing migration
+after its `migration_started`. Then the JSON result follows on stdout as
+usual. A single long migration shows nothing between its two events. An
+error writing to stderr is ignored. `down`, `status` and `drift` emit no
+events and do not accept the flag. Library and Node API: section 1.2.
+
+### 1.2 Progress in the library and in Node
+
+- Rust: `Migrator::up_with_progress(&mut |p: Progress| ...)` calls the
+  observer on the calling thread with each event (`peng_sqlite::Progress`;
+  `peng_report::progress` encodes the objects above). `Migrator::up` takes
+  no observer and does no progress work.
+- Node: `up({ ..., onProgress })` calls `onProgress` on the JavaScript
+  thread with each object above, in order, all before the promise
+  settles. The engine never waits for the callback. What it throws, or a
+  promise it returns rejects with, is ignored: the run and its result are
+  unchanged. A non-function `onProgress` is a `TypeError`; other
+  operations ignore it.
 
 ## 2. Output envelope
 

@@ -1116,3 +1116,88 @@ fn a_path_that_is_not_utf8_is_opened_by_its_bytes() {
         assert!(up.error.is_some());
     }
 }
+
+/// An owned copy of a [`crate::Progress`] event, durations dropped.
+#[derive(Debug, PartialEq, Eq)]
+enum Seen {
+    LockWait(Option<Duration>),
+    LockAcquired,
+    Started(String, String),
+    Applied(String, String),
+}
+
+fn observe(m: &Migrator) -> (crate::UpOutcome, Vec<Seen>) {
+    let mut seen = Vec::new();
+    let out = m.up_with_progress(&mut |p| {
+        seen.push(match p {
+            crate::Progress::LockWait { timeout } => Seen::LockWait(timeout),
+            crate::Progress::LockAcquired => Seen::LockAcquired,
+            crate::Progress::MigrationStarted { version, name } => {
+                Seen::Started(version.to_owned(), name.to_owned())
+            }
+            crate::Progress::MigrationApplied { version, name, .. } => {
+                Seen::Applied(version.to_owned(), name.to_owned())
+            }
+        });
+    });
+    (out, seen)
+}
+
+// Issue #11: the observer sees the lock wait, the lock, then each
+// migration started and applied, in order; a failing migration is
+// started but never applied; the outcome is the one `up` returns.
+#[test]
+fn up_with_progress_reports_each_step_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = migrator(
+        dir.path(),
+        vec![
+            mig("1", "a", "CREATE TABLE a(x);", "DROP TABLE a;"),
+            mig("2", "b", "CREATE TABLE b(x);", "DROP TABLE b;"),
+        ],
+    );
+    m.options.lock_timeout = Some(Duration::from_millis(1500));
+    let (out, seen) = observe(&m);
+    assert!(out.error.is_none(), "{:?}", out.error);
+    assert_eq!(out.applied.len(), 2);
+    assert_eq!(
+        seen,
+        [
+            Seen::LockWait(Some(Duration::from_millis(1500))),
+            Seen::LockAcquired,
+            Seen::Started("1".into(), "a".into()),
+            Seen::Applied("1".into(), "a".into()),
+            Seen::Started("2".into(), "b".into()),
+            Seen::Applied("2".into(), "b".into()),
+        ]
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let m = migrator(
+        dir.path(),
+        vec![
+            mig("1", "a", "CREATE TABLE a(x);", "DROP TABLE a;"),
+            mig("2", "b", "CREATE TABLE a(x);", "SELECT 1;"),
+        ],
+    );
+    let (out, seen) = observe(&m);
+    assert_eq!(out.error.as_ref().map(|e| e.category), Some(Category::Sql));
+    assert_eq!(out.applied.len(), 1);
+    assert_eq!(
+        seen,
+        [
+            Seen::LockWait(None),
+            Seen::LockAcquired,
+            Seen::Started("1".into(), "a".into()),
+            Seen::Applied("1".into(), "a".into()),
+            Seen::Started("2".into(), "b".into()),
+        ]
+    );
+    // Without an observer the outcome is the same.
+    let dir = tempfile::tempdir().unwrap();
+    let m = migrator(dir.path(), vec![mig("1", "a", "CREATE TABLE a(x);", "")]);
+    let (with, _) = observe(&m);
+    let dir = tempfile::tempdir().unwrap();
+    let m = migrator(dir.path(), vec![mig("1", "a", "CREATE TABLE a(x);", "")]);
+    assert_eq!(m.up(), with);
+}

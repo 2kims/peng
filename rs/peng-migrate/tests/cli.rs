@@ -789,6 +789,25 @@ fn empty_flag_values() {
 /// has no SIGINT to send to another process).
 #[test]
 fn sigint_cancels_a_running_migration() {
+    signal_cancels_a_running_migration("INT");
+}
+
+/// SIGTERM, what service managers and installers send to stop a process,
+/// cancels exactly as SIGINT does (contract section 1).
+#[test]
+fn sigterm_cancels_a_running_migration() {
+    signal_cancels_a_running_migration("TERM");
+}
+
+/// SIGHUP (the controlling terminal went away) cancels as SIGINT does.
+#[test]
+fn sighup_cancels_a_running_migration() {
+    signal_cancels_a_running_migration("HUP");
+}
+
+/// Sends `SIG<sig>` to a `peng-migrate up` whose migration is running and
+/// checks the cancelled result. Unix only.
+fn signal_cancels_a_running_migration(sig: &str) {
     if cfg!(windows) {
         return;
     }
@@ -839,7 +858,7 @@ fn sigint_cancels_a_running_migration() {
     }
     std::thread::sleep(Duration::from_millis(300));
     let sent = Command::new("kill")
-        .args(["-INT", &child.id().to_string()])
+        .args([&format!("-{sig}"), &child.id().to_string()])
         .status()
         .expect("run kill");
     assert!(sent.success());
@@ -848,7 +867,7 @@ fn sigint_cancels_a_running_migration() {
     while child.try_wait().unwrap().is_none() {
         if start.elapsed() > Duration::from_secs(60) {
             let _ = child.kill();
-            panic!("peng-migrate kept running after SIGINT");
+            panic!("peng-migrate kept running after SIG{sig}");
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -919,4 +938,193 @@ fn survivors(db: &Path) -> (usize, usize) {
     );
     let t_left = usize::from(up.json["ok"] != true);
     (t_left, applied)
+}
+
+/// Runs `peng-migrate <args>` in `cwd` and returns (exit, stdout, stderr).
+fn run_raw(args: &[&str], cwd: &Path) -> (i32, String, String) {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_peng-migrate"))
+        .args(args)
+        .current_dir(cwd)
+        .env_remove("PENG_FAULT")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("spawn peng-migrate");
+    (
+        out.status.code().expect("exit status"),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+/// The stderr lines of a `--progress` run, each parsed as one JSON object.
+fn progress_events(stderr: &str) -> Vec<Value> {
+    assert!(
+        stderr.is_empty() || stderr.ends_with('\n'),
+        "stderr does not end in a newline: {stderr:?}"
+    );
+    stderr
+        .lines()
+        .map(|l| {
+            let v: Value = serde_json::from_str(l)
+                .unwrap_or_else(|e| panic!("stderr line is not JSON ({e}): {l:?}"));
+            assert!(v.is_object(), "{l}");
+            v
+        })
+        .collect()
+}
+
+/// `up --progress` writes one JSON object per line on stderr, in order:
+/// the lock wait, the lock, then each migration started and applied.
+/// stdout is byte-identical to a run without `--progress`, which writes
+/// nothing on stderr.
+#[test]
+fn up_progress_writes_events_on_stderr_and_leaves_stdout_unchanged() {
+    let root = fixture();
+    let r = root.path();
+    std::fs::write(r.join("m/2_b.up.sql"), "CREATE TABLE u(x);\n").unwrap();
+    std::fs::write(r.join("m/2_b.down.sql"), "DROP TABLE u;\n").unwrap();
+    let base = [
+        "up",
+        "--dsn",
+        "sqlite:db/app.db",
+        "--dir",
+        "m",
+        "--base-dir",
+    ];
+    let mut plain: Vec<&str> = base.to_vec();
+    plain.push(path_str(r));
+    let mut with: Vec<&str> = plain.clone();
+    with.push("--progress");
+
+    let (code0, out0, err0) = run_raw(&plain, r);
+    assert_eq!(code0, 0, "{out0}");
+    assert_eq!(err0, "", "stderr without --progress");
+    std::fs::remove_dir_all(r.join("db")).unwrap();
+    let (code1, out1, err1) = run_raw(&with, r);
+    assert_eq!(code1, 0, "{out1}");
+    assert_eq!(out1, out0, "stdout changed with --progress");
+
+    let events = progress_events(&err1);
+    let names: Vec<&str> = events
+        .iter()
+        .map(|e| e["event"].as_str().expect("event is a string"))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "lock_wait",
+            "lock_acquired",
+            "migration_started",
+            "migration_applied",
+            "migration_started",
+            "migration_applied"
+        ],
+        "{err1}"
+    );
+    assert_eq!(events[0], json!({"event": "lock_wait", "timeout_ms": null}));
+    assert_eq!(events[1], json!({"event": "lock_acquired"}));
+    assert_eq!(
+        events[2],
+        json!({"event": "migration_started", "version": "1", "name": "a"})
+    );
+    assert_eq!(
+        events[4],
+        json!({"event": "migration_started", "version": "2", "name": "b"})
+    );
+    for (i, (v, n)) in [(3, ("1", "a")), (5, ("2", "b"))] {
+        let e = events[i].as_object().unwrap();
+        assert_eq!(e.len(), 4, "{err1}");
+        assert_eq!(e["event"], "migration_applied");
+        assert_eq!(e["version"], v);
+        assert_eq!(e["name"], n);
+        assert!(e["duration_ms"].is_u64(), "{err1}");
+    }
+
+    // Nothing pending: only the lock events; a timeout is reported.
+    let mut again = with.clone();
+    again.extend(["--lock-timeout-ms", "250"]);
+    let (code2, _, err2) = run_raw(&again, r);
+    assert_eq!(code2, 0);
+    assert_eq!(
+        progress_events(&err2),
+        [
+            json!({"event": "lock_wait", "timeout_ms": 250}),
+            json!({"event": "lock_acquired"})
+        ]
+    );
+}
+
+/// A failing migration: started is reported, applied is not, and the
+/// result on stdout is the failure.
+#[test]
+fn up_progress_stops_at_a_failing_migration() {
+    let root = fixture();
+    let r = root.path();
+    std::fs::write(r.join("m/2_b.up.sql"), "CREATE TABLE t(x);\n").unwrap();
+    std::fs::write(r.join("m/2_b.down.sql"), "SELECT 1;\n").unwrap();
+    let o = engine_cmd(r, "up", &["--progress"]);
+    assert_eq!(o.json["ok"], false, "{}", o.stdout);
+    let (_, _, err) = run_raw(
+        &[
+            "up",
+            "--dsn",
+            "sqlite:db/app.db",
+            "--dir",
+            "m",
+            "--base-dir",
+            path_str(r),
+            "--progress",
+        ],
+        r,
+    );
+    let names: Vec<Value> = progress_events(&err)
+        .into_iter()
+        .map(|e| e["event"].clone())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            json!("lock_wait"),
+            json!("lock_acquired"),
+            json!("migration_started")
+        ],
+        "{err}"
+    );
+}
+
+/// `--progress` is a switch: it takes no value, it is given at most once,
+/// and only `up` accepts it.
+#[test]
+fn progress_is_a_switch_of_up_only() {
+    let root = fixture();
+    let r = root.path();
+    let o = engine_cmd(r, "up", &["--progress=true"]);
+    assert_usage(&o, "up");
+    let o = engine_cmd(r, "up", &["--progress", "--progress"]);
+    assert_usage(&o, "up");
+    assert_eq!(
+        o.json["error"]["message"], "flag --progress given twice",
+        "{}",
+        o.stdout
+    );
+    for cmd in ["down", "status", "drift"] {
+        let o = engine_cmd(r, cmd, &["--progress"]);
+        assert_usage(&o, cmd);
+    }
+    // A switch does not take the next argument as its value.
+    let o = run_in(
+        &[
+            "up",
+            "--progress",
+            "--dsn",
+            "sqlite:db/app.db",
+            "--dir",
+            "m",
+            "--base-dir",
+            path_str(r),
+        ],
+        r,
+        &[],
+    );
+    assert_eq!(o.json["ok"], true, "{}", o.stdout);
 }

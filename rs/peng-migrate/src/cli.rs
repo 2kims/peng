@@ -4,7 +4,7 @@
 //! `peng_sqlite::Migrator` / `peng_core`, encode with `peng_report`, and
 //! return the JSON object with the exit status (0 ok, 1 failed, 2 usage).
 //! Planted fault: `CliExitZeroOnFailure` returns 0 for a failed operation.
-//! An interrupt (SIGINT, Ctrl-C) cancels the running operation through the
+//! A stop signal (SIGINT, SIGTERM, SIGHUP, Ctrl-C) cancels the running operation through the
 //! [`CancelToken`] `main` passes in, as the Go engine's context does.
 
 use std::path::PathBuf;
@@ -41,6 +41,7 @@ const SPECS: &[Spec] = &[
             "base-dir",
             "out-of-order",
             "lock-timeout-ms",
+            "progress",
         ],
         required: &["dsn", "dir"],
     },
@@ -76,12 +77,13 @@ const SPECS: &[Spec] = &[
     },
 ];
 
+/// Flags that take no value (switches): `--name` alone, never
+/// `--name=value`, and the next argument is not consumed.
+const SWITCHES: &[&str] = &["progress", "stdin"];
+
 /// A usage error: the message of a `usage` category error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Usage(String);
-
-/// Switch flags: present or absent, they take no value (`--stdin`).
-const SWITCHES: &[&str] = &["stdin"];
 
 /// Parsed flags: each name at most once, in the order given.
 #[derive(Debug, Default)]
@@ -154,12 +156,22 @@ fn parse_flags(spec: &Spec, args: &[String]) -> Result<Flags, Usage> {
         let Some(rest) = arg.strip_prefix("--") else {
             return Err(Usage(format!("unexpected argument {arg:?}")));
         };
-        let (name, value) = match rest.split_once('=') {
-            Some((n, _)) if SWITCHES.contains(&n) => {
-                return Err(Usage(format!("flag --{n} takes no value")));
+        let switch = rest.split_once('=').map_or(rest, |(n, _)| n);
+        if let Some(&known) = SWITCHES
+            .iter()
+            .find(|&&s| s == switch && spec.allowed.contains(&s))
+        {
+            if rest != known {
+                return Err(Usage(format!("flag --{known} takes no value")));
             }
+            if flags.get(known).is_some() {
+                return Err(Usage(format!("flag --{known} given twice")));
+            }
+            flags.0.push((known, String::new()));
+            continue;
+        }
+        let (name, value) = match rest.split_once('=') {
             Some((n, v)) => (n, v.to_owned()),
-            None if SWITCHES.contains(&rest) => (rest, String::new()),
             None => match it.next() {
                 Some(v) => (rest, v.clone()),
                 None => return Err(Usage(format!("flag --{rest} needs a value"))),
@@ -261,6 +273,7 @@ fn migrator(flags: &Flags, cancel: Option<CancelToken>) -> Result<Result<Migrato
 fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Value, Usage> {
     Ok(match cmd {
         "up" => peng_report::up(&match migrator(flags, cancel)? {
+            Ok(m) if flags.get("progress").is_some() => m.up_with_progress(&mut write_progress),
             Ok(m) => m.up(),
             Err(e) => UpOutcome {
                 applied: Vec::new(),
@@ -301,6 +314,18 @@ fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Valu
         "version" => peng_report::version(&peng_sqlite::engine_info()),
         other => return Err(Usage(format!("unknown command {other:?}"))),
     })
+}
+
+/// `--progress`: one event per line on stderr (contract 1.1), flushed so
+/// a reader sees it at once. A failed write (a closed stderr) is ignored:
+/// progress never changes the run or its result.
+fn write_progress(p: peng_sqlite::Progress<'_>) {
+    use std::io::Write;
+    if let Some(v) = peng_report::progress(&p) {
+        let mut err = std::io::stderr().lock();
+        let _ = writeln!(err, "{v}");
+        let _ = err.flush();
+    }
 }
 
 #[cfg(test)]

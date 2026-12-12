@@ -14,12 +14,15 @@ use crate::conn::{self, Conn, exec_error, sqlite_error};
 use crate::store::{self, Record};
 use crate::{
     DownOutcome, DriftIssue, DriftKind, DriftReport, MigrationStatus, Migrator, OutOfOrder,
-    UpOutcome, fk, lock,
+    Progress, UpOutcome, fk, lock,
 };
 
-pub(crate) fn up(m: &Migrator) -> UpOutcome {
+/// An optional progress observer (contract 1.1); `None` costs nothing.
+pub(crate) type Observer<'o> = Option<&'o mut dyn FnMut(Progress<'_>)>;
+
+pub(crate) fn up(m: &Migrator, observer: Observer<'_>) -> UpOutcome {
     let mut applied = Vec::new();
-    let result = with_write_lock(m, |conn| {
+    let result = with_write_lock(m, observer, |conn, mut observer| {
         let all = m.source.load()?;
         let rows = store::list(&conn.db).map_err(|e| e.wrap("list applied"))?;
         let done: BTreeSet<&str> = rows.iter().map(|r| r.version.as_str()).collect();
@@ -51,9 +54,23 @@ pub(crate) fn up(m: &Migrator) -> UpOutcome {
             if done.contains(x.version.as_str()) {
                 continue;
             }
+            let start = observer.as_deref_mut().map(|o| {
+                o(Progress::MigrationStarted {
+                    version: &x.version,
+                    name: &x.name,
+                });
+                Instant::now()
+            });
             run_migration(conn, x, Direction::Up)
                 .map_err(|e| e.wrap(format!("apply {}_{}", x.version, x.name)))?;
             applied.push(x.id());
+            if let (Some(o), Some(start)) = (observer.as_deref_mut(), start) {
+                o(Progress::MigrationApplied {
+                    version: &x.version,
+                    name: &x.name,
+                    duration: start.elapsed(),
+                });
+            }
         }
         Ok(())
     });
@@ -66,7 +83,7 @@ pub(crate) fn up(m: &Migrator) -> UpOutcome {
 
 pub(crate) fn down(m: &Migrator) -> DownOutcome {
     let mut reverted = None;
-    let result = with_write_lock(m, |conn| {
+    let result = with_write_lock(m, None, |conn, _| {
         let rows = store::list(&conn.db).map_err(|e| e.wrap("list applied"))?;
         let Some(last) = rows.last() else {
             return Ok(());
@@ -109,27 +126,36 @@ pub(crate) fn drift(m: &Migrator) -> Result<DriftReport, Error> {
 
 /// Takes the lock (contract 5.8), opens the database creating it, runs
 /// the bookkeeping DDL, then `f`. The lock is held until `f` returns.
-fn with_write_lock(
+/// `observer` sees the lock wait and the lock taken.
+fn with_write_lock<'o>(
     m: &Migrator,
-    f: impl FnOnce(&mut Conn) -> Result<(), Error>,
+    mut observer: Observer<'o>,
+    f: impl FnOnce(&mut Conn, Observer<'o>) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let _lock = if faults::active(Fault::NoLock) {
         None
     } else {
-        Some(
-            lock::acquire(
-                &m.db.path,
-                m.options.lock_timeout,
-                m.options.cancel.as_ref(),
-            )
-            .map_err(|e| e.wrap("acquire lock"))?,
+        if let Some(o) = observer.as_deref_mut() {
+            o(Progress::LockWait {
+                timeout: m.options.lock_timeout,
+            });
+        }
+        let guard = lock::acquire(
+            &m.db.path,
+            m.options.lock_timeout,
+            m.options.cancel.as_ref(),
         )
+        .map_err(|e| e.wrap("acquire lock"))?;
+        if let Some(o) = observer.as_deref_mut() {
+            o(Progress::LockAcquired);
+        }
+        Some(guard)
     };
     let Some(mut conn) = conn::open(m, true)? else {
         return Err(Error::internal("database not opened"));
     };
     store::ensure_tables(&conn.db).map_err(|e| e.wrap("ensure tables"))?;
-    f(&mut conn)
+    f(&mut conn, observer)
 }
 
 /// Category rules applied to every error an operation returns: after a

@@ -38,11 +38,13 @@ fn main() {
     std::process::exit(code);
 }
 
-/// A token an interrupt (SIGINT, Ctrl-C) cancels, like the Go engine's
-/// `signal.NotifyContext(ctx, os.Interrupt)`: the running operation stops
+/// A token a stop signal cancels (contract 1: SIGINT, SIGTERM and SIGHUP
+/// through ctrlc's `termination` feature; Ctrl-C and Ctrl-Break on
+/// Windows), like the Go engine's `signal.NotifyContext(ctx,
+/// StopSignals...)`: the running operation stops
 /// with category `cancelled` (or `lock` with `cancelled: true`), the JSON
-/// is still written and the exit status is 1. Every later interrupt is
-/// absorbed too. `None` if the handler cannot be installed; the process
+/// is still written and the exit status is 1. Every later stop signal
+/// is absorbed too. `None` if the handler cannot be installed; the process
 /// then keeps the default disposition.
 fn interrupt_token() -> Option<peng_sqlite::CancelToken> {
     let token = peng_sqlite::CancelToken::new();

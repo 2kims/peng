@@ -49,6 +49,16 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
   bodies) instead of `--dir`, for apps that pack their migrations into an
   archive (#17). Checksums equal those of the same files in a directory.
   The Node shim accepts it too.
+- Rust engine progress events: `peng-migrate up --progress` writes one
+  JSON object per line on stderr (`lock_wait`, `lock_acquired`,
+  `migration_started`, `migration_applied`) and leaves stdout unchanged;
+  peng-node's `up` takes an `onProgress` callback with the same objects,
+  and the library has `Migrator::up_with_progress`
+  ([contract 1.1](docs/rust-compat-contract.md#11-progress-events)).
+- `peng-migrate` and the Go reference CLI (pengoracle) stop gracefully on
+  SIGTERM and SIGHUP as on SIGINT: the operation is cancelled, the JSON
+  result is written and the exit status is 1. Before, SIGTERM killed
+  `peng-migrate` with no output.
 - `peng.DialectFromDSN` infers the dialect from a connection string;
   `peng serve --live-dsn` uses it.
 - Library: new `peng/sqlite` package; `peng.SQLRunner`,

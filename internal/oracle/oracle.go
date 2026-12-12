@@ -27,6 +27,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/2kims/peng"
@@ -42,12 +43,18 @@ const (
 
 // Run is the pengoracle command line: it runs one command, writes its
 // JSON result (or the vectors responses) to stdout and returns the exit
-// status. An interrupt signal cancels the operation.
+// status. A stop signal (StopSignals) cancels the operation.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), StopSignals...)
 	defer stop()
 	return RunContext(ctx, args, stdin, stdout, stderr)
 }
+
+// StopSignals cancel a running operation gracefully (contract section 1):
+// SIGINT, SIGTERM and SIGHUP. syscall defines all three on every
+// platform; on Windows, os.Interrupt is Ctrl-C and Ctrl-Break and SIGTERM
+// is closing the console, logoff and shutdown.
+var StopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
 
 // RunContext is Run with the caller's context: cancelling it cancels
 // the running operation (category "cancelled", or "lock" with
