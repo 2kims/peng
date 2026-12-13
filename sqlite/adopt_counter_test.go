@@ -168,6 +168,14 @@ func TestAdopt_NoOps(t *testing.T) {
 			}
 		}
 	})
+	t.Run("closed provider on a missing file", func(t *testing.T) {
+		e := adoptEnv(t, 0, 2)
+		p := e.provider()
+		p.Close()
+		if _, err := p.Adopt(ctx, AdoptOptions{Through: "0002"}); !errors.Is(err, errClosed) {
+			t.Fatalf("Adopt after Close = %v, want errClosed", err)
+		}
+	})
 	t.Run("empty file", func(t *testing.T) {
 		e := adoptEnv(t, 0, 2)
 		if err := os.WriteFile(e.path, nil, 0o644); err != nil {

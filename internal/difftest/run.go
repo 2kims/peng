@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -256,7 +255,7 @@ func (r *sideRunner) runStep(ctx context.Context, i int, s *Step) (StepResult, e
 		before := listFiles(r.root, nil)
 		o := e.Run(ctx, Invocation{Args: r.engineArgs(s.Op, s), Dir: r.root})
 		r.fillEngineResult(&res, s.Op, o, false)
-		r.checkFiles(&res, s.Op, before)
+		r.checkFiles(&res, s.Op, s.RequireDir != nil && *s.RequireDir, before)
 		if s.Writes() {
 			res.Snap = r.snap(ctx)
 		}
@@ -356,7 +355,7 @@ func (r *sideRunner) fillEngineResult(res *StepResult, op string, o Outcome, kil
 // and drift never create or remove anything (except rolling back a
 // hot journal), up and down leave the lock sidecar, and nothing stray
 // appears next to the database.
-func (r *sideRunner) checkFiles(res *StepResult, op string, before map[string]string) {
+func (r *sideRunner) checkFiles(res *StepResult, op string, requireDir bool, before map[string]string) {
 	after := listFiles(r.root, nil)
 	dbPath, dsnErr := dbLocation(r.c.EffectiveDSN(), r.root)
 	cat := ""
@@ -385,15 +384,11 @@ func (r *sideRunner) checkFiles(res *StepResult, op string, before map[string]st
 	case "up", "down":
 		// The sidecar is created first, so only a failure to take the
 		// lock (or an unusable DSN or command line) leaves none, and
-		// up --require-dir's refusal, which runs before the lock
-		// (contract 5.3 step 0): a migrations_dir error with no database
-		// file (every other migrations_dir error of up comes after the
-		// file is created).
-		refusedEarly := false
-		if op == "up" && cat == "migrations_dir" && dsnErr == nil {
-			_, err := os.Stat(dbPath)
-			refusedEarly = errors.Is(err, fs.ErrNotExist)
-		}
+		// up --require-dir's refusals, which run before the lock (contract
+		// 5.3 step 0): the directory check and collecting the migrations,
+		// so migrations_dir or migration_pair, whether or not the
+		// database file exists.
+		refusedEarly := op == "up" && requireDir && (cat == "migrations_dir" || cat == "migration_pair")
 		if dsnErr == nil && cat != "dsn_invalid" && cat != "usage" && cat != "lock" && !refusedEarly {
 			if _, err := os.Stat(lockSidecar(dbPath)); err != nil {
 				res.Invariants["files.sidecar"] = "no lock sidecar after " + op

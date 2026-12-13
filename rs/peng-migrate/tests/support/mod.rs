@@ -60,6 +60,7 @@ pub fn run_with_stdin(
         .current_dir(cwd)
         .env_remove("PENG_FAULT")
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .stdin(if stdin.is_some() {
             Stdio::piped()
         } else {

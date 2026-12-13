@@ -62,11 +62,11 @@ func (p *Provider) Adopt(ctx context.Context, opts AdoptOptions) ([]peng.Migrati
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if !nonEmptyFile(p.path) {
-		return nil, nil
-	}
 	if p.isClosed() {
 		return nil, errClosed
+	}
+	if !nonEmptyFile(p.path) {
+		return nil, nil
 	}
 	lock, err := AcquireLock(ctx, p.path)
 	if err != nil {

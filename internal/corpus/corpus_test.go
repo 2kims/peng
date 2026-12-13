@@ -401,13 +401,19 @@ var contractCategories = []string{
 func TestCorpusCoversErrorCategories(t *testing.T) {
 	c := loadCorpus(t)
 	seen := map[string]int{}
-	check := func(where string, expect map[string]any) {
+	check := func(where, op string, expect map[string]any) {
 		e, ok := expect["error"].(map[string]any)
 		if !ok {
 			return
 		}
 		cat, _ := e["category"].(string)
 		seen[cat]++
+		// usage is expected only from adopt, whose engine refusals are
+		// usage errors (contract 5.11); the runner builds every other
+		// command line itself, so usage elsewhere is a runner bug.
+		if cat == "usage" && op != "adopt" {
+			t.Errorf("%s: only adopt may expect category usage", where)
+		}
 		if ExactMessageCategories[cat] {
 			if _, ok := e["message"].(string); !ok {
 				t.Errorf("%s: a %s error must pin its message (contract 4.1)", where, cat)
@@ -418,13 +424,14 @@ func TestCorpusCoversErrorCategories(t *testing.T) {
 	}
 	for kind, cases := range c.Vectors {
 		for _, vc := range cases {
-			check(kind+"/"+vc.ID, vc.Expect)
+			check(kind+"/"+vc.ID, "", vc.Expect)
 		}
 	}
 	for _, s := range c.Scenarios {
 		for i, st := range s.Steps {
 			if e, ok := st["expect"].(map[string]any); ok {
-				check("scenario/"+s.ID+" step "+strconv.Itoa(i+1), e)
+				op, _ := st["op"].(string)
+				check("scenario/"+s.ID+" step "+strconv.Itoa(i+1), op, e)
 			}
 		}
 	}
@@ -445,9 +452,6 @@ func TestCorpusCoversErrorCategories(t *testing.T) {
 		if !contains(contractCategories, cat) {
 			t.Errorf("unknown error category %q in the corpus", cat)
 		}
-		// usage is expected only from adopt, whose engine refusals are
-		// usage errors (contract 5.11); the runner builds every other
-		// command line itself.
 		if cat == "internal" {
 			t.Errorf("the corpus expects category %s", cat)
 		}
