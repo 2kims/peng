@@ -1,0 +1,25 @@
+[package]
+name = "peng-lint"
+description = "Migration linter for Postgres and SQLite (spike)"
+version = "0.1.0"
+edition = "2024"
+# Follows squawk's MSRV; independent of rs/ (the engine's pinned toolchain).
+rust-version = "1.96"
+license = "Apache-2.0"
+repository = "https://github.com/2kims/peng"
+publish = false
+
+[dependencies]
+# Postgres rules come from squawk (Apache-2.0 OR MIT), pinned exactly.
+squawk-linter = "=2.68.0"
+squawk-syntax = "=2.68.0"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
