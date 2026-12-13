@@ -72,8 +72,9 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   killing the process. The operation stops as section 5.5 says (category
   `cancelled`, or `lock` with `cancelled: true` while waiting for the
   lock), the one JSON object is still written and the exit status is 1.
-  Later stop signals are absorbed. A SIGHUP ignored when the process
-  starts (`nohup`) stays ignored. SIGKILL cannot be caught: stdout is
+  Later stop signals are absorbed. A stop signal ignored when the
+  process starts stays ignored (SIGHUP under `nohup`, SIGINT for a job a
+  non-interactive shell starts in the background). SIGKILL cannot be caught: stdout is
   then empty and a hot journal may remain, which the next open rolls back.
   `--stdin` waiting for its input stops the same way.
 - `adopt` (5.11) takes exactly one of `--from-user-version` and `--through`;

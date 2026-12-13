@@ -52,16 +52,13 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return RunContext(ctx, args, stdin, stdout, stderr)
 }
 
-// stopSignals is StopSignals without SIGHUP when the process started with
-// it ignored (`nohup`): signal.Notify would un-ignore it, and a run meant
-// to survive the session ending would be cancelled when it ends.
+// stopSignals is StopSignals without those ignored when the process
+// started: SIGHUP under `nohup`, SIGINT for a job a non-interactive shell
+// starts in the background. signal.Notify would un-ignore them.
 func stopSignals() []os.Signal {
-	if !signal.Ignored(syscall.SIGHUP) {
-		return StopSignals
-	}
 	var out []os.Signal
 	for _, s := range StopSignals {
-		if s != syscall.SIGHUP {
+		if !signal.Ignored(s) {
 			out = append(out, s)
 		}
 	}
@@ -69,7 +66,7 @@ func stopSignals() []os.Signal {
 }
 
 // StopSignals cancel a running operation gracefully (contract section 1):
-// SIGINT, SIGTERM and SIGHUP (unless SIGHUP is ignored at start). syscall defines all three on every
+// SIGINT, SIGTERM and SIGHUP (each unless ignored at start). syscall defines all three on every
 // platform; on Windows, os.Interrupt is Ctrl-C and Ctrl-Break and SIGTERM
 // is closing the console, logoff and shutdown.
 var StopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}

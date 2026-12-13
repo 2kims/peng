@@ -888,10 +888,25 @@ fn signal_cancels_a_running_migration(sig: &str) {
 }
 
 /// Under `nohup` (SIGHUP ignored at start) a hang-up does not cancel a
-/// running `up`; SIGTERM still does. Go's TestRun_NohupKeepsSIGHUPIgnored
-/// is the twin. Unix only.
+/// running `up`; SIGTERM still does. Go's
+/// TestRun_IgnoredStopSignalsStayIgnored is the twin. Unix only.
 #[test]
 fn nohup_keeps_sighup_ignored() {
+    ignored_stop_signal_stays_ignored(&["nohup"], "-HUP");
+}
+
+/// A script's background job starts with SIGINT ignored
+/// (`peng-migrate up &` in `sh`): a Ctrl-C meant for the script does not
+/// cancel it. Go's TestRun_IgnoredStopSignalsStayIgnored is the twin.
+#[test]
+fn an_ignored_sigint_stays_ignored() {
+    ignored_stop_signal_stays_ignored(&["sh", "-c", "trap '' INT; exec \"$0\" \"$@\""], "-INT");
+}
+
+/// Starts `up` on a slow migration through `launcher` (which leaves `sig`
+/// ignored), sends `sig`, checks the run goes on, then stops it with
+/// SIGTERM. Unix only.
+fn ignored_stop_signal_stays_ignored(launcher: &[&str], sig: &str) {
     if cfg!(windows) {
         return;
     }
@@ -909,7 +924,8 @@ fn nohup_keeps_sighup_ignored() {
     .unwrap();
     std::fs::write(m.join("1_a.down.sql"), "DROP TABLE t;\n").unwrap();
     let journal = r.join("db/app.db-journal");
-    let mut child = Command::new("nohup")
+    let mut child = Command::new(launcher[0])
+        .args(&launcher[1..])
         .arg(env!("CARGO_BIN_EXE_peng-migrate"))
         .args([
             "up",
@@ -949,11 +965,11 @@ fn nohup_keeps_sighup_ignored() {
                 .success()
         );
     };
-    kill("-HUP");
+    kill(sig);
     std::thread::sleep(Duration::from_secs(1));
     assert!(
         child.try_wait().unwrap().is_none(),
-        "SIGHUP under nohup stopped the run"
+        "{sig}, ignored at start, stopped the run"
     );
     kill("-TERM");
     let start = Instant::now();

@@ -20,7 +20,17 @@ var (
 	oracleBin  string
 	oracleErr  error
 	oracleOut  []byte
+	oracleDir  string
 )
+
+// TestMain removes the pengoracle that oracleBinary built.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if oracleDir != "" {
+		_ = os.RemoveAll(oracleDir)
+	}
+	os.Exit(code)
+}
 
 // oracleBinary builds the pengoracle command once per test process.
 func oracleBinary(t *testing.T) string {
@@ -36,6 +46,7 @@ func oracleBinary(t *testing.T) string {
 			oracleErr = err
 			return
 		}
+		oracleDir = dir
 		oracleBin = filepath.Join(dir, "pengoracle")
 		cmd := exec.Command(goBin, "build", "-tags", "pengoracle", "-o", oracleBin,
 			"github.com/2kims/peng/internal/tools/pengoracle")
@@ -135,15 +146,30 @@ func testSignalCancelsUp(t *testing.T, sig syscall.Signal) {
 	}
 }
 
-// Under `nohup` (SIGHUP ignored at start) a hang-up must not cancel the
-// run: signal.Notify would un-ignore SIGHUP, so Run leaves it out. SIGTERM
-// still cancels. peng-migrate's nohup_keeps_sighup_ignored is the Rust
-// twin.
-func TestRun_NohupKeepsSIGHUPIgnored(t *testing.T) {
-	nohup, err := exec.LookPath("nohup")
-	if err != nil {
-		t.Skip("no nohup")
+// A stop signal ignored at start must not cancel the run: signal.Notify
+// would un-ignore it, so Run leaves it out. SIGHUP under `nohup`; SIGINT
+// for a script's background job. SIGTERM still cancels. peng-migrate's
+// nohup_keeps_sighup_ignored and an_ignored_sigint_stays_ignored are the
+// Rust twins.
+func TestRun_IgnoredStopSignalsStayIgnored(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		launcher []string
+		sig      syscall.Signal
+	}{
+		{"nohup", []string{"nohup"}, syscall.SIGHUP},
+		{"sh-trap-int", []string{"sh", "-c", `trap '' INT; exec "$0" "$@"`}, syscall.SIGINT},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := exec.LookPath(tc.launcher[0]); err != nil {
+				t.Skipf("no %s", tc.launcher[0])
+			}
+			testIgnoredSignalStaysIgnored(t, tc.launcher, tc.sig)
+		})
 	}
+}
+
+func testIgnoredSignalStaysIgnored(t *testing.T, launcher []string, sig syscall.Signal) {
 	bin := oracleBinary(t)
 	root := t.TempDir()
 	m := filepath.Join(root, "m")
@@ -159,7 +185,8 @@ func TestRun_NohupKeepsSIGHUPIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	journal := filepath.Join(root, "db", "app.db-journal")
-	cmd := exec.Command(nohup, bin, "up", "--dsn", "sqlite:db/app.db", "--dir", "m", "--base-dir", root)
+	args := append(append(append([]string{}, launcher[1:]...), bin), "up", "--dsn", "sqlite:db/app.db", "--dir", "m", "--base-dir", root)
+	cmd := exec.Command(launcher[0], args...)
 	cmd.Dir = root
 	var stdout strings.Builder
 	cmd.Stdout = &stdout
@@ -185,17 +212,18 @@ func TestRun_NohupKeepsSIGHUPIgnored(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	time.Sleep(300 * time.Millisecond)
-	if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
+	if err := cmd.Process.Signal(sig); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case err := <-done:
-		t.Fatalf("SIGHUP under nohup stopped the run: %v\n%s", err, stdout.String())
+		t.Fatalf("%v, ignored at start, stopped the run: %v\n%s", sig, err, stdout.String())
 	case <-time.After(time.Second):
 	}
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
+	var err error
 	select {
 	case err = <-done:
 	case <-time.After(60 * time.Second):

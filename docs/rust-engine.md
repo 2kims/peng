@@ -108,7 +108,8 @@ error), 2 a usage error.
 SIGINT, SIGTERM and SIGHUP (Ctrl-C and Ctrl-Break on Windows) stop a run
 gracefully: the running migration rolls back, the JSON result (category
 `cancelled`) is still printed and the exit status is 1. Use one of them,
-not SIGKILL, to stop an install step. Under `nohup` SIGHUP stays ignored.
+not SIGKILL, to stop an install step. A signal ignored at start stays ignored
+(SIGHUP under `nohup`, SIGINT for a script's background job).
 
 `up --progress` reports progress as one JSON object per line on stderr,
 for an installer to show; stdout does not change:

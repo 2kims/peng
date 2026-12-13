@@ -47,49 +47,58 @@ fn main() {
 /// is absorbed too. `None` if the handler cannot be installed; the process
 /// then keeps the default disposition.
 ///
-/// A SIGHUP ignored at start (`nohup`) stays ignored, as Go's oracle
-/// leaves it out of its stop signals: a run meant to outlive the session
-/// is not cancelled when the session ends.
+/// A stop signal ignored at start stays ignored, as Go's oracle leaves it
+/// out of its stop signals: SIGHUP under `nohup` (a run meant to outlive
+/// the session), SIGINT for a job a non-interactive shell starts in the
+/// background (`peng-migrate up &` in a script).
 fn interrupt_token() -> Option<peng_sqlite::CancelToken> {
     let token = peng_sqlite::CancelToken::new();
     let on_interrupt = token.clone();
-    let keep_sighup_ignored = sighup::ignored();
+    let ignored = stop_signals::ignored();
     let installed = ctrlc::set_handler(move || on_interrupt.cancel()).is_ok();
-    if keep_sighup_ignored {
-        sighup::ignore();
-    }
+    stop_signals::ignore(&ignored);
     installed.then_some(token)
 }
 
-/// SIGHUP's disposition (Unix; elsewhere there is none).
+/// The stop signals' dispositions (Unix; elsewhere there are none).
 #[cfg(unix)]
 #[allow(unsafe_code)] // two libc calls; the workspace denies unsafe elsewhere
-mod sighup {
-    /// Whether SIGHUP is ignored (`SIG_IGN`).
-    pub(super) fn ignored() -> bool {
-        // SAFETY: sigaction with a null new action only reads the current
-        // one into `old`, a zeroed plain C struct it fully writes.
-        unsafe {
-            let mut old: libc::sigaction = std::mem::zeroed();
-            libc::sigaction(libc::SIGHUP, std::ptr::null(), &mut old) == 0
-                && old.sa_sigaction == libc::SIG_IGN
-        }
+mod stop_signals {
+    const SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
+    /// The stop signals that are ignored (`SIG_IGN`).
+    pub(super) fn ignored() -> Vec<libc::c_int> {
+        SIGNALS
+            .into_iter()
+            .filter(|&sig| {
+                // SAFETY: sigaction with a null new action only reads the
+                // current one into `old`, a zeroed plain C struct it fully
+                // writes.
+                unsafe {
+                    let mut old: libc::sigaction = std::mem::zeroed();
+                    libc::sigaction(sig, std::ptr::null(), &mut old) == 0
+                        && old.sa_sigaction == libc::SIG_IGN
+                }
+            })
+            .collect()
     }
 
-    /// Sets SIGHUP back to ignored.
-    pub(super) fn ignore() {
-        // SAFETY: SIG_IGN installs no handler code; it only changes the
-        // disposition of one signal.
-        unsafe {
-            libc::signal(libc::SIGHUP, libc::SIG_IGN);
+    /// Sets each of `signals` back to ignored.
+    pub(super) fn ignore(signals: &[libc::c_int]) {
+        for &sig in signals {
+            // SAFETY: SIG_IGN installs no handler code; it only changes the
+            // disposition of one signal.
+            unsafe {
+                libc::signal(sig, libc::SIG_IGN);
+            }
         }
     }
 }
 
 #[cfg(not(unix))]
-mod sighup {
-    pub(super) fn ignored() -> bool {
-        false
+mod stop_signals {
+    pub(super) fn ignored() -> Vec<i32> {
+        Vec::new()
     }
-    pub(super) fn ignore() {}
+    pub(super) fn ignore(_: &[i32]) {}
 }

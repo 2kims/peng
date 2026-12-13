@@ -24,7 +24,7 @@ If the app holds a write transaction while `up` runs, `up` waits SQLite's 5 s bu
 
 ## 3. Stopping a run
 
-Send **SIGINT or SIGTERM** (on Windows, Ctrl-C or Ctrl-Break). The running migration stops and rolls back, the JSON is still written (`cancelled`), and the exit status is 1. SIGHUP (the terminal closed) does the same, unless the step runs under `nohup`: then it is ignored and the run finishes.
+Send **SIGINT or SIGTERM** (on Windows, Ctrl-C or Ctrl-Break). The running migration stops and rolls back, the JSON is still written (`cancelled`), and the exit status is 1. SIGHUP (the terminal closed) does the same, unless the step runs under `nohup`: then it is ignored and the run finishes. Likewise a step a script starts in the background (`… &`) ignores SIGINT, as the shell set it up.
 
 After `kill -9` (SIGKILL), or a power loss, stdout is empty and a hot journal may remain. The next connection rolls it back; the migration that was running is not applied. Rerun the step.
 
