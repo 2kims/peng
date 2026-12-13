@@ -50,10 +50,9 @@ func runAdopt(ctx context.Context, args []string) error {
 //	--yes                         skip the confirmation prompt
 //	--force                       proceed even if .peng/migrations is
 //	                              non-empty or the DB already has rows
-//	--version <v>                 version of the baseline (default: the
-//	                              next counter when every version seen
-//	                              is a counter of one width, else a UTC
-//	                              timestamp)
+//	--version <v>                 version of the baseline (default: a
+//	                              UTC timestamp; must sort above every
+//	                              existing version)
 func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error {
 	fs := flag.NewFlagSet("adopt", flag.ContinueOnError)
 	fs.SetOutput(w)
@@ -215,9 +214,28 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	}
 	fmt.Fprintln(w)
 
-	// Write files, then backfill bookkeeping.
+	// Without --force MarkApplied refuses a database that records any
+	// migration: find that out before writing files it would leave behind.
+	// (Read after the prompt: on Postgres it creates the bookkeeping
+	// tables, as MarkApplied would.)
+	if !*force {
+		recorded, err := recordedVersions(ctx, p)
+		if err != nil {
+			return err
+		}
+		if len(recorded) > 0 {
+			return fmt.Errorf("adopt: the database already records %d migration(s); nothing was written (re-run with --force to add anyway)", len(recorded))
+		}
+	}
+
+	// Write files, then backfill bookkeeping. A baseline never replaces a
+	// file already there.
+	write := peng.WriteMigrationPair
+	if chosenMode == "baseline" {
+		write = writeNewMigrationPair
+	}
 	for _, m := range migs {
-		written, err := peng.WriteMigrationPair(migDir, m)
+		written, err := write(migDir, m)
 		if err != nil {
 			return fmt.Errorf("adopt: write %s_%s: %w", m.Version, m.Name, err)
 		}

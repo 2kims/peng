@@ -450,3 +450,41 @@ func TestAdoptBaselineReadsNoRowsWithoutForce(t *testing.T) {
 		t.Fatalf("declined adopt read the rows %d time(s), markApplied=%v", p.reads, p.markApplied)
 	}
 }
+
+// Review: without --force, a database that records migrations is refused
+// before any file is written, so a rerun does not find a half-adopted
+// .peng/migrations.
+func TestAdoptRefusesRecordedRowsBeforeWritingFiles(t *testing.T) {
+	dir := withTempProject(t, "m")
+	p := &recordingAdoptProvider{fakeAdoptProvider: fakeAdoptProvider{dialect: peng.DialectPostgres}, applied: []string{"0001"}}
+	withAdoptTestSeams(t, peng.DialectPostgres, p)
+	err := runAdoptTo(context.Background(), &bytes.Buffer{}, strings.NewReader("y\n"), []string{"--mode=baseline"})
+	if err == nil || !strings.Contains(err.Error(), "already records 1 migration(s); nothing was written") {
+		t.Fatalf("want a refusal before writing, got %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dir, ".peng", "migrations")); len(entries) != 0 {
+		t.Fatalf("files written before the refusal: %v", entries)
+	}
+	if len(p.markApplied) != 0 {
+		t.Fatalf("markApplied = %v", p.markApplied)
+	}
+}
+
+// Review: a generated baseline version equal to an existing one (adopt
+// --force in the same second as a file) is refused, not written over it.
+func TestAdoptGeneratedVersionNeverReusesAnExistingOne(t *testing.T) {
+	dir := withTempProject(t, "m")
+	migDir := writeAdoptPengMigrations(t, dir, "20261212120000")
+	p := &recordingAdoptProvider{fakeAdoptProvider: fakeAdoptProvider{dialect: peng.DialectPostgres}}
+	withAdoptTestSeams(t, peng.DialectPostgres, p)
+	prev := adoptNow
+	adoptNow = func() time.Time { return time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() { adoptNow = prev })
+	err := runAdoptTo(context.Background(), &bytes.Buffer{}, strings.NewReader(""), []string{"--yes", "--force", "--mode=baseline"})
+	if err == nil || !strings.Contains(err.Error(), "generated version 20261212120000 is already used") {
+		t.Fatalf("want a collision refusal, got %v", err)
+	}
+	if entries, _ := os.ReadDir(migDir); len(entries) != 2 {
+		t.Fatalf("migrations dir changed: %v", entries)
+	}
+}

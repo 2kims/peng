@@ -76,6 +76,11 @@ func generateVersion(req versionRequest) (string, error) {
 	if req.timestampAboveHead && head != "" && v <= head {
 		return "", fmt.Errorf("%s: generated version %s is not greater than current head %s; retry later, pass --version, or rename newer migrations first", req.cmd, v, head)
 	}
+	for _, e := range req.existing {
+		if e == v {
+			return "", fmt.Errorf("%s: generated version %s is already used by an existing migration; retry in a second or pass --version", req.cmd, v)
+		}
+	}
 	return v, nil
 }
 
