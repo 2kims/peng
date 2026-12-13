@@ -1,0 +1,28 @@
+id: I-adopt2
+title: "adopt --through takes any version (string, byte order); --from-user-version stays the counter shortcut"
+owns:
+  - "internal/oracle/**"
+  - "rs/schema/**"
+  - "internal/difftest/**"
+  - "rs/peng-report/**"
+  - "sqlite/**"
+  - "cli/**"
+  - "rs/peng-core/src/**"
+  - "rs/peng-sqlite/**"
+  - "rs/peng-migrate/**"
+  - "rs/peng-node/**"
+  - "docs/*.md"
+  - "rs/node-shim/**"
+  - "corpus/schema/**"
+  - "corpus/scenarios/**"
+  - "corpus/MANIFEST"
+  - "corpus/README.md"
+  - "internal/corpus/**"
+  - "rs/peng-conformance/**"
+  - "CHANGELOG.md"
+  - "docs/rust-compat-contract.md"
+required_tests:
+  - 'peng-sqlite::.*'
+  - 'peng-migrate::.*'
+corpus_digest:
+  kinds: [scenario]

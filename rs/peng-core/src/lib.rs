@@ -37,7 +37,8 @@ mod validate;
 
 use std::path::Path;
 
-pub use error::{Category, Error, Fields, Violation};
+pub use directive::FkMode;
+pub use error::{Category, Error, Fields, Issue, Violation};
 pub use types::{
     DirSource, Direction, EmbeddedMigration, FileNameMatch, FkValue, MemorySource, Migration,
     MigrationId, MigrationSource, ParsedDsn, StaticSource, TxLock,
@@ -67,6 +68,12 @@ pub fn collect(dir: &Path) -> Result<Vec<Migration>, Error> {
     source::load_dir(dir)
 }
 
+/// Whether a migrations directory does not exist (Go `os.Stat` and
+/// `fs.ErrNotExist`): `require_migrations`' "missing" case.
+pub fn dir_is_missing(dir: &Path) -> bool {
+    source::dir_is_missing(dir)
+}
+
 /// Go's `filepath.Join(dir, file)`: joins and cleans (contract 5.2,
 /// labels).
 pub fn join_label(dir: &Path, file: &str) -> String {
@@ -88,6 +95,12 @@ pub fn validate_migration_sql(label: &str, sql: &[u8]) -> Result<(), Error> {
 /// when the body asks for foreign keys off.
 pub fn foreign_keys_directive(label: &str, sql: &[u8]) -> Result<bool, Error> {
     directive::foreign_keys_directive(label, sql)
+}
+
+/// Reads the `-- peng:foreign_keys` directive (contract 5.7), telling
+/// `off` from `off-strict`.
+pub fn foreign_keys_directive_mode(label: &str, sql: &[u8]) -> Result<FkMode, Error> {
+    directive::foreign_keys_directive_mode(label, sql)
 }
 
 /// Normalizes a DSN (contract 5.9). A relative path is resolved against

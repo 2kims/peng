@@ -536,7 +536,7 @@ func testStdioBatch(t *testing.T) {
 	expect("d1", map[string]any{"ok": true, "fk_off": true})
 	checkErrObj(t, errOf("d2"), CatDirective, map[string]any{"file": "m/1_a.up.sql", "line": 2}, "d2")
 	checkErrObj(t, errOf("d3"), CatDirective, map[string]any{"file": "m/1_a.up.sql", "line": 1,
-		"message": `m/1_a.up.sql:1: unknown value "maybe" in peng:foreign_keys directive (want off)`}, "d3")
+		"message": `m/1_a.up.sql:1: unknown value "maybe" in peng:foreign_keys directive (want off or off-strict)`}, "d3")
 	wantDSN, err := sqlite.NormalizeDSN("sqlite:db/x.db", p.root)
 	if err != nil {
 		t.Fatal(err)

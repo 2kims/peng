@@ -30,7 +30,8 @@ var (
 // behave as on an empty database. Methods that write (Up, Down,
 // ApplySeed, ApplyAllSeeds, MarkApplied, ReplaceAppliedMigrations)
 // create it, and hold the cross-process file lock (see AcquireLock)
-// for the whole operation.
+// for the whole operation. Adopt writes under the lock too, but never
+// creates the file: on a missing or empty one it does nothing.
 type Provider struct {
 	// mu serializes the Provider's own operations, as in pg.Provider.
 	mu sync.Mutex
@@ -42,6 +43,10 @@ type Provider struct {
 	logger     *slog.Logger
 	outOfOrder peng.OutOfOrderPolicy
 	seedRunner peng.SeedRunner
+
+	// Up's opt-in guards (up_guards.go); nil when none is set. A pointer
+	// keeps Provider comparable.
+	guards *upGuards
 
 	// dbMu guards rdb, wdb and closed. It is separate from mu so RunSQL
 	// and Close never wait behind a long migration.

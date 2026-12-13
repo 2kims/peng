@@ -1,0 +1,6 @@
+id: I-ver
+title: "squash create and adopt baseline version follows the project's format; --version flag (#18), Go CLI"
+owns:
+  - "cli/**"
+  - "docs/*.md"
+  - "CHANGELOG.md"

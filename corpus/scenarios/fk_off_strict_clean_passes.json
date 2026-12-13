@@ -1,0 +1,68 @@
+{
+  "id": "fk_off_strict_clean_passes",
+  "description": "an off-strict rebuild of a database with no violations applies",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGF1dGhvcnMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwpDUkVBVEUgVEFCTEUgbm90ZXMgKGF1dGhvcl9pZCBJTlRFR0VSIFJFRkVSRU5DRVMgYXV0aG9ycyAoaWQpLCBib2R5IFRFWFQgTk9UIE5VTEwpOwpJTlNFUlQgSU5UTyBhdXRob3JzIChpZCkgVkFMVUVTICgxKTsKSU5TRVJUIElOVE8gbm90ZXMgKGF1dGhvcl9pZCwgYm9keSkgVkFMVUVTICgxLCAnb2snKTsK",
+      "op": "write",
+      "path": "m/20260101000001_schema.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000001_schema.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "schema",
+            "version": "20260101000001"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLXN0cmljdApDUkVBVEUgVEFCTEUgbm90ZXNfbmV3IChhdXRob3JfaWQgSU5URUdFUiBSRUZFUkVOQ0VTIGF1dGhvcnMgKGlkKSwgYm9keSBURVhUIE5PVCBOVUxMLCBwaW5uZWQgSU5URUdFUiBOT1QgTlVMTCBERUZBVUxUIDApOwpJTlNFUlQgSU5UTyBub3Rlc19uZXcgKGF1dGhvcl9pZCwgYm9keSkgU0VMRUNUIGF1dGhvcl9pZCwgYm9keSBGUk9NIG5vdGVzOwpEUk9QIFRBQkxFIG5vdGVzOwpBTFRFUiBUQUJMRSBub3Rlc19uZXcgUkVOQU1FIFRPIG5vdGVzOwo=",
+      "op": "write",
+      "path": "m/20260101000002_rebuild_notes.up.sql"
+    },
+    {
+      "body_b64": "U0VMRUNUIDE7Cg==",
+      "op": "write",
+      "path": "m/20260101000002_rebuild_notes.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "rebuild_notes",
+            "version": "20260101000002"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 1,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gcHJhZ21hX3RhYmxlX2luZm8oJ25vdGVzJykgV0hFUkUgbmFtZSA9ICdwaW5uZWQn"
+      }
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIENPVU5UKCopIEZST00gcHJhZ21hX2ZvcmVpZ25fa2V5X2NoZWNr"
+      }
+    },
+    {
+      "foreign_keys_on_next_connection": true,
+      "op": "assert"
+    }
+  ]
+}

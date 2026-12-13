@@ -36,7 +36,17 @@ migration 20260604000100_create_orgs is missing its .down.sql file
 (every migration must have both files)
 ```
 
-Down files are **required**. This forces reversibility discipline. If a migration genuinely can't be reversed (e.g. a `DROP COLUMN` of PII data), the down file should contain a `SELECT 'irreversible per ...';` or similar acknowledgment — peng doesn't sniff content, it just verifies the file exists.
+Down files are **required**. This forces reversibility discipline.
+
+If a migration genuinely can't be reversed (e.g. a `DROP COLUMN` of PII data), make its down file **only `--` line comments**:
+
+```sql
+-- forward-only: 20260604000100_drop_ssn drops data that cannot be restored
+```
+
+`peng down` refuses such a file as `empty_migration`: the schema and the bookkeeping row are left as they are, so the database never claims a version it isn't at. peng writes its own generated downs this way (`squash create`, the `adopt` baseline).
+
+Don't write `SELECT 'irreversible';` or a `/* … */` block comment as the marker. Either one counts as SQL, so `peng down` **succeeds**: it runs the no-op, deletes the bookkeeping row, and leaves the schema unchanged, which is the state you were trying to prevent.
 
 ## Execution model
 
@@ -115,6 +125,29 @@ peng squash mark-applied
 That command prompts unless `--confirm` is passed, computes the checksum of the active squashed `.up.sql`, and replaces `peng_migrations` with the single squashed baseline row without executing the SQL. This avoids orphaned drift from the archived files while preserving checksum drift detection for the new baseline.
 
 Fresh databases just run `peng up`; the squashed baseline is applied like any other migration.
+
+### Versions of generated migrations
+
+peng names every migration it generates with a UTC timestamp, such as `20261211120000`: `peng create`, `squash create` and the baseline of `peng adopt` (`--mode=baseline`, or `--mode=auto` when the source folder is not cleanly importable). Timestamps are peng's one version convention.
+
+Counter versions (`0001` … `0084`) are accepted, but peng doesn't generate them:
+
+- **Zero-padded counters move to timestamps cleanly.** A timestamp sorts after every zero-padded counter byte by byte, the order `peng up` uses. So the first time peng names a migration in a counter project (`20261211120000_add_tags` after `0084_add_index`), `up` applies it, and the project continues with timestamps.
+- **Don't go back to counters after that.** A hand-written `0085_x` sorts before the applied timestamp, and `peng up` refuses it as out of order: it fails at once, and the error names a version to rename it to.
+- **To keep counters, name the versions yourself.** Write the files by hand, or pass `--version 0085` to `squash create` or `peng adopt`.
+- **Unpadded counters (`1` … `84`) don't mix with timestamps.** `84` sorts after `2026…`, so zero-pad them first.
+
+`--version <v>` on `squash plan`, `squash create` or `peng adopt` sets the version. It is refused when:
+- it is not ASCII digits (the version part of `<version>_<name>.up.sql`);
+- an existing migration already uses it;
+- it doesn't sort above every existing version byte by byte (`00049` is below `0005`).
+
+For `squash`, the existing versions are the active files (the ones the squash archives) and the applied head. For `peng adopt`, they are:
+- the migrations already in `.peng/migrations`;
+- on a baseline fallback, the source folder's migrations, skipped files included;
+- the rows the database records, applied and orphaned.
+
+`squash plan` prints the version `squash create` will write. `peng adopt --version` applies only to a baseline: with `--mode=import`, or when `--mode=auto` imports the source, it is an error.
 
 ## Failure scenarios
 

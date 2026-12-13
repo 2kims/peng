@@ -46,7 +46,26 @@ pub(crate) fn run_fk_off(
     label: &str,
     step: impl FnOnce(&Conn) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let result = fk_off_inner(conn, label, step);
+    run(conn, label, false, step)
+}
+
+/// [`run_fk_off`] for `off-strict`: any violation left before commit
+/// fails, including rows that were already there.
+pub(crate) fn run_fk_off_strict(
+    conn: &mut Conn,
+    label: &str,
+    step: impl FnOnce(&Conn) -> Result<(), Error>,
+) -> Result<(), Error> {
+    run(conn, label, true, step)
+}
+
+fn run(
+    conn: &mut Conn,
+    label: &str,
+    strict: bool,
+    step: impl FnOnce(&Conn) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let result = fk_off_inner(conn, label, strict, step);
     if faults::active(Fault::FkNotRestored) {
         return result;
     }
@@ -64,6 +83,7 @@ pub(crate) fn run_fk_off(
 fn fk_off_inner(
     conn: &Conn,
     label: &str,
+    strict: bool,
     step: impl FnOnce(&Conn) -> Result<(), Error>,
 ) -> Result<(), Error> {
     set_foreign_keys(&conn.db, false).map_err(|e| e.wrap("disable foreign keys"))?;
@@ -79,6 +99,12 @@ fn fk_off_inner(
             return Ok(());
         }
         let after = snapshot(&c.db).map_err(|e| e.wrap("foreign key check"))?;
+        if strict {
+            if after.is_empty() {
+                return Ok(());
+            }
+            return Err(describe_strict(&c.db, label, &before, &after));
+        }
         let added = new_violations(&before, &after);
         if added.is_empty() {
             return Ok(());
@@ -361,19 +387,7 @@ fn describe(db: &Connection, label: &str, added: &[(Key, u32)]) -> Error {
         {
             defs.insert(table, d);
         }
-        let columns = defs
-            .get(table.as_slice())
-            .and_then(|d| d.get(fkid))
-            .map_or_else(
-                || "?".to_owned(),
-                |d| {
-                    d.from
-                        .iter()
-                        .map(|c| lossy(c))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                },
-            );
+        let columns = columns_text(defs.get(table.as_slice()).and_then(|d| d.get(fkid)));
         let (table, parent) = (lossy(table), lossy(parent));
         let mut s = format!("{table}({columns}) = {values} → {parent}");
         if *new_rows > 1 {
@@ -386,6 +400,7 @@ fn describe(db: &Connection, label: &str, added: &[(Key, u32)]) -> Error {
             values: values.clone(),
             parent,
             new_rows: *new_rows,
+            existing_rows: None,
         });
     }
     let more = added.len().saturating_sub(MAX_REPORTED);
@@ -404,6 +419,69 @@ fn describe(db: &Connection, label: &str, added: &[(Key, u32)]) -> Error {
         f.violations = violations;
         f.more = Some(u32::try_from(more).unwrap_or(u32::MAX));
     })
+}
+
+/// The `fk_violation` error for `off-strict` (Go
+/// `describeStrictViolations`): every key with violating rows after the
+/// migration, at most [`MAX_REPORTED`] listed as `table(columns) = values
+/// → parent (existing rows: E, new rows: N)`, then `and N more`.
+fn describe_strict(db: &Connection, label: &str, before: &Violations, after: &Violations) -> Error {
+    let mut defs: BTreeMap<&[u8], BTreeMap<i64, FkDef>> = BTreeMap::new();
+    let mut parts = Vec::new();
+    let mut violations = Vec::new();
+    for (key, &n) in after.iter().take(MAX_REPORTED) {
+        let (table, fkid, values, parent) = key;
+        if !defs.contains_key(table.as_slice())
+            && let Ok(d) = foreign_key_defs(db, table)
+        {
+            defs.insert(table, d);
+        }
+        let columns = columns_text(defs.get(table.as_slice()).and_then(|d| d.get(fkid)));
+        let was = before.get(key).copied().unwrap_or(0);
+        let (existing, new_rows) = (was.min(n), n.saturating_sub(was));
+        let (table, parent) = (lossy(table), lossy(parent));
+        parts.push(format!(
+            "{table}({columns}) = {values} → {parent} (existing rows: {existing}, new rows: {new_rows})"
+        ));
+        violations.push(Violation {
+            table,
+            columns,
+            values: values.clone(),
+            parent,
+            new_rows,
+            existing_rows: Some(existing),
+        });
+    }
+    let more = after.len().saturating_sub(MAX_REPORTED);
+    if more > 0 {
+        parts.push(format!("and {more} more"));
+    }
+    Error::new(
+        Category::FkViolation,
+        format!(
+            "{label} ran with foreign keys off-strict and left foreign key violation(s): {}; the migration was rolled back",
+            parts.join("; ")
+        ),
+    )
+    .with(|f| {
+        f.file = Some(label.to_owned());
+        f.violations = violations;
+        f.more = Some(u32::try_from(more).unwrap_or(u32::MAX));
+    })
+}
+
+/// The FK's child columns joined with `", "`, or `?` when unknown.
+fn columns_text(def: Option<&FkDef>) -> String {
+    def.map_or_else(
+        || "?".to_owned(),
+        |d| {
+            d.from
+                .iter()
+                .map(|c| lossy(c))
+                .collect::<Vec<_>>()
+                .join(", ")
+        },
+    )
 }
 
 /// The FK columns as `+col` (contract 5.7): the stored value, with no

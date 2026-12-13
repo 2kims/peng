@@ -492,7 +492,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"of\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"of\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -509,7 +509,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -526,7 +526,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"'off'\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"'off'\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -543,7 +543,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -560,7 +560,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"off;\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"off;\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -577,7 +577,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"=off\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"=off\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -594,7 +594,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"-off\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"-off\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -611,7 +611,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 2,
-          "message": "m/1_a.up.sql:2: unknown value \"false\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:2: unknown value \"false\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -628,7 +628,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"\\voff\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"\\voff\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -645,7 +645,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"\\u00a0off\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"\\u00a0off\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -662,7 +662,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "m/1_a.up.sql:1: unknown value \"0\" in peng:foreign_keys directive (want off)"
+          "message": "m/1_a.up.sql:1: unknown value \"0\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       }
@@ -697,6 +697,226 @@
           "file": "a b/1_x.up.sql",
           "line": 2,
           "message": "a b/1_x.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "off-strict",
+      "description": "off-strict turns foreign keys off (strict check, contract 5.7)",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLXN0cmljdApTRUxFQ1QgMTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "off-strict-upper",
+      "description": "OFF-STRICT: the value is case-insensitive, as off is",
+      "request": {
+        "input_b64": "LS0gUEVORzpGT1JFSUdOX0tFWVMgT0ZGLVNUUklDVAo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "off-strict-mixed-case-spacing",
+      "description": "Off-Strict after blank lines, a tab and trailing spaces",
+      "request": {
+        "input_b64": "CiAgLS1wZW5nOmZvcmVpZ25fa2V5cwlPZmYtU3RyaWN0ICAKU0VMRUNUIDE7",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "off-strict-bom",
+      "description": "a leading BOM is stripped before off-strict",
+      "request": {
+        "input_b64": "77u/LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLXN0cmljdA==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "off-strict-dotted-capital-i-lowers",
+      "description": "U+0130 lower-cases to i (Go strings.ToLower), so off-strİct is off-strict",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLXN0csSwY3QK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": true,
+        "ok": true
+      }
+    },
+    {
+      "id": "off-strict-two-words-is-a-comment",
+      "description": "off strict (two words) does not match: an ordinary comment",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmIHN0cmljdApTRUxFQ1QgMTs=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "off-strict-trailing-words-is-a-comment",
+      "description": "off-strict please does not match: an ordinary comment",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLXN0cmljdCBwbGVhc2UK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "fk_off": false,
+        "ok": true
+      }
+    },
+    {
+      "id": "unknown-off-strict2",
+      "description": "off-strict2 is not off-strict",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLXN0cmljdDIK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"off-strict2\" in peng:foreign_keys directive (want off or off-strict)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-offstrict",
+      "description": "offstrict (no dash) is unknown",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2Zmc3RyaWN0Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"offstrict\" in peng:foreign_keys directive (want off or off-strict)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-off_strict",
+      "description": "off_strict (underscore) is unknown",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmX3N0cmljdAo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"off_strict\" in peng:foreign_keys directive (want off or off-strict)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-off-dash",
+      "description": "off- alone is unknown",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLQo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"off-\" in peng:foreign_keys directive (want off or off-strict)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-strict",
+      "description": "strict alone is unknown",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgc3RyaWN0Cg==",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"strict\" in peng:foreign_keys directive (want off or off-strict)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "unknown-off-long-s-trict",
+      "description": "U+017F does not lower-case to s, so off-ſtrict is unknown",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLcW/dHJpY3QK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 1,
+          "message": "m/1_a.up.sql:1: unknown value \"off-ſtrict\" in peng:foreign_keys directive (want off or off-strict)"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "later-off-strict",
+      "description": "off-strict must be on the first line too",
+      "request": {
+        "input_b64": "U0VMRUNUIDE7Ci0tIHBlbmc6Zm9yZWlnbl9rZXlzIG9mZi1zdHJpY3QK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
+        },
+        "ok": false
+      }
+    },
+    {
+      "id": "off-strict-after-on",
+      "description": "on keeps scanning, so a later off-strict is misplaced",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb24KLS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLXN0cmljdAo=",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "error": {
+          "category": "directive",
+          "file": "m/1_a.up.sql",
+          "line": 2,
+          "message": "m/1_a.up.sql:2: the \"-- peng:foreign_keys off\" directive must be the first line of the file"
         },
         "ok": false
       }

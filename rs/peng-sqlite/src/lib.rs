@@ -20,6 +20,7 @@
 //! # Ok::<(), peng_sqlite::Error>(())
 //! ```
 
+mod adopt;
 mod conn;
 mod engine;
 mod ffi;
@@ -34,8 +35,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub use peng_core::{
-    Category, DirSource, EmbeddedMigration, Error, Fields, MemorySource, Migration, MigrationId,
-    MigrationSource, ParsedDsn, StaticSource, TxLock, Violation,
+    Category, DirSource, EmbeddedMigration, Error, Fields, Issue, MemorySource, Migration,
+    MigrationId, MigrationSource, ParsedDsn, StaticSource, TxLock, Violation,
 };
 
 /// What Up does with pending migrations older than the head (contract 5.3).
@@ -45,6 +46,16 @@ pub enum OutOfOrder {
     #[default]
     Error,
     /// Apply them in version order with the rest.
+    Warn,
+}
+
+/// What an opt-in Up guard ([`Options::newer`],
+/// [`Options::checksum_changed`]) does when its condition holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Policy {
+    /// Fail Up before any migration is applied.
+    Error,
+    /// Report it in [`UpOutcome::warnings`] and proceed.
     Warn,
 }
 
@@ -143,6 +154,47 @@ pub struct Options {
     /// Directory a relative database path resolves against; `None` means
     /// the working directory.
     pub base_dir: Option<PathBuf>,
+    /// Up and Status fail (`migrations_dir`) when the source holds no
+    /// migrations, or its directory does not exist, before anything is
+    /// created.
+    pub require_migrations: bool,
+    /// Up: an applied version above the highest migration
+    /// (`newer_database`). `None` is off.
+    pub newer: Option<Policy>,
+    /// Up: an applied migration whose up body changed (`drift`). `None` is
+    /// off.
+    pub checksum_changed: Option<Policy>,
+    /// Up applies every pending migration in one transaction; nothing is
+    /// applied on failure.
+    pub atomic: bool,
+}
+
+/// One step of a running [`Migrator::up_with_progress`] (contract 1.1,
+/// issue #11). Events arrive in order: [`Progress::LockWait`], then
+/// [`Progress::LockAcquired`] once the lock is held, then for each pending
+/// migration [`Progress::MigrationStarted`] and, when its transaction has
+/// committed, [`Progress::MigrationApplied`]. A run that fails stops
+/// reporting where it failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Progress<'a> {
+    /// About to wait for the cross-process lock; `timeout` is
+    /// [`Options::lock_timeout`] (`None` waits forever). Reported before
+    /// the first attempt, so also when the lock is free.
+    LockWait { timeout: Option<Duration> },
+    /// The lock is held.
+    LockAcquired,
+    /// A migration's transaction is about to start.
+    MigrationStarted { version: &'a str, name: &'a str },
+    /// A migration's transaction committed. `duration` is the wall time
+    /// from its start event to the commit; with `atomic`, which commits
+    /// once after every body, it is the body's own time and the commit is
+    /// in no event's duration.
+    MigrationApplied {
+        version: &'a str,
+        name: &'a str,
+        duration: Duration,
+    },
 }
 
 /// Result of [`Migrator::up`]: the migrations applied, in order, and the
@@ -150,6 +202,27 @@ pub struct Options {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UpOutcome {
     pub applied: Vec<MigrationId>,
+    pub error: Option<Error>,
+    /// The errors of guards set to [`Policy::Warn`].
+    pub warnings: Vec<Error>,
+}
+
+/// What [`Migrator::adopt`] records migrations through (contract 5.11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Adopt {
+    /// The migration whose counter is the database's `PRAGMA
+    /// user_version` (counter versions only).
+    FromUserVersion,
+    /// The migration with exactly this version, of any naming: every
+    /// migration that sorts at or below it in byte order is adopted.
+    Through(String),
+}
+
+/// Result of [`Migrator::adopt`]: the migrations recorded as applied, in
+/// version order (empty for a no-op), or the error.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AdoptOutcome {
+    pub adopted: Vec<MigrationId>,
     pub error: Option<Error>,
 }
 
@@ -209,6 +282,39 @@ pub struct DriftReport {
     pub issues: Vec<DriftIssue>,
 }
 
+impl DriftIssue {
+    /// The issue as an error field (`drift` errors, contract 4).
+    pub fn to_issue(&self) -> Issue {
+        Issue {
+            kind: self.kind.as_str().to_owned(),
+            version: self.version.clone(),
+            name: self.name.clone(),
+            detail: self.detail.clone(),
+        }
+    }
+}
+
+impl DriftReport {
+    /// A `drift` error carrying the issues, `None` for a clean report
+    /// (`drift --exit-code`; Go `sqlite.DriftReportError`).
+    pub fn error(&self) -> Option<Error> {
+        if self.issues.is_empty() {
+            return None;
+        }
+        let issues = self.issues.iter().map(DriftIssue::to_issue).collect();
+        Some(
+            Error::new(
+                Category::Drift,
+                format!(
+                    "peng/sqlite: drift detected: {} issue(s)",
+                    self.issues.len()
+                ),
+            )
+            .with(|f| f.issues = issues),
+        )
+    }
+}
+
 /// Runs migrations from one source against one database file.
 pub struct Migrator {
     /// As reported (lossy UTF-8, as Go's JSON writes it).
@@ -264,12 +370,30 @@ impl Migrator {
 
     /// Applies every pending migration (contract 5.3).
     pub fn up(&self) -> UpOutcome {
-        engine::up(self)
+        engine::up(self, None)
+    }
+
+    /// [`Migrator::up`], calling `observer` on the calling thread at each
+    /// step (see [`Progress`]). The observer cannot change the run; it
+    /// runs while the lock (and, for `MigrationApplied`, no transaction)
+    /// is held, so it should return quickly.
+    pub fn up_with_progress(&self, observer: &mut dyn FnMut(Progress<'_>)) -> UpOutcome {
+        engine::up(self, Some(observer))
     }
 
     /// Reverts the most recently applied migration (contract 5.4).
     pub fn down(&self) -> DownOutcome {
         engine::down(self)
+    }
+
+    /// Takes over a database another runner built with counter versions
+    /// (contract 5.11): under the lock, in one transaction, records every
+    /// migration whose version is at most N (`PRAGMA user_version` or the
+    /// given version) as applied, with the checksum Up records, without
+    /// running it. A no-op when the file is missing or empty (nothing is
+    /// created), when bookkeeping already has rows, or when N is 0.
+    pub fn adopt(&self, how: Adopt) -> AdoptOutcome {
+        adopt::adopt(self, how)
     }
 
     /// Every migration with its applied state (contract 5.10). Never

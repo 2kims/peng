@@ -1,0 +1,49 @@
+{
+  "id": "up_newer_without_migration_files",
+  "description": "newer with no migration files at all: the highest migration is none and migrations is omitted",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "op": "delete",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "op": "delete",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "newer_database",
+          "head": "1",
+          "message": "peng/sqlite: the database is newer than the migrations: applied version 1 is above the highest migration, none"
+        },
+        "ok": false
+      },
+      "newer": "error",
+      "op": "up"
+    }
+  ]
+}

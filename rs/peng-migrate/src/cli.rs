@@ -4,7 +4,7 @@
 //! `peng_sqlite::Migrator` / `peng_core`, encode with `peng_report`, and
 //! return the JSON object with the exit status (0 ok, 1 failed, 2 usage).
 //! Planted fault: `CliExitZeroOnFailure` returns 0 for a failed operation.
-//! An interrupt (SIGINT, Ctrl-C) cancels the running operation through the
+//! A stop signal (SIGINT, SIGTERM, SIGHUP, Ctrl-C) cancels the running operation through the
 //! [`CancelToken`] `main` passes in, as the Go engine's context does.
 
 use std::path::PathBuf;
@@ -12,7 +12,10 @@ use std::time::Duration;
 
 use peng_core::faults::Fault;
 use peng_core::{Category, Error};
-use peng_sqlite::{CancelToken, DirSource, DownOutcome, Migrator, Options, OutOfOrder, UpOutcome};
+use peng_sqlite::{
+    Adopt, AdoptOutcome, CancelToken, DirSource, DownOutcome, MemorySource, Migrator, Options,
+    OutOfOrder, Policy, UpOutcome,
+};
 use serde_json::Value;
 
 /// Exit status of a successful operation.
@@ -32,22 +35,46 @@ struct Spec {
 const SPECS: &[Spec] = &[
     Spec {
         name: "up",
-        allowed: &["dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms"],
+        allowed: &[
+            "dsn",
+            "dir",
+            "stdin",
+            "base-dir",
+            "out-of-order",
+            "lock-timeout-ms",
+            "progress",
+            "require-dir",
+            "newer",
+            "checksum-changed",
+            "atomic",
+        ],
         required: &["dsn", "dir"],
     },
     Spec {
         name: "down",
-        allowed: &["dsn", "dir", "base-dir", "lock-timeout-ms"],
+        allowed: &["dsn", "dir", "stdin", "base-dir", "lock-timeout-ms"],
+        required: &["dsn", "dir"],
+    },
+    Spec {
+        name: "adopt",
+        allowed: &[
+            "dsn",
+            "dir",
+            "base-dir",
+            "from-user-version",
+            "through",
+            "lock-timeout-ms",
+        ],
         required: &["dsn", "dir"],
     },
     Spec {
         name: "status",
-        allowed: &["dsn", "dir", "base-dir"],
+        allowed: &["dsn", "dir", "stdin", "base-dir", "require-dir"],
         required: &["dsn", "dir"],
     },
     Spec {
         name: "drift",
-        allowed: &["dsn", "dir", "base-dir"],
+        allowed: &["dsn", "dir", "stdin", "base-dir", "exit-code"],
         required: &["dsn", "dir"],
     },
     Spec {
@@ -65,6 +92,18 @@ const SPECS: &[Spec] = &[
         allowed: &[],
         required: &[],
     },
+];
+
+/// Flags that take no value (switches): `--name` alone, never
+/// `--name=value`, and the next argument is not consumed. A switch counts
+/// only for a command whose spec allows it (contract 1).
+const SWITCHES: &[&str] = &[
+    "progress",
+    "stdin",
+    "from-user-version",
+    "require-dir",
+    "atomic",
+    "exit-code",
 ];
 
 /// A usage error: the message of a `usage` category error.
@@ -96,7 +135,7 @@ pub(crate) fn run(args: &[String], cancel: Option<CancelToken>) -> (Value, i32) 
     let cmd = args.first().map(String::as_str).unwrap_or_default();
     let Some(spec) = SPECS.iter().find(|s| s.name == cmd) else {
         let msg = if cmd.is_empty() {
-            "missing command; want one of up, down, status, drift, validate, normalize-dsn, version, vectors".to_owned()
+            "missing command; want one of up, down, adopt, status, drift, validate, normalize-dsn, version, vectors".to_owned()
         } else {
             format!("unknown command {cmd:?}")
         };
@@ -122,10 +161,14 @@ fn usage(cmd: &str, msg: String) -> (Value, i32) {
     )
 }
 
-/// 0 when the operation succeeded, 1 when it failed.
+/// 0 when the operation succeeded, 1 when it failed, 2 when the engine
+/// refused it as a usage error (`adopt`'s version checks).
 fn exit_status(json: &Value) -> i32 {
     if peng_report::is_ok(json) {
         return EXIT_OK;
+    }
+    if json["error"]["category"] == "usage" {
+        return EXIT_USAGE;
     }
     if peng_core::faults::active(Fault::CliExitZeroOnFailure) {
         return EXIT_OK;
@@ -142,6 +185,20 @@ fn parse_flags(spec: &Spec, args: &[String]) -> Result<Flags, Usage> {
         let Some(rest) = arg.strip_prefix("--") else {
             return Err(Usage(format!("unexpected argument {arg:?}")));
         };
+        let switch = rest.split_once('=').map_or(rest, |(n, _)| n);
+        if let Some(&known) = SWITCHES
+            .iter()
+            .find(|&&s| s == switch && spec.allowed.contains(&s))
+        {
+            if rest != known {
+                return Err(Usage(format!("flag --{known} takes no value")));
+            }
+            if flags.get(known).is_some() {
+                return Err(Usage(format!("flag --{known} given twice")));
+            }
+            flags.0.push((known, String::new()));
+            continue;
+        }
         let (name, value) = match rest.split_once('=') {
             Some((n, v)) => (n, v.to_owned()),
             None => match it.next() {
@@ -160,13 +217,25 @@ fn parse_flags(spec: &Spec, args: &[String]) -> Result<Flags, Usage> {
         }
         flags.0.push((known, value));
     }
+    // Issue #17: --stdin stands in for --dir; give exactly one.
+    if flags.get("dir").is_some() && flags.get("stdin").is_some() {
+        return Err(Usage(
+            "flags --dir and --stdin are exclusive: give exactly one".to_owned(),
+        ));
+    }
     // Contract 1: an empty --dir or --file is missing too; an empty --dsn
     // reaches the engine (dsn_invalid) and an empty --label is a label.
     let missing = |r: &&&str| match flags.get(r) {
+        None if **r == "dir" && flags.get("stdin").is_some() => false,
         None => true,
         Some(v) => v.is_empty() && matches!(**r, "dir" | "file"),
     };
     if let Some(missing) = spec.required.iter().find(missing) {
+        if *missing == "dir" && spec.allowed.contains(&"stdin") {
+            return Err(Usage(
+                "missing required flag: one of --dir or --stdin".to_owned(),
+            ));
+        }
         return Err(Usage(format!("missing required flag --{missing}")));
     }
     if let Some(v) = flags.get("out-of-order") {
@@ -175,7 +244,23 @@ fn parse_flags(spec: &Spec, args: &[String]) -> Result<Flags, Usage> {
     if let Some(v) = flags.get("lock-timeout-ms") {
         lock_timeout(v)?;
     }
+    for name in ["newer", "checksum-changed"] {
+        if let Some(v) = flags.get(name) {
+            policy(name, v)?;
+        }
+    }
+    if spec.name == "adopt" {
+        adopt_how(&flags)?;
+    }
     Ok(flags)
+}
+
+fn policy(name: &str, v: &str) -> Result<Policy, Usage> {
+    match v {
+        "error" => Ok(Policy::Error),
+        "warn" => Ok(Policy::Warn),
+        _ => Err(Usage(format!("--{name} must be error or warn, not {v:?}"))),
+    }
 }
 
 fn out_of_order(v: &str) -> Result<OutOfOrder, Usage> {
@@ -202,6 +287,28 @@ fn lock_timeout(v: &str) -> Result<Duration, Usage> {
         .map_err(|_| bad())
 }
 
+/// What `adopt` records through: exactly one of `--from-user-version` and
+/// `--through <version>`, a migration version (one or more ASCII digits).
+fn adopt_how(flags: &Flags) -> Result<Adopt, Usage> {
+    match (flags.get("from-user-version"), flags.get("through")) {
+        (Some(_), Some(_)) => Err(Usage(
+            "adopt: --from-user-version and --through cannot be used together".to_owned(),
+        )),
+        (None, None) => Err(Usage(
+            "adopt: give --from-user-version or --through <version>".to_owned(),
+        )),
+        (Some(_), None) => Ok(Adopt::FromUserVersion),
+        (None, Some(v)) => {
+            if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(Usage(format!(
+                    "adopt: --through must be a migration version (one or more ASCII digits), not {v:?}"
+                )));
+            }
+            Ok(Adopt::Through(v.to_owned()))
+        }
+    }
+}
+
 /// The migrator options from the flags (already checked by `parse_flags`).
 fn options(flags: &Flags, cancel: Option<CancelToken>) -> Result<Options, Usage> {
     Ok(Options {
@@ -213,11 +320,24 @@ fn options(flags: &Flags, cancel: Option<CancelToken>) -> Result<Options, Usage>
         lock_timeout: flags.get("lock-timeout-ms").map(lock_timeout).transpose()?,
         cancel,
         base_dir: flags.get("base-dir").map(PathBuf::from),
+        require_migrations: flags.get("require-dir").is_some(),
+        newer: flags.get("newer").map(|v| policy("newer", v)).transpose()?,
+        checksum_changed: flags
+            .get("checksum-changed")
+            .map(|v| policy("checksum-changed", v))
+            .transpose()?,
+        atomic: flags.get("atomic").is_some(),
     })
 }
 
 fn migrator(flags: &Flags, cancel: Option<CancelToken>) -> Result<Result<Migrator, Error>, Usage> {
     let opts = options(flags, cancel)?;
+    if flags.get("stdin").is_some() {
+        // Read and parsed before the database is opened: input that is
+        // not a migration list fails without touching it.
+        return Ok(crate::stdin::read(opts.cancel.as_ref())
+            .and_then(|list| Migrator::new(flags.required("dsn"), MemorySource(list), opts)));
+    }
     let dir = DirSource(PathBuf::from(flags.required("dir")));
     Ok(Migrator::new(flags.required("dsn"), dir, opts))
 }
@@ -227,10 +347,11 @@ fn migrator(flags: &Flags, cancel: Option<CancelToken>) -> Result<Result<Migrato
 fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Value, Usage> {
     Ok(match cmd {
         "up" => peng_report::up(&match migrator(flags, cancel)? {
+            Ok(m) if flags.get("progress").is_some() => m.up_with_progress(&mut write_progress),
             Ok(m) => m.up(),
             Err(e) => UpOutcome {
-                applied: Vec::new(),
                 error: Some(e),
+                ..UpOutcome::default()
             },
         }),
         "down" => peng_report::down(&match migrator(flags, cancel)? {
@@ -240,8 +361,23 @@ fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Valu
                 error: Some(e),
             },
         }),
+        "adopt" => {
+            let how = adopt_how(flags)?;
+            peng_report::adopt(&match migrator(flags, cancel)? {
+                Ok(m) => m.adopt(how),
+                Err(e) => AdoptOutcome {
+                    adopted: Vec::new(),
+                    error: Some(e),
+                },
+            })
+        }
         "status" => peng_report::status(&migrator(flags, cancel)?.and_then(|m| m.status())),
-        "drift" => peng_report::drift(&migrator(flags, cancel)?.and_then(|m| m.drift())),
+        "drift" => peng_report::drift(&migrator(flags, cancel)?.and_then(|m| m.drift()).and_then(
+            |rep| match rep.error() {
+                Some(e) if flags.get("exit-code").is_some() => Err(e),
+                _ => Ok(rep),
+            },
+        )),
         "validate" => {
             let file = flags.required("file");
             // As Go's oracle: an unreadable file is the operation failing
@@ -267,6 +403,18 @@ fn execute(cmd: &str, flags: &Flags, cancel: Option<CancelToken>) -> Result<Valu
         "version" => peng_report::version(&peng_sqlite::engine_info()),
         other => return Err(Usage(format!("unknown command {other:?}"))),
     })
+}
+
+/// `--progress`: one event per line on stderr (contract 1.1), flushed so
+/// a reader sees it at once. A failed write (a closed stderr) is ignored:
+/// progress never changes the run or its result.
+fn write_progress(p: peng_sqlite::Progress<'_>) {
+    use std::io::Write;
+    if let Some(v) = peng_report::progress(&p) {
+        let mut err = std::io::stderr().lock();
+        let _ = writeln!(err, "{v}");
+        let _ = err.flush();
+    }
 }
 
 #[cfg(test)]
@@ -362,15 +510,21 @@ mod tests {
     #[test]
     fn empty_dir_and_file_are_missing_but_empty_dsn_and_label_are_values() {
         let missing = |cmd: &str, a: &[&str], flag: &str| {
+            let want = if flag == "dir" {
+                "missing required flag: one of --dir or --stdin".to_owned()
+            } else {
+                format!("missing required flag --{flag}")
+            };
             assert_eq!(
                 parse_flags(spec(cmd), &args(a)).unwrap_err(),
-                Usage(format!("missing required flag --{flag}")),
+                Usage(want),
                 "{cmd} {a:?}"
             );
         };
         for cmd in ["up", "down", "status", "drift"] {
             missing(cmd, &["--dsn", "d", "--dir", ""], "dir");
             missing(cmd, &["--dir=", "--dsn=d"], "dir");
+            missing(cmd, &["--dsn=d"], "dir");
             let f = parse_flags(spec(cmd), &args(&["--dsn", "", "--dir", "m"])).unwrap();
             assert_eq!(f.get("dsn"), Some(""));
         }
@@ -379,6 +533,79 @@ mod tests {
         assert_eq!(v.get("label"), Some(""));
         let n = parse_flags(spec("normalize-dsn"), &args(&["--dsn="])).unwrap();
         assert_eq!(n.get("dsn"), Some(""));
+    }
+
+    #[test]
+    fn stdin_is_a_switch_that_replaces_dir() {
+        for cmd in ["up", "down", "status", "drift"] {
+            let f = parse_flags(spec(cmd), &args(&["--stdin", "--dsn", "d"])).unwrap();
+            assert_eq!(f.get("stdin"), Some(""));
+            assert_eq!(f.get("dir"), None);
+            let f = parse_flags(spec(cmd), &args(&["--dsn", "d", "--stdin"])).unwrap();
+            assert_eq!(f.get("dsn"), Some("d"));
+            for bad in [
+                &["--dsn", "d", "--stdin", "--dir", "m"][..],
+                &["--dsn", "d", "--stdin", "--dir="],
+                &["--dsn", "d", "--stdin=x"],
+                &["--dsn", "d", "--stdin="],
+                &["--dsn", "d", "--stdin", "--stdin"],
+                &["--stdin"],
+            ] {
+                assert!(parse_flags(spec(cmd), &args(bad)).is_err(), "{cmd} {bad:?}");
+            }
+        }
+        for cmd in ["validate", "normalize-dsn", "version"] {
+            assert!(
+                parse_flags(spec(cmd), &args(&["--stdin"])).is_err(),
+                "{cmd}"
+            );
+        }
+    }
+
+    #[test]
+    fn switches_take_no_value() {
+        for (cmd, bad) in [
+            ("up", "--atomic=true"),
+            ("up", "--require-dir="),
+            ("status", "--require-dir=1"),
+            ("drift", "--exit-code=yes"),
+            ("down", "--atomic"),
+            ("status", "--atomic"),
+        ] {
+            assert!(
+                parse_flags(spec(cmd), &args(&["--dsn", "d", "--dir", "m", bad])).is_err(),
+                "{cmd} {bad}"
+            );
+        }
+        for bad in [["--newer", "Error"], ["--checksum-changed", "off"]] {
+            let mut a = vec!["--dsn", "d", "--dir", "m"];
+            a.extend(bad);
+            assert!(parse_flags(spec("up"), &args(&a)).is_err(), "{bad:?}");
+        }
+        // A switch does not take the next argument as its value.
+        let f = parse_flags(
+            spec("up"),
+            &args(&[
+                "--atomic",
+                "--dsn",
+                "d",
+                "--require-dir",
+                "--dir",
+                "m",
+                "--newer=warn",
+            ]),
+        )
+        .unwrap();
+        let o = options(&f, None).unwrap();
+        assert!(o.atomic && o.require_migrations);
+        assert_eq!(o.newer, Some(Policy::Warn));
+        assert_eq!(o.checksum_changed, None);
+        let d = options(
+            &parse_flags(spec("up"), &args(&["--dsn", "d", "--dir", "m"])).unwrap(),
+            None,
+        )
+        .unwrap();
+        assert!(!d.atomic && !d.require_migrations && d.newer.is_none());
     }
 
     #[test]

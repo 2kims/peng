@@ -77,10 +77,84 @@ Command line:
 ```
 peng-migrate up --dsn sqlite:app.db --dir migrations
 peng-migrate status --dsn sqlite:app.db --dir migrations
+peng-migrate up --dsn sqlite:app.db --stdin < migrations.json
 ```
+
+`--stdin` replaces `--dir` for `up`, `down`, `status` and `drift`: it
+reads one JSON array from standard input, the same shape as peng-node's
+`MigrationInput[]`, so an app that packs its migrations into an archive
+(Electron's asar) can pipe them to the process instead of shipping the
+folder loose:
+
+```json
+[
+  {"version": "0001", "name": "init", "up": "CREATE TABLE t (x);\n", "down": "DROP TABLE t;\n"},
+  {"version": "0002", "name": "seed", "up_b64": "SU5TRVJUIElOVE8gdCBWQUxVRVMgKDEpOwo=", "down": "DELETE FROM t;\n"}
+]
+```
+
+String bodies are taken as UTF-8; `up_b64` / `down_b64` (standard
+base64) carry bodies that are not UTF-8 or must keep exact bytes. Give
+exactly one of `--dir` and `--stdin`. The ids follow the same rules as
+in-memory migrations in peng-node, and the same bytes give the same
+checksums as files in a directory, so a database migrated with `--stdin`
+shows no drift against the same files read with `--dir`. Bad input fails
+with category `migrations_dir` before the database is opened. Errors name
+a migration's body as `<version>_<name>.up.sql` / `.down.sql`.
 
 Exit status 0 means success, 1 a failed operation (the JSON carries the
 error), 2 a usage error.
+
+SIGINT, SIGTERM and SIGHUP (Ctrl-C and Ctrl-Break on Windows) stop a run
+gracefully: the running migration rolls back, the JSON result (category
+`cancelled`) is still printed and the exit status is 1. Use one of them,
+not SIGKILL, to stop an install step. A signal ignored at start stays ignored
+(SIGHUP under `nohup`, SIGINT for a script's background job).
+
+`up --progress` reports progress as one JSON object per line on stderr,
+for an installer to show; stdout does not change:
+
+```
+{"event":"lock_wait","timeout_ms":null}
+{"event":"lock_acquired"}
+{"event":"migration_started","name":"init","version":"0001"}
+{"duration_ms":3,"event":"migration_applied","name":"init","version":"0001"}
+```
+
+`timeout_ms` is the `--lock-timeout-ms` value (`null` without one), and
+`duration_ms` is the migration's wall time including its commit (with
+`--atomic`, the body's own time: the single commit is in none of them). The
+schema is in [contract section 1.1](rust-compat-contract.md#11-progress-events);
+ignore events and fields you do not know.
+### Guards for install and upgrade time
+
+`up` takes opt-in guards, off by default (contract 5.3). An installer that
+runs `up` before the app opens the database can use them to stop at states
+it should not migrate through:
+
+| CLI flag | Rust `Options` | Node option | Effect |
+|---|---|---|---|
+| `--require-dir` (also on `status`) | `require_migrations` | `requireMigrations` | fail `migrations_dir` when the directory is missing or holds no migrations (an empty `migrations` list in Node), before the database or the lock file is created |
+| `--newer error\|warn` | `newer` | `newer` | an applied version above the highest migration (an older build on a newer database): `newer_database` with `head` and `migrations` |
+| `--checksum-changed error\|warn` | `checksum_changed` | `checksumChanged` | an applied migration whose up file changed: `drift` with the issues |
+| `--atomic` | `atomic` | `atomic` | all pending migrations and their bookkeeping rows in one transaction; on failure nothing is applied and `applied` is `[]`. A pending migration with `-- peng:foreign_keys off` or `off-strict` is refused (`atomic_unsupported`) before anything runs. With `--progress`, every `migration_applied` comes after the one commit |
+
+With `warn` the condition is reported in the result's `warnings` array (each
+entry an error object) and `up` goes on; `warnings` is absent when nothing
+was found. `drift --exit-code` fails with category `drift` (exit 1) when
+drift finds issues.
+
+Checksums cover the exact bytes of each up file. A checkout or packaging
+step that rewrites line endings (git `core.autocrlf`, a zip tool) changes
+every rewritten file's checksum, so `--checksum-changed error` refuses a
+database whose migrations were applied from the LF files (corpus scenario
+`up_checksum_changed_crlf_rewrite`). Ship the files byte for byte, for
+example with `*.sql -text` in `.gitattributes`, or embed them
+(`embed_migrations!`).
+
+The Go engine has the same guards: `sqlite.WithRequireMigrations`,
+`WithNewer`, `WithChecksumChanged`, `WithAtomic` and `WithWarnFunc`, and the
+`peng up` flags of the same names (SQLite only).
 
 Node and Electron (main process):
 
@@ -91,8 +165,52 @@ if (!res.ok) console.error(res.error.category, res.error.message)
 ```
 
 Every function resolves with the same JSON the CLI prints; a failed
-migration resolves with `ok: false` rather than rejecting. `up` and `down`
-accept an `AbortSignal`.
+migration resolves with `ok: false` rather than rejecting. `up`, `down`
+and `adopt` accept an `AbortSignal`.
+
+### Taking over a database that predates peng
+
+An app whose database was built by another runner, which kept its version
+in `PRAGMA user_version`, runs `adopt` before `up`:
+
+```
+peng-migrate adopt --dsn sqlite:app.db --dir migrations --from-user-version
+peng-migrate up    --dsn sqlite:app.db --dir migrations
+```
+
+```js
+await peng.adopt({ dsn, migrations: bundledMigrations, fromUserVersion: true })
+await peng.up({ dsn, migrations: bundledMigrations })
+```
+
+`adopt` records migrations as applied without running them, with the
+checksums `up` would record. `--through <version>` (`through: '<version>'`,
+a string) names the last migration the database already has, by its exact
+version and with any naming (`20260101120000`, `0084`): every migration that
+sorts at or below it, in the byte order `up` uses, is adopted. A version no
+migration has is refused with category `usage`. `--from-user-version` is the
+shortcut for counter versions: it adopts through the migration whose counter
+is `user_version` = N, and needs `0001_…`, `0002_…` with no gaps,
+zero-padded so that byte order is numeric order; anything else is refused
+with category `usage`. It does nothing when the file is missing or empty,
+when peng already manages the database, or when N is 0, so the pair can run
+on every start, and a crash between them is safe to retry. Contract section
+5.11 has the details.
+
+`up` takes an `onProgress` callback, called on the JavaScript thread with
+the same objects `peng-migrate up --progress` writes, all before the
+promise settles. An error it throws is ignored and does not stop the run:
+
+```js
+await peng.up({ dsn, migrations, onProgress: e => {
+  if (e.event === 'migration_started') status.textContent = `Updating (${e.version})…`
+} })
+```
+
+In Rust, `Migrator::up_with_progress` takes the observer
+(`peng_sqlite::Progress`).
+
+For an app that runs `peng-migrate` from an installer or at first launch, see [running peng as an install or upgrade step](install-time.md).
 
 ## Compatibility with the Go engine
 

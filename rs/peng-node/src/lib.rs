@@ -5,7 +5,7 @@
 //! except that `up` and `down` take an optional `CancelHandle` where the
 //! wrapper takes a signal.
 //!
-//! - `up` and `down` run on a thread of their own (they can wait for the
+//! - `up`, `down` and `adopt` run on a thread of their own (they can wait for the
 //!   lock indefinitely); `status` and `drift` run on the libuv pool. All
 //!   four resolve with the JSON object `peng-migrate` prints (contract
 //!   section 2); operation failures resolve with `ok: false`.
@@ -20,9 +20,10 @@
 mod args;
 mod json;
 mod ops;
+mod progress;
 mod vectors;
 
-use napi::bindgen_prelude::{AsyncTask, Buffer, Either, Object, Unknown};
+use napi::bindgen_prelude::{AsyncTask, Buffer, Either, Function, Object, Unknown};
 use napi::{Env, ValueType};
 use napi_derive::napi;
 use peng_sqlite::CancelToken;
@@ -91,15 +92,20 @@ fn input(
     Ok(input)
 }
 
-/// Applies pending migrations.
+/// Applies pending migrations. `on_progress`, if given, is called on the
+/// JavaScript thread with the JSON text of each progress event (contract
+/// 1.1), all before the promise settles; it must not throw (`index.js`
+/// wraps the user's `onProgress`).
 #[napi(ts_return_type = "Promise<UpResult>")]
 pub fn up<'e>(
     env: &'e Env,
     o: Either<Object, Unknown>,
     cancel: Option<&CancelHandle>,
+    on_progress: Option<Function<'_, String, Unknown<'static>>>,
 ) -> napi::Result<Object<'e>> {
     let input = input(env, o, cancel)?;
-    ops::spawn(env, Command::Up, input)
+    let sink = on_progress.as_ref().map(progress::Sink::new).transpose()?;
+    ops::spawn_with(env, Command::Up, input, sink)
 }
 
 /// Reverts the most recently applied migration.
@@ -111,6 +117,21 @@ pub fn down<'e>(
 ) -> napi::Result<Object<'e>> {
     let input = input(env, o, cancel)?;
     ops::spawn(env, Command::Down, input)
+}
+
+/// Records the migrations a database built by another runner already has
+/// (contract 5.11): `fromUserVersion: true` or `through: <version>` in the
+/// options. Runs on a thread of its own, as `up`: it takes the lock.
+#[napi(ts_return_type = "Promise<AdoptResult>")]
+pub fn adopt<'e>(
+    env: &'e Env,
+    o: Either<Object, Unknown>,
+    cancel: Option<&CancelHandle>,
+) -> napi::Result<Object<'e>> {
+    let o = args::object(env, o, "options must be an object")?;
+    let how = args::adopt_how(env, &o)?;
+    let input = input(env, Either::A(o), cancel)?;
+    ops::spawn(env, Command::Adopt(how), input)
 }
 
 /// Every migration with its applied state. Never creates the database and

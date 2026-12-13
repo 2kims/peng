@@ -1,0 +1,79 @@
+{
+  "id": "up_atomic_refuses_fk_off",
+  "description": "atomic refuses a pending migration with the foreign_keys off directive before anything runs (atomic_unsupported); without atomic the same files apply",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "body_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmCkNSRUFURSBUQUJMRSBiIChpZCBJTlRFR0VSIFBSSU1BUlkgS0VZKTsK",
+      "op": "write",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/3_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/3_c.down.sql"
+    },
+    {
+      "atomic": true,
+      "expect": {
+        "applied": [],
+        "error": {
+          "category": "atomic_unsupported",
+          "message": "peng/sqlite: an atomic up cannot apply 2_b: its \"-- peng:foreign_keys off\" directive turns foreign keys off outside a transaction",
+          "name": "b",
+          "version": "2"
+        },
+        "exit": 1,
+        "ok": false
+      },
+      "op": "up"
+    },
+    {
+      "op": "assert",
+      "table_absent": "a"
+    },
+    {
+      "bookkeeping_rows": [],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          },
+          {
+            "name": "b",
+            "version": "2"
+          },
+          {
+            "name": "c",
+            "version": "3"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    }
+  ]
+}

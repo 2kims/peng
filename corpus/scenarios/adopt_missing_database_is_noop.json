@@ -1,0 +1,76 @@
+{
+  "id": "adopt_missing_database_is_noop",
+  "description": "adopt on a database file that does not exist adopts nothing and creates nothing",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/0001_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/0001_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/0002_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/0002_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/0003_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/0003_c.down.sql"
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "ok": true
+      },
+      "from_user_version": true,
+      "op": "adopt"
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "ok": true
+      },
+      "op": "adopt",
+      "through": "2"
+    },
+    {
+      "database_absent": true,
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "0001"
+          },
+          {
+            "name": "b",
+            "version": "0002"
+          },
+          {
+            "name": "c",
+            "version": "0003"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    }
+  ]
+}

@@ -12,16 +12,20 @@ use napi::Env;
 use napi::ScopedTask;
 use napi::bindgen_prelude::{Object, Unknown};
 use peng_core::Error;
-use peng_sqlite::{DirSource, DownOutcome, MemorySource, Migrator, Options, UpOutcome};
+use peng_sqlite::{
+    Adopt, AdoptOutcome, DirSource, DownOutcome, MemorySource, Migrator, Options, UpOutcome,
+};
 use serde_json::Value;
 
 use crate::args::{Parsed, Source};
+use crate::progress::Sink;
 
 /// Which operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
     Up,
     Down,
+    Adopt(Adopt),
     Status,
     Drift,
 }
@@ -47,7 +51,7 @@ impl<'task> ScopedTask<'task> for Operation {
     type JsValue = Unknown<'task>;
 
     fn compute(&mut self) -> napi::Result<Value> {
-        let command = self.command;
+        let command = self.command.clone();
         let input = self
             .input
             .take()
@@ -60,20 +64,39 @@ impl<'task> ScopedTask<'task> for Operation {
     }
 }
 
-/// Starts an `up` or `down` on a thread of its own and returns its promise.
+/// Starts an `up`, `down` or `adopt` on a thread of its own and returns its promise.
 pub(crate) fn spawn<'e>(env: &'e Env, command: Command, input: Parsed) -> napi::Result<Object<'e>> {
+    spawn_with(env, command, input, None)
+}
+
+/// [`spawn`] with an optional progress sink (`up` only): its events are
+/// all delivered before the promise settles.
+pub(crate) fn spawn_with<'e>(
+    env: &'e Env,
+    command: Command,
+    input: Parsed,
+    sink: Option<Sink>,
+) -> napi::Result<Object<'e>> {
     let (deferred, promise) = env.create_deferred()?;
+    let label = format!("{command:?}");
     std::thread::Builder::new()
-        .name(format!("peng-node-{command:?}").to_lowercase())
-        .spawn(
-            move || match guard(move || run(command, input).to_string()) {
+        .name(format!("peng-node-{label}").to_lowercase())
+        .spawn(move || {
+            let result = guard(|| match &sink {
+                Some(s) if command == Command::Up => {
+                    run_up_with(input, &mut |p| s.send(p)).to_string()
+                }
+                _ => run(command, input).to_string(),
+            });
+            if let Some(s) = sink {
+                s.flush();
+            }
+            match result {
                 Ok(text) => deferred.resolve(move |env: Env| crate::json::parse(&env, text)),
                 Err(msg) => deferred.reject(napi::Error::from_reason(msg)),
-            },
-        )
-        .map_err(|e| {
-            napi::Error::from_reason(format!("peng-node: start {command:?} thread: {e}"))
-        })?;
+            }
+        })
+        .map_err(|e| napi::Error::from_reason(format!("peng-node: start {label} thread: {e}")))?;
     Ok(promise)
 }
 
@@ -112,6 +135,20 @@ fn new_migrator(dsn: &str, source: Source, options: Options) -> Result<Migrator,
     }
 }
 
+/// `up` reporting progress to `observer`, encoded as [`run`] encodes it.
+pub(crate) fn run_up_with(
+    input: Parsed,
+    observer: &mut dyn FnMut(peng_sqlite::Progress<'_>),
+) -> Value {
+    peng_report::up(&match migrator(input) {
+        Ok(m) => m.up_with_progress(observer),
+        Err(e) => UpOutcome {
+            error: Some(e),
+            ..UpOutcome::default()
+        },
+    })
+}
+
 /// Runs one operation and encodes its result exactly as `peng-migrate`
 /// does (`rs/peng-migrate/src/cli.rs`, `execute`).
 pub(crate) fn run(command: Command, input: Parsed) -> Value {
@@ -119,14 +156,21 @@ pub(crate) fn run(command: Command, input: Parsed) -> Value {
         Command::Up => peng_report::up(&match migrator(input) {
             Ok(m) => m.up(),
             Err(e) => UpOutcome {
-                applied: Vec::new(),
                 error: Some(e),
+                ..UpOutcome::default()
             },
         }),
         Command::Down => peng_report::down(&match migrator(input) {
             Ok(m) => m.down(),
             Err(e) => DownOutcome {
                 reverted: None,
+                error: Some(e),
+            },
+        }),
+        Command::Adopt(how) => peng_report::adopt(&match migrator(input) {
+            Ok(m) => m.adopt(how),
+            Err(e) => AdoptOutcome {
+                adopted: Vec::new(),
                 error: Some(e),
             },
         }),
@@ -153,6 +197,7 @@ mod tests {
         for (command, name) in [
             (Command::Up, "up"),
             (Command::Down, "down"),
+            (Command::Adopt(Adopt::FromUserVersion), "adopt"),
             (Command::Status, "status"),
             (Command::Drift, "drift"),
         ] {

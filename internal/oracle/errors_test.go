@@ -299,8 +299,8 @@ func errorSiteCases() []siteCase {
 			}),
 			fields: func(p *project) map[string]any {
 				return map[string]any{"file": p.label("1_a.up.sql"), "more": 1, "violations": []Violation{
-					{"c", "pid", "(1)", "p", 2}, {"c", "pid", "(2)", "p", 1}, {"c", "pid", "(3)", "p", 1},
-					{"c", "pid", "(4)", "p", 1}, {"c", "pid", "(5)", "p", 1},
+					{"c", "pid", "(1)", "p", 2, nil}, {"c", "pid", "(2)", "p", 1, nil}, {"c", "pid", "(3)", "p", 1, nil},
+					{"c", "pid", "(4)", "p", 1, nil}, {"c", "pid", "(5)", "p", 1, nil},
 				}}
 			},
 		},
@@ -311,8 +311,28 @@ func errorSiteCases() []siteCase {
 			}),
 			fields: func(p *project) map[string]any {
 				return map[string]any{"file": p.label("1_a.up.sql"), "more": 0, "violations": []Violation{
-					{"c (x)", "k, l", `("a; b → c) = (", x'00ff')`, "p", 1},
-					{"c (x)", "k, l", `(42, 1.5)`, "p", 1},
+					{"c (x)", "k, l", `("a; b → c) = (", x'00ff')`, "p", 1, nil},
+					{"c (x)", "k, l", `(42, 1.5)`, "p", 1, nil},
+				}}
+			},
+		},
+		{
+			// off-strict fails on an orphan that was already there and
+			// reports both counts (contract 5.7).
+			name: "fk-violation-strict", category: CatFKViolation,
+			run: func(t *testing.T, p *project) (map[string]any, string) {
+				p.mig("1", "a", "CREATE TABLE p (id INTEGER PRIMARY KEY);\nCREATE TABLE c (pid INTEGER REFERENCES p(id));\n", "SELECT 1;\n")
+				if r := p.run("up"); r.exit != ExitOK {
+					t.Fatalf("up: %s", r.raw)
+				}
+				p.exec("INSERT INTO c VALUES (1)")
+				p.mig("2", "b", "-- peng:foreign_keys off-strict\nINSERT INTO c VALUES (1), (2), (2);\n", "SELECT 1;\n")
+				return cliErr("up")(t, p)
+			},
+			fields: func(p *project) map[string]any {
+				one, zero := 1, 0
+				return map[string]any{"file": p.label("2_b.up.sql"), "more": 0, "violations": []Violation{
+					{"c", "pid", "(1)", "p", 1, &one}, {"c", "pid", "(2)", "p", 2, &zero},
 				}}
 			},
 		},
@@ -376,6 +396,54 @@ func errorSiteCases() []siteCase {
 				return map[string]any{"version": "1", "name": "a",
 					"message": "migration 1 (a) is recorded as applied but its files are missing from " + p.dir}
 			},
+		},
+		{
+			name: "require-dir-missing", category: CatMigrationsDir,
+			run: func(t *testing.T, p *project) (map[string]any, string) {
+				if err := os.RemoveAll(p.dir); err != nil {
+					t.Fatal(err)
+				}
+				return cliErr("up", "--require-dir")(t, p)
+			},
+			fields: func(p *project) map[string]any {
+				return map[string]any{"path": p.dir, "message": "peng/sqlite: migrations directory " + p.dir + " does not exist"}
+			},
+		},
+		{
+			name: "newer-database", category: CatNewerDatabase,
+			run: func(t *testing.T, p *project) (map[string]any, string) {
+				ok(p)
+				p.mig("2", "b", "SELECT 1;\n", "SELECT 1;\n")
+				if r := p.run("up"); r.exit != ExitOK {
+					t.Fatalf("up: %s", r.raw)
+				}
+				p.remove("2_b.up.sql")
+				p.remove("2_b.down.sql")
+				return cliErr("up", "--newer", "error")(t, p)
+			},
+			fields: fixed(map[string]any{"head": "2", "migrations": []string{"1_a"},
+				"message": "peng/sqlite: the database is newer than the migrations: applied version 2 is above the highest migration, 1_a"}),
+		},
+		{
+			name: "checksum-changed", category: CatDrift,
+			run: func(t *testing.T, p *project) (map[string]any, string) {
+				ok(p)
+				if r := p.run("up"); r.exit != ExitOK {
+					t.Fatalf("up: %s", r.raw)
+				}
+				p.write("1_a.up.sql", "CREATE TABLE a (x INTEGER);\r\n")
+				return cliErr("up", "--checksum-changed", "error")(t, p)
+			},
+			fields: fixed(map[string]any{"message": "peng/sqlite: applied migration(s) changed since they were applied: 1_a"}),
+		},
+		{
+			name: "atomic-fk-off", category: CatAtomic,
+			run: up(func(p *project) {
+				ok(p)
+				p.mig("2", "b", "-- peng:foreign_keys off\nSELECT 1;\n", "SELECT 1;\n")
+			}, "--atomic"),
+			fields: fixed(map[string]any{"version": "2", "name": "b",
+				"message": `peng/sqlite: an atomic up cannot apply 2_b: its "-- peng:foreign_keys off" directive turns foreign keys off outside a transaction`}),
 		},
 		{
 			name: "cancelled-during-body", category: CatCancelled,

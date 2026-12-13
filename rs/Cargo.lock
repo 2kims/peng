@@ -514,9 +514,11 @@ name = "peng-migrate"
 version = "0.1.0"
 dependencies = [
  "ctrlc",
+ "libc",
  "peng-core",
  "peng-report",
  "peng-sqlite",
+ "rusqlite",
  "serde_json",
  "tempfile",
 ]

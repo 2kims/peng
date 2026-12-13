@@ -18,6 +18,7 @@ import (
 var (
 	adoptLoadConfig = loadFileConfig
 	adoptOpen       = openProvider
+	adoptNow        = func() time.Time { return time.Now().UTC() }
 )
 
 // adoptProvider is the Provider subset `peng adopt` needs to record
@@ -49,12 +50,16 @@ func runAdopt(ctx context.Context, args []string) error {
 //	--yes                         skip the confirmation prompt
 //	--force                       proceed even if .peng/migrations is
 //	                              non-empty or the DB already has rows
+//	--version <v>                 version of the baseline (default: a
+//	                              UTC timestamp; must sort above every
+//	                              existing version)
 func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error {
 	fs := flag.NewFlagSet("adopt", flag.ContinueOnError)
 	fs.SetOutput(w)
 	mode := fs.String("mode", "auto", "auto | import | baseline")
 	yes := fs.Bool("yes", false, "skip the confirmation prompt")
 	force := fs.Bool("force", false, "proceed even if .peng/migrations is non-empty or the database already has recorded migrations")
+	explicitVersion := fs.String("version", "", "version of the baseline migration (default: a UTC timestamp; must sort above every existing version)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -62,6 +67,13 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	case "auto", "import", "baseline":
 	default:
 		return fmt.Errorf("adopt: invalid --mode %q (expected auto | import | baseline)", *mode)
+	}
+	if err := checkVersionFlag("adopt", *explicitVersion); err != nil {
+		return err
+	}
+	versionNotForImport := fmt.Errorf("adopt: --version applies only to a baseline; an import keeps the source's versions")
+	if *explicitVersion != "" && *mode == "import" {
+		return versionNotForImport
 	}
 
 	cfg, err := adoptLoadConfig(defaultConfigPath)
@@ -91,6 +103,12 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	// Decide the mode and gather the migrations to write.
 	chosenMode := *mode
 	var migs []peng.Migration
+	// The versions a baseline must follow: the peng migrations already
+	// there, and the source migrations the baseline stands in for.
+	seenVersions := make([]string, 0, len(existing))
+	for _, m := range existing {
+		seenVersions = append(seenVersions, m.Version)
+	}
 
 	if *mode != "baseline" {
 		if source == "" {
@@ -103,9 +121,20 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		printScanReport(w, source, scan)
 
 		if scan.Importable() {
+			if *explicitVersion != "" {
+				return versionNotForImport
+			}
 			chosenMode = "import"
 			migs = scan.Migrations
 		} else {
+			for _, m := range scan.Migrations {
+				seenVersions = append(seenVersions, m.Version)
+			}
+			skipped := make([]string, 0, len(scan.Skipped))
+			for _, sk := range scan.Skipped {
+				skipped = append(skipped, sk.Path)
+			}
+			seenVersions = append(seenVersions, versionsOfFiles(skipped)...)
 			if *mode == "import" {
 				return fmt.Errorf("adopt: %s is not cleanly importable (see report above) — fix the flagged files or use --mode=baseline", source)
 			}
@@ -129,6 +158,26 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		if err := checkBaselineAdoptSupported(p, cfg, *mode); err != nil {
 			return err
 		}
+		// Without --force, MarkApplied refuses a database that records
+		// any migration, so the baseline cannot land below a recorded
+		// row. Only --force reads the rows here, before the prompt: on
+		// Postgres reading them creates the bookkeeping tables and waits
+		// for the lock.
+		var recorded []string
+		if *force {
+			if recorded, err = recordedVersions(ctx, p); err != nil {
+				return err
+			}
+		}
+		version, err := generateVersion(versionRequest{
+			cmd:      "adopt",
+			existing: append(seenVersions, recorded...),
+			explicit: *explicitVersion,
+			now:      adoptNow(),
+		})
+		if err != nil {
+			return err
+		}
 		dp, ok := p.(schemaDumpProvider)
 		if !ok {
 			return fmt.Errorf("adopt: this dialect's Provider does not implement SchemaDump (needed for a baseline)")
@@ -141,7 +190,6 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		if err != nil {
 			return err
 		}
-		version := time.Now().UTC().Format("20060102150405")
 		migs = []peng.Migration{{
 			Version: version,
 			Name:    "baseline",
@@ -166,9 +214,28 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 	}
 	fmt.Fprintln(w)
 
-	// Write files, then backfill bookkeeping.
+	// Without --force MarkApplied refuses a database that records any
+	// migration: find that out before writing files it would leave behind.
+	// (Read after the prompt: on Postgres it creates the bookkeeping
+	// tables, as MarkApplied would.)
+	if !*force {
+		recorded, err := recordedVersions(ctx, p)
+		if err != nil {
+			return err
+		}
+		if len(recorded) > 0 {
+			return fmt.Errorf("adopt: the database already records %d migration(s); nothing was written (re-run with --force to add anyway)", len(recorded))
+		}
+	}
+
+	// Write files, then backfill bookkeeping. A baseline never replaces a
+	// file already there.
+	write := peng.WriteMigrationPair
+	if chosenMode == "baseline" {
+		write = writeNewMigrationPair
+	}
 	for _, m := range migs {
-		written, err := peng.WriteMigrationPair(migDir, m)
+		written, err := write(migDir, m)
 		if err != nil {
 			return fmt.Errorf("adopt: write %s_%s: %w", m.Version, m.Name, err)
 		}
@@ -218,4 +285,34 @@ func printScanReport(w io.Writer, source string, scan *peng.AdoptScan) {
 		}
 		fmt.Fprintf(w, "    %s %s\n", marker, s.Reason)
 	}
+}
+
+// recordedVersions lists the versions the database records as applied:
+// the applied ones Status reports, plus orphaned rows (applied, but with
+// no file) when the provider reports drift. A generated --version must
+// sort above all of them, or the baseline collides with a recorded row
+// or lands below the head `up` compares against.
+func recordedVersions(ctx context.Context, p Provider) ([]string, error) {
+	statuses, err := p.Status(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("adopt: read applied migrations: %w", err)
+	}
+	var out []string
+	for _, s := range statuses {
+		if s.Applied {
+			out = append(out, s.Migration.Version)
+		}
+	}
+	if dp, ok := p.(driftProvider); ok {
+		rep, err := dp.Drift(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("adopt: read applied migrations: %w", err)
+		}
+		for _, is := range rep.Issues {
+			if is.Kind == peng.DriftOrphaned {
+				out = append(out, is.Version)
+			}
+		}
+	}
+	return out, nil
 }

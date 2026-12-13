@@ -1,0 +1,56 @@
+{
+  "id": "adopt_empty_database_is_noop",
+  "description": "adopt on an empty database file adopts nothing and writes nothing",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/0001_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/0001_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/0002_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/0002_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/0003_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/0003_c.down.sql"
+    },
+    {
+      "body_b64": "",
+      "op": "write",
+      "path": "db/app.db"
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "ok": true
+      },
+      "op": "adopt",
+      "through": "2"
+    },
+    {
+      "op": "assert",
+      "query_int": {
+        "equals": 0,
+        "sql_b64": "U0VMRUNUIGNvdW50KCopIEZST00gc3FsaXRlX3NjaGVtYQ=="
+      }
+    }
+  ]
+}

@@ -102,5 +102,9 @@ release:
   github:
     owner: 2kims
     name: peng
+  # Issue #16: name the bundled SQLite in every release note. The
+  # release workflow sets PENG_SQLITE_VERSION from internal/tools/sqliteinfo.
+  header: |
+    Bundled SQLite: **{{ .Env.PENG_SQLITE_VERSION }}**, in both the Go engine (modernc.org/sqlite) and the Rust engine (rusqlite's bundled build). See the CHANGELOG when it changes.
   prerelease: auto
   draft: false

@@ -1,0 +1,86 @@
+{
+  "id": "drift_exit_code",
+  "description": "drift exit_code fails with category drift and the issues when drift finds any; a clean drift is unchanged",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          },
+          {
+            "name": "b",
+            "version": "2"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "exit_code": true,
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "op": "delete",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "op": "delete",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "exit_code": true,
+      "expect": {
+        "error": {
+          "category": "drift",
+          "issues": [
+            {
+              "detail": "applied row has no matching .up.sql file on disk",
+              "kind": "orphaned",
+              "name": "b",
+              "version": "2"
+            }
+          ],
+          "message": "peng/sqlite: drift detected: 1 issue(s)"
+        },
+        "exit": 1,
+        "ok": false
+      },
+      "op": "drift"
+    }
+  ]
+}

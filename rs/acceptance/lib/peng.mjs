@@ -251,7 +251,7 @@ export const msg = {
   missingDown: (v, n) => `migration ${v}_${n} is missing its .down.sql file (every migration must have both files)`,
   missingFiles: (v, n, dir) => `migration ${v} (${n}) is recorded as applied but its files are missing from ${dir}`,
   directiveFirst: (file, line) => `${file}:${line}: the "-- peng:foreign_keys off" directive must be the first line of the file`,
-  directiveValue: (file, line, v) => `${file}:${line}: unknown value "${v}" in peng:foreign_keys directive (want off)`,
+  directiveValue: (file, line, v) => `${file}:${line}: unknown value "${v}" in peng:foreign_keys directive (want off or off-strict)`,
   emptyDsn: 'peng/sqlite: empty DSN',
   noPath: (dsn) => `peng/sqlite: DSN "${dsn}" has no database path`,
   appliedAt: (quoted) => `unrecognized applied_at timestamp ${quoted}`,

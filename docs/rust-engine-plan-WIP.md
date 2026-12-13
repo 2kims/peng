@@ -30,10 +30,10 @@ Engine only: migration discovery, checksums, Up/Down/Status/Drift, the bookkeepi
 | `Drift` | Include | It is the same pass as Status (`sqlite/migrate.go:170-245`). |
 | `peng_seeds` table | Create it, never use it | Go's `EnsureTables` creates both tables in one batch (`internal/queries/sqlite/store.go:25-40`); `sqlite_schema` must be identical whichever engine touches the file first. |
 | RunSQL | Exclude from v1 | Not needed to migrate. Its value typing depends on modernc (`sqlite/sqlrunner.go:52-57`). |
-| MarkApplied / ReplaceAppliedMigrations | Exclude | Adopt and squash stay in the Go CLI (`sqlite/adopt.go:17,59`). |
+| MarkApplied / ReplaceAppliedMigrations | Exclude | Adopt and squash stay in the Go CLI (`sqlite/adopt.go:17,59`). Revisited 2026-12-12 (issue #8, user decision) for one narrow command: `adopt --from-user-version | --through <v>` for counter-versioned databases is in the Rust engine (contract 5.11); the Go CLI's folder-import adopt and squash stay Go-only. |
 | Go test oracle | Add `internal/tools/pengoracle` | Go errors are plain strings and `peng up --json` returns `error` as a string (`cli/migrate.go:88-94`). Differential testing needs both engines to speak one JSON contract. |
 
-Out of scope: Postgres, schema dump/diff/apply/scratch/baseline/adopt/seed, server, MCP, TUI, CLI framework.
+Out of scope: Postgres, schema dump/diff/apply/scratch/baseline/seed, adopt other than contract 5.11, server, MCP, TUI, CLI framework.
 
 ## 1. Compatibility contract
 
@@ -688,7 +688,7 @@ What R-0 froze differs from the plan text above in these ways; the frozen files 
 - **API freeze by construction instead of `rs/api/*.txt`.** Each crate's `lib.rs` facade (and `error.rs`, `types.rs`, `faults.rs` in `peng-core`) is coordinator-owned and forbidden to tasks; workers implement private modules with fixed `pub(crate)` signatures. A changed public signature cannot compile, so no `cargo public-api` snapshot (and no nightly toolchain) is needed.
 - **Crates:** `peng-report` (JSON encoding shared by the CLI, the add-on and the runner) was added; `xtask` was dropped (the runner and the verifier cover it).
 - **Formats:** scenarios are JSON, not YAML (`corpus/README.md`), so the Rust runner needs no YAML crate. Digest lines are `<kind>/<id> <ok|mismatch|internal> <sha256>` over a canonical encoding pinned by `corpus/schema/canonical-vectors.json`.
-- **Planted mutants on the Rust side** are `peng-migrate --features faults` with `PENG_FAULT=<name>` (`peng_core::faults::Fault`, 18 faults), plus output-level `MutantEngine` wrappers for proving the runner before the engine exists. No separate `peng-mutant` binary.
+- **Planted mutants on the Rust side** are `peng-migrate --features faults` with `PENG_FAULT=<name>` (`peng_core::faults::Fault`, 19 faults), plus output-level `MutantEngine` wrappers for proving the runner before the engine exists. No separate `peng-mutant` binary.
 - **`vectors --stdio`** in `peng-migrate` was written in R-0 (thin glue), so wave 2b is graded on digest parity before R-cli lands.
 - **Contracts:** `.agents/tasks/R-*.yaml`; Go baseline required tests moved from the defaults to the Go-touching contracts (R-O, R-c, R-d).
 - **API change from 2.2:** `Migrator::down` returns `DownOutcome { reverted, error }` (like `UpOutcome`); `MigrationSource::describe` names the source in messages.

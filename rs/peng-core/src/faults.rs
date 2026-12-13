@@ -50,11 +50,14 @@ pub enum Fault {
     DuplicateVersionsAccepted,
     /// R-cli: the CLI exits 0 when the operation failed.
     CliExitZeroOnFailure,
+    /// I-adopt: Adopt aborts the process after inserting its rows, before
+    /// COMMIT (a crash in the middle of the transaction).
+    AdoptCrashBeforeCommit,
 }
 
 impl Fault {
     /// Every fault.
-    pub const ALL: [Fault; 18] = [
+    pub const ALL: [Fault; 19] = [
         Fault::StoreDropsInsert,
         Fault::StoreListEmpty,
         Fault::NoLock,
@@ -73,6 +76,7 @@ impl Fault {
         Fault::FkKeyQuotesNumericText,
         Fault::DuplicateVersionsAccepted,
         Fault::CliExitZeroOnFailure,
+        Fault::AdoptCrashBeforeCommit,
     ];
 
     /// The snake_case name used in `PENG_FAULT`.
@@ -96,6 +100,7 @@ impl Fault {
             Fault::FkKeyQuotesNumericText => "fk_key_quotes_numeric_text",
             Fault::DuplicateVersionsAccepted => "duplicate_versions_accepted",
             Fault::CliExitZeroOnFailure => "cli_exit_zero_on_failure",
+            Fault::AdoptCrashBeforeCommit => "adopt_crash_before_commit",
         }
     }
 

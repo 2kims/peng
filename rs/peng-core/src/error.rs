@@ -27,12 +27,15 @@ pub enum Category {
     Bookkeeping,
     MissingFiles,
     Cancelled,
+    NewerDatabase,
+    Drift,
+    AtomicUnsupported,
     Internal,
 }
 
 impl Category {
     /// Every category, in contract order.
-    pub const ALL: [Category; 17] = [
+    pub const ALL: [Category; 20] = [
         Category::Usage,
         Category::DsnInvalid,
         Category::DatabaseNotFound,
@@ -49,6 +52,9 @@ impl Category {
         Category::Bookkeeping,
         Category::MissingFiles,
         Category::Cancelled,
+        Category::NewerDatabase,
+        Category::Drift,
+        Category::AtomicUnsupported,
         Category::Internal,
     ];
 
@@ -71,6 +77,9 @@ impl Category {
             Category::Bookkeeping => "bookkeeping",
             Category::MissingFiles => "missing_files",
             Category::Cancelled => "cancelled",
+            Category::NewerDatabase => "newer_database",
+            Category::Drift => "drift",
+            Category::AtomicUnsupported => "atomic_unsupported",
             Category::Internal => "internal",
         }
     }
@@ -94,6 +103,9 @@ impl Category {
                 | Category::MissingFiles
                 | Category::DsnInvalid
                 | Category::DatabaseNotFound
+                | Category::NewerDatabase
+                | Category::Drift
+                | Category::AtomicUnsupported
         )
     }
 }
@@ -104,7 +116,7 @@ impl fmt::Display for Category {
     }
 }
 
-/// One new foreign-key violation (contract section 4, `violations`).
+/// One foreign-key violation (contract section 4, `violations`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Violation {
     pub table: String,
@@ -113,7 +125,23 @@ pub struct Violation {
     /// The encoded key, see [`crate::encode_fk_values`].
     pub values: String,
     pub parent: String,
+    /// Rows with this key that were not there before the migration; 0 is
+    /// possible only under `off-strict`.
     pub new_rows: u32,
+    /// Rows with this key that were there before: set only under
+    /// `off-strict` (contract 5.7).
+    pub existing_rows: Option<u32>,
+}
+
+/// One drift issue carried by a `drift` error (contract 4, `issues`;
+/// the shape of `drift`'s issues, section 2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Issue {
+    /// `checksum_changed`, `orphaned` or `out_of_order`.
+    pub kind: String,
+    pub version: String,
+    pub name: String,
+    pub detail: String,
 }
 
 /// Typed fields; which are set depends on the category (contract 4).
@@ -137,6 +165,8 @@ pub struct Fields {
     pub violations: Vec<Violation>,
     pub more: Option<u32>,
     pub cancelled: Option<bool>,
+    /// Drift issues (`drift`).
+    pub issues: Vec<Issue>,
 }
 
 /// An engine error.
@@ -208,6 +238,9 @@ mod tests {
             Category::MissingFiles,
             Category::DsnInvalid,
             Category::DatabaseNotFound,
+            Category::NewerDatabase,
+            Category::Drift,
+            Category::AtomicUnsupported,
         ];
         for c in Category::ALL {
             assert_eq!(c.message_is_exact(), exact.contains(&c), "{c}");

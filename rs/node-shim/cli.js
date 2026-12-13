@@ -27,10 +27,11 @@ function fail (command, message, code) {
 }
 
 const COMMANDS = {
-  up: ['dsn', 'dir', 'base-dir', 'out-of-order', 'lock-timeout-ms'],
-  down: ['dsn', 'dir', 'base-dir', 'lock-timeout-ms'],
-  status: ['dsn', 'dir', 'base-dir'],
-  drift: ['dsn', 'dir', 'base-dir'],
+  up: ['dsn', 'dir', 'stdin', 'base-dir', 'out-of-order', 'lock-timeout-ms', 'require-dir', 'newer', 'checksum-changed', 'atomic'],
+  down: ['dsn', 'dir', 'stdin', 'base-dir', 'lock-timeout-ms'],
+  adopt: ['dsn', 'dir', 'base-dir', 'from-user-version', 'through', 'lock-timeout-ms'],
+  status: ['dsn', 'dir', 'stdin', 'base-dir', 'require-dir'],
+  drift: ['dsn', 'dir', 'stdin', 'base-dir', 'exit-code'],
   validate: ['label', 'file'],
   'normalize-dsn': ['dsn', 'base-dir'],
   version: []
@@ -38,12 +39,16 @@ const COMMANDS = {
 const REQUIRED = {
   up: ['dsn', 'dir'],
   down: ['dsn', 'dir'],
+  adopt: ['dsn', 'dir'],
   status: ['dsn', 'dir'],
   drift: ['dsn', 'dir'],
   validate: ['label', 'file'],
   'normalize-dsn': ['dsn'],
   version: []
 }
+// Switch flags take no value (issue #17: --stdin stands in for --dir;
+// adopt's --from-user-version).
+const SWITCHES = ['stdin', 'from-user-version', 'require-dir', 'atomic', 'exit-code']
 
 function parseFlags (command, args) {
   const allowed = COMMANDS[command]
@@ -57,6 +62,9 @@ function parseFlags (command, args) {
     if (eq >= 0) {
       value = name.slice(eq + 1)
       name = name.slice(0, eq)
+      if (SWITCHES.includes(name)) fail(command, `flag --${name} takes no value`, 2)
+    } else if (SWITCHES.includes(name)) {
+      value = ''
     } else {
       if (i + 1 >= args.length) fail(command, `flag --${name} needs a value`, 2)
       value = args[++i]
@@ -65,11 +73,21 @@ function parseFlags (command, args) {
     if (name in flags) fail(command, `flag --${name} given twice`, 2)
     flags[name] = value
   }
+  if ('dir' in flags && 'stdin' in flags) {
+    fail(command, 'flags --dir and --stdin are exclusive: give exactly one', 2)
+  }
   for (const r of REQUIRED[command]) {
+    if (r === 'dir' && 'stdin' in flags) continue
+    if (r === 'dir' && !(r in flags) && allowed.includes('stdin')) fail(command, 'missing required flag: one of --dir or --stdin', 2)
     if (!(r in flags)) fail(command, `missing required flag --${r}`, 2)
   }
   if ('out-of-order' in flags && !['error', 'warn'].includes(flags['out-of-order'])) {
     fail(command, '--out-of-order must be error or warn', 2)
+  }
+  for (const name of ['newer', 'checksum-changed']) {
+    if (name in flags && !['error', 'warn'].includes(flags[name])) {
+      fail(command, `--${name} must be error or warn, not ${JSON.stringify(flags[name])}`, 2)
+    }
   }
   if ('lock-timeout-ms' in flags && !/^[0-9]+$/.test(flags['lock-timeout-ms'])) {
     fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
@@ -77,10 +95,70 @@ function parseFlags (command, args) {
   return flags
 }
 
+// As peng-migrate's --stdin: one JSON array of { version, name, up or
+// up_b64, down or down_b64 } on stdin, with the same messages; any problem
+// fails the operation (migrations_dir, exit 1) before the database is
+// opened.
+class StdinError extends Error {}
+
+function stdinMigrations () {
+  const bad = message => { throw new StdinError(message) }
+  let doc
+  try {
+    // ignoreBOM keeps a leading BOM in the text, so JSON.parse refuses it
+    // as serde_json does.
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(require('node:fs').readFileSync(0))
+    doc = JSON.parse(text)
+  } catch (e) {
+    bad(`parse migrations from stdin: ${e.message}`)
+  }
+  // serde_json refuses a \u escape that leaves a lone surrogate;
+  // JSON.parse keeps it (and Buffer.from would turn it into U+FFFD).
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+  const wellFormed = v => typeof v === 'string'
+    ? !lone.test(v)
+    : v === null || typeof v !== 'object' || Object.entries(v).every(([k, x]) => wellFormed(k) && wellFormed(x))
+  if (!wellFormed(doc)) bad('parse migrations from stdin: lone surrogate in a string escape')
+  if (!Array.isArray(doc)) {
+    bad('migrations on stdin must be a JSON array of {"version", "name", "up" or "up_b64", "down" or "down_b64"}')
+  }
+  const FIELDS = ['version', 'name', 'up', 'up_b64', 'down', 'down_b64']
+  const B64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+  return doc.map((m, i) => {
+    if (m === null || typeof m !== 'object' || Array.isArray(m)) bad(`migrations on stdin: [${i}] must be an object`)
+    const at = msg => bad(`migrations on stdin: [${i}]: ${msg}`)
+    const unknown = Object.keys(m).find(k => !FIELDS.includes(k))
+    if (unknown !== undefined) at(`unknown field ${JSON.stringify(unknown)}`)
+    for (const k of FIELDS) {
+      if (Object.hasOwn(m, k) && typeof m[k] !== 'string') at(`"${k}" must be a string`)
+    }
+    if (!Object.hasOwn(m, 'version')) at('"version" must be a string')
+    if (!Object.hasOwn(m, 'name')) at('"name" must be a string')
+    const body = key => {
+      const plain = Object.hasOwn(m, key)
+      const b64 = Object.hasOwn(m, `${key}_b64`)
+      if (plain === b64) at(`give exactly one of "${key}" and "${key}_b64"`)
+      if (plain) return m[key]
+      if (!B64.test(m[`${key}_b64`])) at(`"${key}_b64" is not valid base64 (standard alphabet, padded)`)
+      return Buffer.from(m[`${key}_b64`], 'base64')
+    }
+    return { version: m.version, name: m.name, up: body('up'), down: body('down') }
+  })
+}
+
+let stdinList
+
 function options (command, flags) {
-  const o = { dsn: flags.dsn, dir: flags.dir }
+  const o = { dsn: flags.dsn }
+  if ('stdin' in flags) o.migrations = stdinList
+  else o.dir = flags.dir
   if ('base-dir' in flags) o.baseDir = flags['base-dir']
   if ('out-of-order' in flags) o.outOfOrder = flags['out-of-order']
+  // Issues #13, #9, #10: the up guards, as peng-migrate's flags.
+  if ('require-dir' in flags) o.requireMigrations = true
+  if ('newer' in flags) o.newer = flags.newer
+  if ('checksum-changed' in flags) o.checksumChanged = flags['checksum-changed']
+  if ('atomic' in flags) o.atomic = true
   if ('lock-timeout-ms' in flags) {
     // As peng-migrate: digits that fit a u64. Above 2^53-1 ms (285,000
     // years) the wait is unbounded either way, so the add-on gets the
@@ -115,11 +193,54 @@ async function main () {
   const flags = parseFlags(command, rest)
   const addon = loadAddon()
   let result
+  if ('stdin' in flags) {
+    try {
+      stdinList = stdinMigrations()
+    } catch (e) {
+      if (!(e instanceof StdinError)) throw e
+      const out = { schema: 1, command, ok: false, error: { category: 'migrations_dir', message: e.message } }
+      if (command === 'up') out.applied = []
+      if (command === 'down') out.reverted = null
+      print(out)
+      return 1
+    }
+  }
   switch (command) {
     case 'up': result = await addon.up(options(command, flags)); break
     case 'down': result = await addon.down(options(command, flags)); break
+    case 'adopt': {
+      // As peng-migrate: exactly one of the two; --through is a migration
+      // version (one or more ASCII digits). Engine refusals are usage (exit 2).
+      const o = options(command, flags)
+      const fromUV = 'from-user-version' in flags
+      if (fromUV && 'through' in flags) fail(command, 'adopt: --from-user-version and --through cannot be used together', 2)
+      if (!fromUV && !('through' in flags)) fail(command, 'adopt: give --from-user-version or --through <version>', 2)
+      if (fromUV) {
+        o.fromUserVersion = true
+      } else {
+        const v = flags.through
+        if (!/^[0-9]+$/.test(v)) fail(command, `adopt: --through must be a migration version (one or more ASCII digits), not ${JSON.stringify(v)}`, 2)
+        o.through = v
+      }
+      result = await addon.adopt(o)
+      print(result)
+      return result.ok ? 0 : (result.error.category === 'usage' ? 2 : 1)
+    }
     case 'status': result = await addon.status(options(command, flags)); break
-    case 'drift': result = await addon.drift(options(command, flags)); break
+    case 'drift': {
+      result = await addon.drift(options(command, flags))
+      // As peng-migrate's drift --exit-code: issues make the operation fail
+      // with category drift (contract section 4), carrying the issues.
+      if ('exit-code' in flags && result.ok && result.issues && result.issues.length > 0) {
+        result = {
+          schema: 1,
+          command: 'drift',
+          ok: false,
+          error: { category: 'drift', message: `peng/sqlite: drift detected: ${result.issues.length} issue(s)`, issues: result.issues }
+        }
+      }
+      break
+    }
     case 'validate': {
       const fs = require('node:fs')
       let body

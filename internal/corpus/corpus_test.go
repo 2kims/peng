@@ -378,10 +378,10 @@ func TestCorpusCaseCounts(t *testing.T) {
 
 // unreachableCategories are the contract categories no corpus case can
 // make the Go engine produce through the CLI (coordinator ruling on
-// R-c): internal and usage by definition, and these three.
+// R-c): internal by definition, and these. usage was here too until adopt
+// (contract 5.11) made it an engine outcome.
 var unreachableCategories = map[string]string{
 	"internal":           "a conforming engine never produces it",
-	"usage":              "the runner builds every command line itself",
 	"database_not_found": "status and drift treat a missing file as empty and up and down create it, so no CLI operation reports it",
 	"fk_toggle":          "PRAGMA foreign_keys cannot be made to fail or stick from a migration or the DSN",
 	"cancelled":          "scenarios have no way to cancel or signal an engine process",
@@ -391,7 +391,8 @@ var unreachableCategories = map[string]string{
 var contractCategories = []string{
 	"usage", "dsn_invalid", "database_not_found", "migrations_dir", "migration_pair",
 	"out_of_order", "empty_migration", "validation", "directive", "lock", "sql",
-	"fk_violation", "fk_toggle", "bookkeeping", "missing_files", "cancelled", "internal",
+	"fk_violation", "fk_toggle", "bookkeeping", "missing_files", "cancelled",
+	"newer_database", "drift", "atomic_unsupported", "internal",
 }
 
 // TestCorpusCoversErrorCategories requires every category the Go engine
@@ -400,13 +401,19 @@ var contractCategories = []string{
 func TestCorpusCoversErrorCategories(t *testing.T) {
 	c := loadCorpus(t)
 	seen := map[string]int{}
-	check := func(where string, expect map[string]any) {
+	check := func(where, op string, expect map[string]any) {
 		e, ok := expect["error"].(map[string]any)
 		if !ok {
 			return
 		}
 		cat, _ := e["category"].(string)
 		seen[cat]++
+		// usage is expected only from adopt, whose engine refusals are
+		// usage errors (contract 5.11); the runner builds every other
+		// command line itself, so usage elsewhere is a runner bug.
+		if cat == "usage" && op != "adopt" {
+			t.Errorf("%s: only adopt may expect category usage", where)
+		}
 		if ExactMessageCategories[cat] {
 			if _, ok := e["message"].(string); !ok {
 				t.Errorf("%s: a %s error must pin its message (contract 4.1)", where, cat)
@@ -417,13 +424,14 @@ func TestCorpusCoversErrorCategories(t *testing.T) {
 	}
 	for kind, cases := range c.Vectors {
 		for _, vc := range cases {
-			check(kind+"/"+vc.ID, vc.Expect)
+			check(kind+"/"+vc.ID, "", vc.Expect)
 		}
 	}
 	for _, s := range c.Scenarios {
 		for i, st := range s.Steps {
 			if e, ok := st["expect"].(map[string]any); ok {
-				check("scenario/"+s.ID+" step "+strconv.Itoa(i+1), e)
+				op, _ := st["op"].(string)
+				check("scenario/"+s.ID+" step "+strconv.Itoa(i+1), op, e)
 			}
 		}
 	}
@@ -444,7 +452,7 @@ func TestCorpusCoversErrorCategories(t *testing.T) {
 		if !contains(contractCategories, cat) {
 			t.Errorf("unknown error category %q in the corpus", cat)
 		}
-		if cat == "internal" || cat == "usage" {
+		if cat == "internal" {
 			t.Errorf("the corpus expects category %s", cat)
 		}
 	}

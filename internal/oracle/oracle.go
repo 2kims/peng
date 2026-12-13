@@ -20,13 +20,16 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/2kims/peng"
@@ -42,12 +45,31 @@ const (
 
 // Run is the pengoracle command line: it runs one command, writes its
 // JSON result (or the vectors responses) to stdout and returns the exit
-// status. An interrupt signal cancels the operation.
+// status. A stop signal (StopSignals) cancels the operation.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer stop()
 	return RunContext(ctx, args, stdin, stdout, stderr)
 }
+
+// stopSignals is StopSignals without those ignored when the process
+// started: SIGHUP under `nohup`, SIGINT for a job a non-interactive shell
+// starts in the background. signal.Notify would un-ignore them.
+func stopSignals() []os.Signal {
+	var out []os.Signal
+	for _, s := range StopSignals {
+		if !signal.Ignored(s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// StopSignals cancel a running operation gracefully (contract section 1):
+// SIGINT, SIGTERM and SIGHUP (each unless ignored at start). syscall defines all three on every
+// platform; on Windows, os.Interrupt is Ctrl-C and Ctrl-Break and SIGTERM
+// is closing the console, logoff and shutdown.
+var StopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
 
 // RunContext is Run with the caller's context: cancelling it cancels
 // the running operation (category "cancelled", or "lock" with
@@ -119,16 +141,20 @@ func success(cmd string, fields map[string]any) result {
 
 // commandFlags lists each command's flags and which are required.
 var commandFlags = map[string]struct{ allowed, required []string }{
-	"up":            {[]string{"dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms"}, []string{"dsn", "dir"}},
+	"up":            {[]string{"dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms", "require-dir", "newer", "checksum-changed", "atomic"}, []string{"dsn", "dir"}},
 	"down":          {[]string{"dsn", "dir", "base-dir", "lock-timeout-ms"}, []string{"dsn", "dir"}},
-	"status":        {[]string{"dsn", "dir", "base-dir"}, []string{"dsn", "dir"}},
-	"drift":         {[]string{"dsn", "dir", "base-dir"}, []string{"dsn", "dir"}},
+	"adopt":         {[]string{"dsn", "dir", "base-dir", "from-user-version", "through", "lock-timeout-ms"}, []string{"dsn", "dir"}},
+	"status":        {[]string{"dsn", "dir", "base-dir", "require-dir"}, []string{"dsn", "dir"}},
+	"drift":         {[]string{"dsn", "dir", "base-dir", "exit-code"}, []string{"dsn", "dir"}},
 	"validate":      {[]string{"label", "file"}, []string{"label", "file"}},
 	"normalize-dsn": {[]string{"dsn", "base-dir"}, []string{"dsn"}},
 	"version":       {nil, nil},
 }
 
-// parseFlags reads "--name value" and "--name=value" pairs.
+// switchFlags take no value (contract section 1): present means on.
+var switchFlags = map[string]bool{"from-user-version": true, "require-dir": true, "atomic": true, "exit-code": true}
+
+// parseFlags reads "--name value" and "--name=value" pairs, and switches.
 func parseFlags(cmd string, args []string) (map[string]string, *Error) {
 	spec := commandFlags[cmd]
 	allowed := map[string]bool{}
@@ -143,9 +169,15 @@ func parseFlags(cmd string, args []string) (map[string]string, *Error) {
 			return nil, ptr(usageError("%s: unexpected argument %q", cmd, a))
 		}
 		var value string
-		if n, v, hasEq := strings.Cut(name, "="); hasEq {
+		n, v, hasEq := strings.Cut(name, "=")
+		switch {
+		case hasEq && switchFlags[n]:
+			return nil, ptr(usageError("%s: flag --%s takes no value", cmd, n))
+		case hasEq:
 			name, value = n, v
-		} else {
+		case switchFlags[name]:
+			// A switch: present, no value.
+		default:
 			if i+1 >= len(args) {
 				return nil, ptr(usageError("%s: flag --%s needs a value", cmd, name))
 			}
@@ -173,7 +205,7 @@ func parseFlags(cmd string, args []string) (map[string]string, *Error) {
 
 func command(ctx context.Context, args []string) result {
 	if len(args) == 0 {
-		return failure("", usageError("usage: pengoracle <up|down|status|drift|validate|normalize-dsn|version|vectors> [flags]"))
+		return failure("", usageError("usage: pengoracle <up|down|adopt|status|drift|validate|normalize-dsn|version|vectors> [flags]"))
 	}
 	cmd := args[0]
 	if _, ok := commandFlags[cmd]; !ok {
@@ -209,6 +241,27 @@ func command(ctx context.Context, args []string) result {
 			return failure(cmd, usageError("%s: --out-of-order must be error or warn, not %q", cmd, v))
 		}
 	}
+	for _, g := range []struct {
+		flag string
+		opt  func(sqlite.Policy) sqlite.Option
+	}{{"newer", sqlite.WithNewer}, {"checksum-changed", sqlite.WithChecksumChanged}} {
+		if v, ok := flags[g.flag]; ok {
+			switch v {
+			case "error":
+				opts = append(opts, g.opt(sqlite.PolicyError))
+			case "warn":
+				opts = append(opts, g.opt(sqlite.PolicyWarn))
+			default:
+				return failure(cmd, usageError("%s: --%s must be error or warn, not %q", cmd, g.flag, v))
+			}
+		}
+	}
+	if _, ok := flags["require-dir"]; ok {
+		opts = append(opts, sqlite.WithRequireMigrations())
+	}
+	if _, ok := flags["atomic"]; ok {
+		opts = append(opts, sqlite.WithAtomic())
+	}
 	lockTimeout := time.Duration(-1)
 	if v, ok := flags["lock-timeout-ms"]; ok {
 		ms, err := strconv.ParseUint(v, 10, 31)
@@ -222,8 +275,10 @@ func command(ctx context.Context, args []string) result {
 		return upCmd(ctx, flags, lockTimeout, opts)
 	case "down":
 		return downCmd(ctx, flags, lockTimeout)
+	case "adopt":
+		return adoptCmd(ctx, flags, lockTimeout)
 	case "status":
-		return statusCmd(ctx, flags)
+		return statusCmd(ctx, flags, opts)
 	default:
 		return driftCmd(ctx, flags)
 	}
@@ -259,6 +314,22 @@ func waitForLock(ctx context.Context, p *sqlite.Provider, timeout time.Duration)
 	return l.Release()
 }
 
+// requireMigrations is sqlite.WithRequireMigrations' check
+// (Provider.checkRequired), which the oracle runs before waitForLock.
+func requireMigrations(dir string) error {
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return &sqlite.MigrationsRequiredError{Dir: dir, Missing: true}
+	}
+	all, err := peng.CollectMigrations(dir)
+	if err != nil {
+		return err
+	}
+	if len(all) == 0 {
+		return &sqlite.MigrationsRequiredError{Dir: dir}
+	}
+	return nil
+}
+
 type migrationID struct {
 	Version string `json:"version"`
 	Name    string `json:"name"`
@@ -266,6 +337,7 @@ type migrationID struct {
 
 func upCmd(ctx context.Context, flags map[string]string, lockTimeout time.Duration, opts []sqlite.Option) result {
 	applied := []migrationID{}
+	var warnings []Error
 	done := func(err error) result {
 		r := success("up", map[string]any{"applied": applied})
 		if err != nil {
@@ -273,13 +345,25 @@ func upCmd(ctx context.Context, flags map[string]string, lockTimeout time.Durati
 			r = failure("up", e)
 			r.obj["applied"] = applied
 		}
+		if len(warnings) > 0 {
+			r.obj["warnings"] = warnings
+		}
 		return r
 	}
+	opts = append(opts, sqlite.WithWarnFunc(func(w error) { warnings = append(warnings, Classify(w)) }))
 	p, err := provider(flags, opts...)
 	if err != nil {
 		return done(err)
 	}
 	defer p.Close()
+	// --require-dir fails before the lock is taken or anything is
+	// created (contract 5.3 step 0), so it is checked before the bounded
+	// lock wait, as Provider.Up checks it before its own lock.
+	if _, ok := flags["require-dir"]; ok {
+		if err := requireMigrations(flags["dir"]); err != nil {
+			return done(err)
+		}
+	}
 	if err := waitForLock(ctx, p, lockTimeout); err != nil {
 		return done(err)
 	}
@@ -315,6 +399,53 @@ func downCmd(ctx context.Context, flags map[string]string, lockTimeout time.Dura
 	return done(err)
 }
 
+// adoptCmd runs `adopt` (contract 5.11): exactly one of
+// --from-user-version and --through, whose value is a migration version
+// (one or more ASCII digits).
+func adoptCmd(ctx context.Context, flags map[string]string, lockTimeout time.Duration) result {
+	_, fromUV := flags["from-user-version"]
+	through, hasThrough := flags["through"]
+	switch {
+	case fromUV && hasThrough:
+		return failure("adopt", usageError("adopt: --from-user-version and --through cannot be used together"))
+	case !fromUV && !hasThrough:
+		return failure("adopt", usageError("adopt: give --from-user-version or --through <version>"))
+	}
+	opts := sqlite.AdoptOptions{FromUserVersion: fromUV}
+	if hasThrough {
+		if through == "" || strings.Trim(through, "0123456789") != "" {
+			return failure("adopt", usageError("adopt: --through must be a migration version (one or more ASCII digits), not %q", through))
+		}
+		opts.Through = through
+	}
+	adopted := []migrationID{}
+	done := func(err error) result {
+		r := success("adopt", map[string]any{"adopted": adopted})
+		if err != nil {
+			r = failure("adopt", Classify(err))
+			r.obj["adopted"] = adopted
+		}
+		return r
+	}
+	p, err := provider(flags)
+	if err != nil {
+		return done(err)
+	}
+	defer p.Close()
+	// Bound the lock wait only when Adopt will take the lock: on a
+	// missing or empty file it takes none and creates nothing.
+	if fi, err := os.Stat(p.Path()); err == nil && fi.Size() > 0 {
+		if err := waitForLock(ctx, p, lockTimeout); err != nil {
+			return done(err)
+		}
+	}
+	ms, err := p.Adopt(ctx, opts)
+	for _, m := range ms {
+		adopted = append(adopted, migrationID{m.Version, m.Name})
+	}
+	return done(err)
+}
+
 // statusEntry is one status row (contract section 2).
 type statusEntry struct {
 	Version         string `json:"version"`
@@ -328,8 +459,8 @@ type statusEntry struct {
 	CurrentChecksum string `json:"current_checksum"`
 }
 
-func statusCmd(ctx context.Context, flags map[string]string) result {
-	p, err := provider(flags)
+func statusCmd(ctx context.Context, flags map[string]string, opts []sqlite.Option) result {
+	p, err := provider(flags, opts...)
 	if err != nil {
 		return failure("status", Classify(err))
 	}
@@ -376,11 +507,21 @@ func driftCmd(ctx context.Context, flags map[string]string) result {
 	if err != nil {
 		return failure("drift", Classify(err))
 	}
-	issues := make([]driftIssue, len(rep.Issues))
-	for i, x := range rep.Issues {
+	if _, ok := flags["exit-code"]; ok {
+		if err := sqlite.DriftReportError(rep); err != nil {
+			return failure("drift", Classify(err))
+		}
+	}
+	issues := driftIssues(rep.Issues)
+	return success("drift", map[string]any{"issues": issues, "count": len(issues)})
+}
+
+func driftIssues(in []peng.DriftIssue) []driftIssue {
+	issues := make([]driftIssue, len(in))
+	for i, x := range in {
 		issues[i] = driftIssue{x.Kind.String(), x.Version, x.Name, x.Detail}
 	}
-	return success("drift", map[string]any{"issues": issues, "count": len(issues)})
+	return issues
 }
 
 func validateCmd(flags map[string]string) result {

@@ -1,0 +1,94 @@
+{
+  "id": "up_atomic_applies_all",
+  "description": "atomic applies every pending migration with its bookkeeping row; a second atomic up is a no-op",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/1_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/1_a.down.sql"
+    },
+    {
+      "atomic": true,
+      "expect": {
+        "applied": [
+          {
+            "name": "a",
+            "version": "1"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/2_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/2_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkpOwo=",
+      "op": "write",
+      "path": "m/3_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/3_c.down.sql"
+    },
+    {
+      "atomic": true,
+      "expect": {
+        "applied": [
+          {
+            "name": "b",
+            "version": "2"
+          },
+          {
+            "name": "c",
+            "version": "3"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "1",
+          "a",
+          "1a135f3506e1e509e8cea5ea63e883c5e9ca149cb442c612e03e4b6201d15f23"
+        ],
+        [
+          "2",
+          "b",
+          "bb7d1ae674cb4089db0af6106173cf3143c323e1493640f4564c343fd02434b9"
+        ],
+        [
+          "3",
+          "c",
+          "d7329cde3efe462716002a11d936aef053dee7ca827710fb9b9bd650030494b1"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "atomic": true,
+      "expect": {
+        "applied": [],
+        "ok": true
+      },
+      "op": "up"
+    }
+  ]
+}

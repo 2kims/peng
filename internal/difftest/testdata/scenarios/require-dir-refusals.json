@@ -1,0 +1,47 @@
+{
+  "id": "require-dir-refusals",
+  "description": "Harness self-test: up --require-dir refuses before the lock with migration_pair (a missing down file), so no sidecar is expected; once the pair is complete it applies.",
+  "steps": [
+    {
+      "op": "write",
+      "path": "m/1_a.up.sql",
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo="
+    },
+    {
+      "op": "up",
+      "require_dir": true,
+      "expect": {
+        "ok": false,
+        "error": {
+          "category": "migration_pair"
+        }
+      }
+    },
+    {
+      "op": "assert",
+      "database_absent": true
+    },
+    {
+      "op": "write",
+      "path": "m/1_a.down.sql",
+      "body_b64": "RFJPUCBUQUJMRSBhOwo="
+    },
+    {
+      "op": "up",
+      "require_dir": true,
+      "expect": {
+        "ok": true,
+        "applied": [
+          {
+            "version": "1",
+            "name": "a"
+          }
+        ]
+      }
+    },
+    {
+      "op": "assert",
+      "file_exists": "db/app.db.peng-lock"
+    }
+  ]
+}

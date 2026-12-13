@@ -338,6 +338,41 @@ func describeViolations(ctx context.Context, tx *sql.Tx, added []fkViolationKey,
 	return "new foreign key violation(s): " + strings.Join(parts, "; ")
 }
 
+// strictViolations lists every key that has violating rows after an
+// off-strict migration, sorted like newViolations.
+func strictViolations(after fkViolations) []fkViolationKey {
+	return newViolations(nil, after)
+}
+
+// describeStrictViolations lists up to maxReportedViolations keys that
+// still have violating rows as "table(fk columns) = (values) → parent
+// (existing rows: E, new rows: N)": E rows were there before the
+// migration, N were added.
+func describeStrictViolations(ctx context.Context, tx *sql.Tx, before, after fkViolations) string {
+	keys := strictViolations(after)
+	defs := map[string]map[int64]fkDef{}
+	var parts []string
+	for i, k := range keys {
+		if i == maxReportedViolations {
+			parts = append(parts, fmt.Sprintf("and %d more", len(keys)-maxReportedViolations))
+			break
+		}
+		cols := "?"
+		if _, ok := defs[k.table]; !ok {
+			d, err := foreignKeyDefs(ctx, tx, k.table)
+			if err == nil {
+				defs[k.table] = d
+			}
+		}
+		if d, ok := defs[k.table][k.fkid]; ok {
+			cols = strings.Join(d.from, ", ")
+		}
+		existing, added := min(before[k], after[k]), max(after[k]-before[k], 0)
+		parts = append(parts, fmt.Sprintf("%s(%s) = %s → %s (existing rows: %d, new rows: %d)", k.table, cols, k.values, k.parent, existing, added))
+	}
+	return "foreign key violation(s): " + strings.Join(parts, "; ")
+}
+
 func fkQuoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
 // fkValueExprs selects foreign key columns as `+col`: the unary plus

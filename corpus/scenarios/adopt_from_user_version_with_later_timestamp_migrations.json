@@ -1,0 +1,97 @@
+{
+  "description": "a counter project that moved on to timestamps still adopts from user_version: versions after counter N that are not 32-bit counters are above N and never checked; N beyond the last counter still fails",
+  "id": "adopt_from_user_version_with_later_timestamp_migrations",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/0001_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/0001_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/0002_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/0002_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/20261211120000_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/20261211120000_c.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwpDUkVBVEUgVEFCTEUgYiAoeCk7ClBSQUdNQSB1c2VyX3ZlcnNpb24gPSAzOwo="
+    },
+    {
+      "expect": {
+        "adopted": [],
+        "error": {
+          "category": "usage"
+        },
+        "exit": 2,
+        "ok": false
+      },
+      "from_user_version": true,
+      "op": "adopt"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "UFJBR01BIHVzZXJfdmVyc2lvbiA9IDI7Cg=="
+    },
+    {
+      "expect": {
+        "adopted": [
+          {
+            "name": "a",
+            "version": "0001"
+          },
+          {
+            "name": "b",
+            "version": "0002"
+          }
+        ],
+        "ok": true
+      },
+      "from_user_version": true,
+      "op": "adopt"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "c",
+            "version": "20261211120000"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    }
+  ]
+}

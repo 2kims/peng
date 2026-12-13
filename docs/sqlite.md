@@ -82,6 +82,17 @@ contain:
 peng rejects such a file before running it and names the line.
 `CREATE TRIGGER ... BEGIN ... END;` bodies are fine.
 
+`peng up` takes opt-in guards for installers and scripts:
+`--require-dir` (also on `peng status`) fails when the migrations
+directory is missing or empty; `--newer error|warn` stops when the
+database has a version above the newest migration file;
+`--checksum-changed error|warn` stops when an applied file changed (its
+exact bytes: a CRLF rewrite counts); `--atomic` applies all pending
+migrations in one transaction, so a failure leaves none applied (it
+refuses `-- peng:foreign_keys off` migrations). `peng drift --json
+--exit-code` exits 1 on drift. See
+[rust-engine.md](rust-engine.md#guards-for-install-and-upgrade-time).
+
 ### Foreign keys and table rebuilds
 
 Foreign keys are **on** for every connection peng opens, so
@@ -104,6 +115,26 @@ peng then turns foreign keys off outside the transaction and runs
 if it **introduced** new violations; rows that were already orphaned
 don't block it. peng turns foreign keys back on afterwards, even when
 the migration fails. The directive works in `.down.sql` files too.
+
+To fail on **any** violation, including orphans the database already
+had, use `off-strict` instead:
+
+```sql
+-- peng:foreign_keys off-strict
+CREATE TABLE books_new (...);
+...
+```
+
+It runs exactly like `off`, but the migration is rolled back if
+`PRAGMA foreign_key_check` reports any row before commit. The error
+lists each violating key with how many of its rows were already there
+and how many the migration added, for example
+`books(author_id) = (42) → authors (existing rows: 1, new rows: 0)`.
+A migration that deletes or fixes the old orphans passes. The value is
+case-insensitive and must be written as one word: `off strict` is an
+ordinary comment, so the file would run with foreign keys on. Engines
+older than `off-strict` reject it as an unknown value rather than
+running the rebuild with foreign keys on.
 
 ### Locking
 

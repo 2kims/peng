@@ -6,7 +6,9 @@
 //! same shapes; `tests/schema.rs` checks they agree.
 
 use peng_core::{Error, MigrationId};
-use peng_sqlite::{DownOutcome, DriftReport, EngineInfo, MigrationStatus, UpOutcome};
+use peng_sqlite::{
+    AdoptOutcome, DownOutcome, DriftReport, EngineInfo, MigrationStatus, Progress, UpOutcome,
+};
 use serde_json::{Map, Value, json};
 
 /// The envelope's schema version.
@@ -45,13 +47,19 @@ pub fn error_json(e: &Error) -> Value {
             f.violations
                 .iter()
                 .map(|v| {
-                    json!({
+                    let mut o = json!({
                         "table": v.table,
                         "columns": v.columns,
                         "values": v.values,
                         "parent": v.parent,
                         "new_rows": v.new_rows,
-                    })
+                    });
+                    // Only under off-strict (contract 5.7), so plain off
+                    // output is unchanged.
+                    if let Some(n) = v.existing_rows {
+                        o["existing_rows"] = Value::from(n);
+                    }
+                    o
                 })
                 .collect::<Vec<_>>()
                 .into()
@@ -59,6 +67,23 @@ pub fn error_json(e: &Error) -> Value {
     );
     put("more", f.more.map(Value::from));
     put("cancelled", f.cancelled.map(Value::from));
+    put(
+        "issues",
+        (!f.issues.is_empty()).then(|| {
+            f.issues
+                .iter()
+                .map(|i| {
+                    json!({
+                        "kind": i.kind,
+                        "version": i.version,
+                        "name": i.name,
+                        "detail": i.detail,
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into()
+        }),
+    );
     Value::Object(m)
 }
 
@@ -88,6 +113,22 @@ pub fn up(o: &UpOutcome) -> Value {
     m.insert(
         "applied".into(),
         o.applied.iter().map(id_json).collect::<Vec<_>>().into(),
+    );
+    if !o.warnings.is_empty() {
+        m.insert(
+            "warnings".into(),
+            o.warnings.iter().map(error_json).collect::<Vec<_>>().into(),
+        );
+    }
+    Value::Object(m)
+}
+
+/// `adopt` (contract 5.11): `adopted` in the shape of `up`'s `applied`.
+pub fn adopt(o: &AdoptOutcome) -> Value {
+    let mut m = envelope("adopt", o.error.as_ref());
+    m.insert(
+        "adopted".into(),
+        o.adopted.iter().map(id_json).collect::<Vec<_>>().into(),
     );
     Value::Object(m)
 }
@@ -199,6 +240,34 @@ pub fn version(r: &Result<EngineInfo, Error>) -> Value {
     }
 }
 
+/// One progress event (contract 1.1): the object `peng-migrate up
+/// --progress` writes as one stderr line and peng-node's `onProgress`
+/// receives. `None` for an event this encoder does not know (`Progress`
+/// is non-exhaustive); callers skip it.
+pub fn progress(p: &Progress<'_>) -> Option<Value> {
+    let ms = |d: std::time::Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
+    Some(match *p {
+        Progress::LockWait { timeout } => {
+            json!({"event": "lock_wait", "timeout_ms": timeout.map(ms)})
+        }
+        Progress::LockAcquired => json!({"event": "lock_acquired"}),
+        Progress::MigrationStarted { version, name } => {
+            json!({"event": "migration_started", "version": version, "name": name})
+        }
+        Progress::MigrationApplied {
+            version,
+            name,
+            duration,
+        } => json!({
+            "event": "migration_applied",
+            "version": version,
+            "name": name,
+            "duration_ms": ms(duration),
+        }),
+        _ => return None,
+    })
+}
+
 /// Whether the result is a success (`ok: true`), for the exit status.
 pub fn is_ok(v: &Value) -> bool {
     v.get("ok").and_then(Value::as_bool).unwrap_or(false)
@@ -208,6 +277,38 @@ pub fn is_ok(v: &Value) -> bool {
 mod tests {
     use super::*;
     use peng_core::Category;
+
+    #[test]
+    fn progress_events_encode_as_the_contract_says() {
+        use std::time::Duration;
+        let enc = |p: Progress<'_>| progress(&p).unwrap().to_string();
+        assert_eq!(
+            enc(Progress::LockWait { timeout: None }),
+            r#"{"event":"lock_wait","timeout_ms":null}"#
+        );
+        assert_eq!(
+            enc(Progress::LockWait {
+                timeout: Some(Duration::from_micros(2_500_900))
+            }),
+            r#"{"event":"lock_wait","timeout_ms":2500}"#
+        );
+        assert_eq!(enc(Progress::LockAcquired), r#"{"event":"lock_acquired"}"#);
+        assert_eq!(
+            enc(Progress::MigrationStarted {
+                version: "0001",
+                name: "a\"b"
+            }),
+            r#"{"event":"migration_started","name":"a\"b","version":"0001"}"#
+        );
+        assert_eq!(
+            enc(Progress::MigrationApplied {
+                version: "0001",
+                name: "a",
+                duration: Duration::from_micros(12_999)
+            }),
+            r#"{"duration_ms":12,"event":"migration_applied","name":"a","version":"0001"}"#
+        );
+    }
 
     #[test]
     fn up_failure_keeps_applied() {
@@ -222,6 +323,7 @@ mod tests {
                     f.name = Some("b".into());
                 }),
             ),
+            ..UpOutcome::default()
         };
         let v = up(&o);
         assert_eq!(v["ok"], false);
@@ -229,6 +331,49 @@ mod tests {
         assert_eq!(v["error"]["category"], "sql");
         assert_eq!(v["error"]["version"], "2");
         assert!(v["error"].get("line").is_none());
+        assert!(v.get("warnings").is_none());
+        assert!(v["error"].get("issues").is_none());
+    }
+
+    #[test]
+    fn up_warnings_and_drift_issues() {
+        let issue = peng_core::Issue {
+            kind: "checksum_changed".into(),
+            version: "1".into(),
+            name: "a".into(),
+            detail: "d".into(),
+        };
+        let w = Error::new(Category::Drift, "w").with(|f| f.issues = vec![issue]);
+        let v = up(&UpOutcome {
+            warnings: vec![w],
+            ..UpOutcome::default()
+        });
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["warnings"][0]["category"], "drift");
+        assert_eq!(v["warnings"][0]["issues"][0]["kind"], "checksum_changed");
+        assert_eq!(v["warnings"][0]["issues"][0]["detail"], "d");
+    }
+
+    #[test]
+    fn adopt_lists_adopted_like_up_lists_applied() {
+        let id = MigrationId {
+            version: "0001".into(),
+            name: "a".into(),
+        };
+        let v = adopt(&AdoptOutcome {
+            adopted: vec![id.clone()],
+            error: None,
+        });
+        assert_eq!(v["command"], "adopt");
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["adopted"], json!([{"version": "0001", "name": "a"}]));
+        let v = adopt(&AdoptOutcome {
+            adopted: Vec::new(),
+            error: Some(Error::new(Category::Usage, "peng/sqlite: adopt: x")),
+        });
+        assert_eq!(v["ok"], false);
+        assert_eq!(v["adopted"], json!([]));
+        assert_eq!(v["error"]["category"], "usage");
     }
 
     #[test]

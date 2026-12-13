@@ -48,6 +48,9 @@ var exactMessageCategories = map[string]bool{
 	"missing_files":      true,
 	"dsn_invalid":        true,
 	"database_not_found": true,
+	"newer_database":     true,
+	"drift":              true,
+	"atomic_unsupported": true,
 }
 
 // Roots is the list of strings that stand for a case root: the root as

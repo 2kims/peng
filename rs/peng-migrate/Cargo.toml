@@ -18,8 +18,12 @@ peng-report.workspace = true
 serde_json.workspace = true
 ctrlc.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
+rusqlite.workspace = true
 
 [lints]
 workspace = true

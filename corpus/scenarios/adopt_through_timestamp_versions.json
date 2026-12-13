@@ -1,0 +1,100 @@
+{
+  "id": "adopt_through_timestamp_versions",
+  "description": "a timestamp-named project: --through the middle version adopts the first two with up's checksums; up then applies the rest and drift is clean",
+  "steps": [
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwo=",
+      "op": "write",
+      "path": "m/20260101120000_a.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBhOwo=",
+      "op": "write",
+      "path": "m/20260101120000_a.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGIgKHgpOwo=",
+      "op": "write",
+      "path": "m/20260102120000_b.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBiOwo=",
+      "op": "write",
+      "path": "m/20260102120000_b.down.sql"
+    },
+    {
+      "body_b64": "Q1JFQVRFIFRBQkxFIGMgKHgpOwo=",
+      "op": "write",
+      "path": "m/20260103120000_c.up.sql"
+    },
+    {
+      "body_b64": "RFJPUCBUQUJMRSBjOwo=",
+      "op": "write",
+      "path": "m/20260103120000_c.down.sql"
+    },
+    {
+      "op": "mkdir",
+      "path": "db"
+    },
+    {
+      "op": "exec_sql",
+      "sql_b64": "Q1JFQVRFIFRBQkxFIGEgKHgpOwpDUkVBVEUgVEFCTEUgYiAoeCk7Cg=="
+    },
+    {
+      "expect": {
+        "adopted": [
+          {
+            "name": "a",
+            "version": "20260101120000"
+          },
+          {
+            "name": "b",
+            "version": "20260102120000"
+          }
+        ],
+        "ok": true
+      },
+      "op": "adopt",
+      "through": "20260102120000"
+    },
+    {
+      "bookkeeping_rows": [
+        [
+          "20260101120000",
+          "a",
+          "7d862b9d7b6880c11d236645cb0091f2fa70c6157b8e83a2a9af420a96135098"
+        ],
+        [
+          "20260102120000",
+          "b",
+          "eae99a915683bedac4fad871a8e868b83fbbbd324c80140eff33fef720f444be"
+        ]
+      ],
+      "op": "assert"
+    },
+    {
+      "expect": {
+        "applied": [
+          {
+            "name": "c",
+            "version": "20260103120000"
+          }
+        ],
+        "ok": true
+      },
+      "op": "up"
+    },
+    {
+      "expect": {
+        "count": 0,
+        "issues": [],
+        "ok": true
+      },
+      "op": "drift"
+    },
+    {
+      "op": "assert",
+      "table_exists": "c"
+    }
+  ]
+}

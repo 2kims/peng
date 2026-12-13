@@ -22,6 +22,7 @@ var allCases = []struct {
 	{"StdioBatch", testStdioBatch},
 	{"ErrorSitesCovered", testErrorSitesCovered},
 	{"MatchesRealCLI", testMatchesRealCLI},
+	{"Adopt", testAdopt},
 }
 
 var (

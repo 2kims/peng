@@ -199,6 +199,16 @@ jobs:
           echo "Reassembled:"
           ls -la dist-tui/*/
 
+      # Every release note names the bundled SQLite (issue #16), so apps
+      # that read the same file with another SQLite can line up. Both
+      # engines pin the same version (the sqlite-parity check in
+      # rust-engine.yml), so the Go driver's answer stands for both.
+      - name: Bundled SQLite version
+        run: |
+          v=$(go run ./internal/tools/sqliteinfo | jq -er .sqlite_version)
+          echo "PENG_SQLITE_VERSION=$v" >> "$GITHUB_ENV"
+          echo "Bundled SQLite: $v"
+
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
@@ -207,3 +217,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          PENG_SQLITE_VERSION: ${{ env.PENG_SQLITE_VERSION }}

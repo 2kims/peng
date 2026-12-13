@@ -34,6 +34,9 @@ const (
 	CatBookkeeping      = "bookkeeping"
 	CatMissingFiles     = "missing_files"
 	CatCancelled        = "cancelled"
+	CatNewerDatabase    = "newer_database"
+	CatDrift            = "drift"
+	CatAtomic           = "atomic_unsupported"
 	CatInternal         = "internal"
 )
 
@@ -41,7 +44,8 @@ const (
 var Categories = []string{
 	CatUsage, CatDSNInvalid, CatDatabaseNotFound, CatMigrationsDir, CatMigrationPair,
 	CatOutOfOrder, CatEmptyMigration, CatValidation, CatDirective, CatLock, CatSQL,
-	CatFKViolation, CatFKToggle, CatBookkeeping, CatMissingFiles, CatCancelled, CatInternal,
+	CatFKViolation, CatFKToggle, CatBookkeeping, CatMissingFiles, CatCancelled,
+	CatNewerDatabase, CatDrift, CatAtomic, CatInternal,
 }
 
 // Error is a classified engine error: the contract's error object
@@ -49,24 +53,25 @@ var Categories = []string{
 // are set only when the category defines them and they are known, and
 // marshal to the contract's JSON keys.
 type Error struct {
-	Category      string      `json:"category"`
-	Message       string      `json:"message"`
-	Path          string      `json:"path,omitempty"`
-	File          string      `json:"file,omitempty"`
-	Line          int         `json:"line,omitempty"`
-	What          string      `json:"what,omitempty"`
-	Version       string      `json:"version,omitempty"`
-	Name          string      `json:"name,omitempty"`
-	OtherName     string      `json:"other_name,omitempty"`
-	Missing       string      `json:"missing,omitempty"`
-	Direction     string      `json:"direction,omitempty"`
-	Head          string      `json:"head,omitempty"`
-	Migrations    []string    `json:"migrations,omitempty"`
-	SQLiteCode    string      `json:"sqlite_code,omitempty"`
-	SQLiteMessage string      `json:"sqlite_message,omitempty"`
-	Violations    []Violation `json:"violations,omitempty"`
-	More          *int        `json:"more,omitempty"`
-	Cancelled     *bool       `json:"cancelled,omitempty"`
+	Category      string       `json:"category"`
+	Message       string       `json:"message"`
+	Path          string       `json:"path,omitempty"`
+	File          string       `json:"file,omitempty"`
+	Line          int          `json:"line,omitempty"`
+	What          string       `json:"what,omitempty"`
+	Version       string       `json:"version,omitempty"`
+	Name          string       `json:"name,omitempty"`
+	OtherName     string       `json:"other_name,omitempty"`
+	Missing       string       `json:"missing,omitempty"`
+	Direction     string       `json:"direction,omitempty"`
+	Head          string       `json:"head,omitempty"`
+	Migrations    []string     `json:"migrations,omitempty"`
+	SQLiteCode    string       `json:"sqlite_code,omitempty"`
+	SQLiteMessage string       `json:"sqlite_message,omitempty"`
+	Violations    []Violation  `json:"violations,omitempty"`
+	More          *int         `json:"more,omitempty"`
+	Cancelled     *bool        `json:"cancelled,omitempty"`
+	Issues        []driftIssue `json:"issues,omitempty"`
 }
 
 // Violation is one entry of an fk_violation error's violations.
@@ -76,6 +81,8 @@ type Violation struct {
 	Values  string `json:"values"`
 	Parent  string `json:"parent"`
 	NewRows int    `json:"new_rows"`
+	// ExistingRows is set only for an off-strict failure (contract 5.7).
+	ExistingRows *int `json:"existing_rows,omitempty"`
 }
 
 func (e Error) Error() string { return e.Message }
@@ -141,6 +148,8 @@ var (
 	// foreign_keys.go:106 "%s ran with foreign keys off and left %s; the migration was rolled back",
 	// where the middle is describeViolations (foreign_keys_check.go, "new foreign key violation(s): ...").
 	reFKViolation = regexp.MustCompile(`^(?s)(.*?) ran with foreign keys off and left new foreign key violation\(s\): (.*); the migration was rolled back$`)
+	// foreign_keys.go (off-strict).
+	reFKStrictViolation = regexp.MustCompile(`^(?s)(.*?) ran with foreign keys off-strict and left foreign key violation\(s\): (.*); the migration was rolled back$`)
 	// migrate.go:56.
 	reOutOfOrder = regexp.MustCompile(`^peng/sqlite: out-of-order migration\(s\) rejected \(current head: (\d+)\): (.+) — rebase them to a version > (\d+), or construct the Provider with sqlite\.WithOutOfOrder\(peng\.OutOfOrderWarn\) to apply anyway$`)
 	// collect.go:80.
@@ -167,8 +176,10 @@ var (
 	reNotAllowed   = regexp.MustCompile(`^(?s)(.+) is not allowed in a migration: (.+)$`)
 	reUnterminated = regexp.MustCompile(`^unterminated (?:string literal|quoted identifier|blob literal)$`)
 	reDirFirst     = regexp.MustCompile(`^the "-- peng:foreign_keys off" directive must be the first line of the file$`)
-	reDirValue     = regexp.MustCompile(`^(?s)unknown value ".*" in peng:foreign_keys directive \(want off\)$`)
+	reDirValue     = regexp.MustCompile(`^(?s)unknown value ".*" in peng:foreign_keys directive \(want off or off-strict\)$`)
 	reLineHead     = regexp.MustCompile(`^:(\d+): `)
+	// adopt_counter.go "record %s_%s as applied: %w".
+	reAdoptRecord = regexp.MustCompile(`^record \d+_[a-zA-Z0-9_]+ as applied: `)
 )
 
 // classifyLock handles "acquire lock: <rest>" (provider.go:212).
@@ -224,6 +235,8 @@ func classifyBody(e *Error, cause error, msg, version, name, direction, file str
 		e.Category = CatFKToggle
 	case reFKViolation.MatchString(msg):
 		classifyFKViolation(e, msg, file)
+	case reFKStrictViolation.MatchString(msg):
+		classifyFKStrictViolation(e, msg, file)
 	default:
 		classifyFileLine(e, msg, file, false)
 	}
@@ -293,6 +306,64 @@ func classifyFKViolation(e *Error, msg, file string) {
 	e.More = &more
 }
 
+// classifyFKStrictViolation parses the off-strict failure: items
+// "table(cols) = (values) → parent (existing rows: E, new rows: N)"
+// joined by "; ", at most five, then "and N more".
+func classifyFKStrictViolation(e *Error, msg, file string) {
+	m := reFKStrictViolation.FindStringSubmatch(msg)
+	f, list := m[1], m[2]
+	if file != "" {
+		pre := file + " ran with foreign keys off-strict and left foreign key violation(s): "
+		suf := "; the migration was rolled back"
+		if !strings.HasPrefix(msg, pre) || !strings.HasSuffix(msg, suf) {
+			return
+		}
+		f, list = file, msg[len(pre):len(msg)-len(suf)]
+	}
+	vs, more, ok := parseStrictViolations(list)
+	if !ok {
+		return
+	}
+	e.Category = CatFKViolation
+	e.File = f
+	e.Violations = vs
+	e.More = &more
+}
+
+var reStrictRows = regexp.MustCompile(`^ \(existing rows: (\d+), new rows: (\d+)\)(?:; |$)`)
+
+func parseStrictViolations(s string) ([]Violation, int, bool) {
+	var out []Violation
+	for s != "" {
+		if m := reMore.FindStringSubmatch(s); m != nil {
+			n, err := strconv.Atoi(m[1])
+			return out, n, err == nil
+		}
+		v, rest, ok := parseViolationHead(s)
+		if !ok {
+			return nil, 0, false
+		}
+		// The parent runs to the first " (existing rows: E, new rows: N)"
+		// that ends the item.
+		k := 0
+		for ; k < len(rest) && (rest[k] != ' ' || !reStrictRows.MatchString(rest[k:])); k++ {
+		}
+		m := reStrictRows.FindStringSubmatch(rest[k:])
+		if m == nil {
+			return nil, 0, false
+		}
+		existing, err1 := strconv.Atoi(m[1])
+		added, err2 := strconv.Atoi(m[2])
+		if err1 != nil || err2 != nil {
+			return nil, 0, false
+		}
+		v.Parent, v.NewRows, v.ExistingRows = rest[:k], added, &existing
+		s = rest[k+len(m[0]):]
+		out = append(out, v)
+	}
+	return out, 0, len(out) > 0
+}
+
 var (
 	reMore     = regexp.MustCompile(`^and (\d+) more$`)
 	reNewRows  = regexp.MustCompile(`^ \((\d+) new rows\)(?:; |$)`)
@@ -306,42 +377,11 @@ func parseViolations(s string) ([]Violation, int, bool) {
 			n, err := strconv.Atoi(m[1])
 			return out, n, err == nil
 		}
-		var v Violation
-		// "table(cols)" ends at the first ") = " followed by an encoded
-		// key and " → ".
-		j, vals, rest := -1, "", ""
-		for k := 0; k < len(s); k++ {
-			if !strings.HasPrefix(s[k:], ") = (") {
-				continue
-			}
-			if vv, r, ok := scanValues(s[k+len(") = "):]); ok && strings.HasPrefix(r, " → ") {
-				j, vals, rest = k, vv, r
-				break
-			}
-		}
-		if j < 0 {
+		v, rest, ok := parseViolationHead(s)
+		if !ok {
 			return nil, 0, false
 		}
-		// The columns start at the last "(" with balanced parentheses
-		// before it, so a table named "c (x)" keeps its parentheses.
-		i := -1
-		depth := 0
-		for k := 0; k < j; k++ {
-			switch s[k] {
-			case '(':
-				if depth == 0 {
-					i = k
-				}
-				depth++
-			case ')':
-				depth--
-			}
-		}
-		if i < 0 {
-			return nil, 0, false
-		}
-		v.Table, v.Columns = s[:i], s[i+1:j]
-		v.Values, s = vals, rest[len(" → "):]
+		s = rest
 		// The parent runs to " (N new rows)", "; " or the end.
 		k := 0
 		for ; k < len(s); k++ {
@@ -367,6 +407,48 @@ func parseViolations(s string) ([]Violation, int, bool) {
 		out = append(out, v)
 	}
 	return out, 0, len(out) > 0
+}
+
+// parseViolationHead reads "table(cols) = (values) → " from the start of
+// s and returns the rest (the parent onwards).
+func parseViolationHead(s string) (Violation, string, bool) {
+	var v Violation
+	// "table(cols)" ends at the first ") = " followed by an encoded
+	// key and " → ".
+	j, vals, rest := -1, "", ""
+	for k := 0; k < len(s); k++ {
+		if !strings.HasPrefix(s[k:], ") = (") {
+			continue
+		}
+		if vv, r, ok := scanValues(s[k+len(") = "):]); ok && strings.HasPrefix(r, " → ") {
+			j, vals, rest = k, vv, r
+			break
+		}
+	}
+	if j < 0 {
+		return Violation{}, "", false
+	}
+	// The columns start at the last "(" with balanced parentheses
+	// before it, so a table named "c (x)" keeps its parentheses.
+	i := -1
+	depth := 0
+	for k := 0; k < j; k++ {
+		switch s[k] {
+		case '(':
+			if depth == 0 {
+				i = k
+			}
+			depth++
+		case ')':
+			depth--
+		}
+	}
+	if i < 0 {
+		return Violation{}, "", false
+	}
+	v.Table, v.Columns = s[:i], s[i+1:j]
+	v.Values = vals
+	return v, rest[len(" → "):], true
 }
 
 // scanValues reads an encoded key "(v1, v2)" (encodeFKValues: NULL,
@@ -406,7 +488,31 @@ func classifyTop(e *Error, err error, msg, file string) {
 		m = re.FindStringSubmatch(msg)
 		return m != nil
 	}
+	var (
+		adoptErr  *sqlite.AdoptError
+		reqErr    *sqlite.MigrationsRequiredError
+		newerErr  *sqlite.NewerDatabaseError
+		driftErr  *sqlite.DriftError
+		atomicErr *sqlite.AtomicUnsupportedError
+	)
 	switch {
+	case errors.As(err, &adoptErr): // adopt_counter.go: refused options or versions
+		e.Category = CatUsage
+	case errors.As(err, &reqErr): // up_guards.go: WithRequireMigrations
+		e.Category = CatMigrationsDir
+		e.Path = reqErr.Dir
+	case errors.As(err, &newerErr): // up_guards.go: WithNewer
+		e.Category = CatNewerDatabase
+		e.Head = newerErr.Head
+		if newerErr.Latest != "" {
+			e.Migrations = []string{newerErr.Latest}
+		}
+	case errors.As(err, &driftErr): // up_guards.go: WithChecksumChanged, DriftReportError
+		e.Category = CatDrift
+		e.Issues = driftIssues(driftErr.Issues)
+	case errors.As(err, &atomicErr): // up_guards.go: WithAtomic
+		e.Category = CatAtomic
+		e.Version, e.Name = atomicErr.Version, atomicErr.Name
 	case errors.Is(err, sqlite.ErrDatabaseNotFound): // dsn.go:182
 		e.Category = CatDatabaseNotFound
 		if match(reNotFound) {
@@ -435,9 +541,13 @@ func classifyTop(e *Error, err error, msg, file string) {
 		e.Category = CatMissingFiles
 		e.Version, e.Name = m[1], m[2]
 	case strings.HasPrefix(msg, "ensure tables: "), // provider.go:224
-		strings.HasPrefix(msg, "list applied: "),  // migrate.go:33, 89, 154, 161
-		strings.HasPrefix(msg, "begin read tx: "), // provider.go:278
-		reAppliedAt.MatchString(msg):              // store.go:181
+		strings.HasPrefix(msg, "list applied: "),      // migrate.go:33, 89, 154, 161
+		strings.HasPrefix(msg, "begin read tx: "),     // provider.go:278
+		reAppliedAt.MatchString(msg),                  // store.go:181
+		strings.HasPrefix(msg, "read user_version: "), // adopt_counter.go
+		reAdoptRecord.MatchString(msg),                // adopt_counter.go
+		strings.HasPrefix(msg, "begin tx: "),          // adopt_counter.go (inTx outside apply/revert)
+		strings.HasPrefix(msg, "commit: "):
 		e.Category = CatBookkeeping
 		setSQLite(e, err, false)
 	case match(reDSN): // dsn.go:56-150

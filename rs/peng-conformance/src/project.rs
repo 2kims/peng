@@ -366,10 +366,10 @@ mod tests {
         let cases = [
             (
                 json!({"ok": false, "error": {"category": "directive", "file": "m/1_a.up.sql", "line": 1,
-                       "message": "m/1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"}}),
+                       "message": "m/1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off or off-strict)"}}),
                 json!({"schema": 1, "command": "vectors", "ok": false, "id": "unknown-double-quoted",
                        "error": {"category": "directive", "file": "m\\1_a.up.sql", "line": 1,
-                       "message": "m\\1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"}}),
+                       "message": "m\\1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off or off-strict)"}}),
             ),
             (
                 json!({"ok": true, "encoded": "(\"\\x00\")"}),
@@ -434,6 +434,9 @@ mod tests {
             ("dsn_invalid", true),
             ("database_not_found", true),
             ("missing_files", true),
+            ("newer_database", true),
+            ("drift", true),
+            ("atomic_unsupported", true),
         ] {
             let got = project(&json!({"error": {"category": cat, "message": "m"}}), &[]);
             assert_eq!(got["error"].get("message").is_some(), keep, "{cat}");

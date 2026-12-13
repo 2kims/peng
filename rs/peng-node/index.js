@@ -69,7 +69,17 @@ function normalizeOptions (o) {
     migrations: o.migrations,
     baseDir: o.baseDir,
     outOfOrder: o.outOfOrder,
-    lockTimeoutMs: o.lockTimeoutMs
+    lockTimeoutMs: o.lockTimeoutMs,
+    onProgress: o.onProgress,
+    fromUserVersion: o.fromUserVersion,
+    through: o.through,
+    requireMigrations: o.requireMigrations,
+    newer: o.newer,
+    checksumChanged: o.checksumChanged,
+    atomic: o.atomic
+  }
+  if (out.onProgress !== undefined && typeof out.onProgress !== 'function') {
+    throw new TypeError('options.onProgress must be a function')
   }
   if (Array.isArray(out.migrations)) {
     out.migrations = out.migrations.map(m => {
@@ -136,14 +146,39 @@ async function cancellable (fn, o, signal) {
   }
 }
 
+// The native progress callback for options.onProgress (contract 1.1): it
+// gets each event as JSON text on the JavaScript thread and passes the
+// parsed object on. Whatever onProgress throws, or a promise it returns
+// rejects with, is ignored: progress never changes the run or its result.
+function progressListener (onProgress) {
+  if (onProgress === undefined) return undefined
+  return text => {
+    try {
+      const r = onProgress(JSON.parse(text))
+      if (r !== null && (typeof r === 'object' || typeof r === 'function') && typeof r.then === 'function') {
+        quietly(() => r.then(undefined, () => {}))
+      }
+    } catch {}
+  }
+}
+
 /** Applies pending migrations. Aborting stops a lock wait and interrupts SQL. */
 async function up (o, signal) {
-  return cancellable(native.up, o, signal)
+  return cancellable((opts, handle) => native.up(opts, handle, progressListener(opts?.onProgress)), o, signal)
 }
 
 /** Reverts the most recently applied migration. */
 async function down (o, signal) {
   return cancellable(native.down, o, signal)
+}
+
+/**
+ * Records the migrations a database built by another runner already has
+ * (`through: '<version>'` or `fromUserVersion: true`); a no-op on a missing
+ * or empty file, on a database with bookkeeping rows, and at user_version 0.
+ */
+async function adopt (o, signal) {
+  return cancellable(native.adopt, o, signal)
 }
 
 /** Never creates the database and never takes the lock. */
@@ -171,4 +206,4 @@ function vector (request) {
   return native.vector(request)
 }
 
-module.exports = { up, down, status, drift, validate, normalizeDsn, engineInfo, vector }
+module.exports = { up, down, adopt, status, drift, validate, normalizeDsn, engineInfo, vector }

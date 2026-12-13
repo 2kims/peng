@@ -418,6 +418,17 @@
       "expect": {
         "ok": true
       }
+    },
+    {
+      "id": "directive-off-strict-is-a-comment",
+      "description": "the off-strict directive line is a comment to the validator; the rebuild under it is allowed",
+      "request": {
+        "input_b64": "LS0gcGVuZzpmb3JlaWduX2tleXMgb2ZmLXN0cmljdApDUkVBVEUgVEFCTEUgdF9uZXcgKGlkIElOVEVHRVIgUFJJTUFSWSBLRVksIHYgVEVYVCk7CklOU0VSVCBJTlRPIHRfbmV3IFNFTEVDVCAqIEZST00gdDsKRFJPUCBUQUJMRSB0OwpBTFRFUiBUQUJMRSB0X25ldyBSRU5BTUUgVE8gdDsK",
+        "label": "m/1_a.up.sql"
+      },
+      "expect": {
+        "ok": true
+      }
     }
   ]
 }

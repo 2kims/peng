@@ -27,6 +27,7 @@ func runDriftTo(ctx context.Context, w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("drift", flag.ContinueOnError)
 	fs.SetOutput(w)
 	asJSON := fs.Bool("json", false, "emit results as JSON")
+	exitCode := fs.Bool("exit-code", false, "with --json, exit 1 when drift is found (text output always does)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -41,7 +42,13 @@ func runDriftTo(ctx context.Context, w io.Writer, args []string) error {
 			return err
 		}
 		if *asJSON {
-			return writeJSON(w, driftReportToOut(report))
+			if err := writeJSON(w, driftReportToOut(report)); err != nil {
+				return err
+			}
+			if *exitCode && len(report.Issues) > 0 {
+				return fmt.Errorf("drift detected — %d issue(s)", len(report.Issues))
+			}
+			return nil
 		}
 		return printDriftText(w, report)
 	})

@@ -126,6 +126,20 @@ ptest('5.8 the sidecar of a DSN with a scheme and parameters is <path>.peng-lock
   assert.ok(c.exists('app.db.peng-lock'));
 });
 
+ptest('5.3 up --require-dir with --lock-timeout-ms fails before the lock: no database directory or sidecar is created', (t) => {
+  const c = setup(t);
+  const r = c.run(['up', '--dsn', 'db/app.db', '--dir', 'mig', '--require-dir', '--lock-timeout-ms', '200']);
+  expectFail(r, 'up', 'migrations_dir');
+  assert.ok(!c.exists('db'), 'the database directory was not created');
+  c.mig('1', 'a');
+  c.write('db/.keep', '');
+  c.rm('mig/1_a.up.sql');
+  c.rm('mig/1_a.down.sql');
+  expectFail(c.run(['up', '--dsn', 'db/app.db', '--dir', 'mig', '--require-dir', '--lock-timeout-ms', '200']), 'up', 'migrations_dir');
+  assert.ok(!c.exists('db/app.db.peng-lock'), 'an empty directory takes no lock either');
+  assert.ok(!c.exists('db/app.db'));
+});
+
 // ---------------------------------------------------------------- contention
 
 ptest('5.8 --lock-timeout-ms: a second up fails with category lock while another up holds the lock', async (t) => {

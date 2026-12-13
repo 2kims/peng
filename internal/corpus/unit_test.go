@@ -145,11 +145,11 @@ func TestProjectExpect_WindowsEscapes(t *testing.T) {
 		{
 			"percent-q message",
 			`{"ok": false, "error": {"category": "directive", "file": "m/1_a.up.sql", "line": 1,
-				"message": "m/1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"}}`,
+				"message": "m/1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off or off-strict)"}}`,
 			// What Go prints on Windows: the label has a backslash too.
 			`{"schema": 1, "command": "vectors", "ok": false, "id": "unknown-double-quoted", "error": {"category": "directive",
 				"file": "m\\1_a.up.sql", "line": 1,
-				"message": "m\\1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off)"}}`,
+				"message": "m\\1_a.up.sql:1: unknown value \"\\\"off\\\"\" in peng:foreign_keys directive (want off or off-strict)"}}`,
 		},
 		{
 			"percent-q fk key",

@@ -19,7 +19,7 @@
           "category": "directive",
           "file": "m/1_a.up.sql",
           "line": 1,
-          "message": "apply 1_a: m/1_a.up.sql:1: unknown value \"of\" in peng:foreign_keys directive (want off)"
+          "message": "apply 1_a: m/1_a.up.sql:1: unknown value \"of\" in peng:foreign_keys directive (want off or off-strict)"
         },
         "ok": false
       },

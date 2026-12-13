@@ -27,20 +27,67 @@ export interface Options {
   outOfOrder?: 'error' | 'warn'
   /** Bound on the cross-process lock wait; absent waits forever. */
   lockTimeoutMs?: number
+  /**
+   * `up` only (other operations check the type and ignore it): called on
+   * the JavaScript thread with each progress event, in order, all before
+   * the promise settles (contract 1.1). What it throws, or a promise it
+   * returns rejects with, is ignored; the run goes on. The engine never
+   * waits for it.
+   */
+  onProgress?: (event: ProgressEvent) => void
+  /**
+   * `up` and `status` fail (`migrations_dir`) when `dir` does not exist or
+   * holds no migrations, or `migrations` is empty, before anything is created.
+   */
+  requireMigrations?: boolean
+  /** `up`: an applied version above the highest migration (`newer_database`). Absent is off. */
+  newer?: 'error' | 'warn'
+  /** `up`: an applied migration whose up body changed (`drift`). Absent is off. */
+  checksumChanged?: 'error' | 'warn'
+  /**
+   * `up` applies every pending migration in one transaction; on failure nothing is applied.
+   * With `onProgress`, every `migration_applied` comes after the one commit.
+   */
+  atomic?: boolean
 }
+
+/** A progress event of `up` (contract 1.1); `peng-migrate up --progress` writes the same objects. */
+export type ProgressEvent =
+  | { event: 'lock_wait'; timeout_ms: number | null }
+  | { event: 'lock_acquired' }
+  | { event: 'migration_started'; version: string; name: string }
+  | { event: 'migration_applied'; version: string; name: string; duration_ms: number }
+
+/**
+ * `adopt` (contract 5.11): exactly one of `through` (the exact version of
+ * one of the migrations, any naming, such as `'20260101120000'` or
+ * `'0084'`: every migration that sorts at or below it is adopted) and
+ * `fromUserVersion: true` (the migration whose counter is
+ * `PRAGMA user_version`; counter versions only). Anything else, or a
+ * `through` that is not a string, is misuse (TypeError); a string that is
+ * not a version resolves with `usage`.
+ */
+export type AdoptOptions = Options & (
+  | { fromUserVersion: true; through?: undefined }
+  | { through: string; fromUserVersion?: undefined }
+)
 
 export type Category =
   | 'usage' | 'dsn_invalid' | 'database_not_found' | 'migrations_dir'
   | 'migration_pair' | 'out_of_order' | 'empty_migration' | 'validation'
   | 'directive' | 'lock' | 'sql' | 'fk_violation' | 'fk_toggle'
-  | 'bookkeeping' | 'missing_files' | 'cancelled' | 'internal'
+  | 'bookkeeping' | 'missing_files' | 'cancelled' | 'newer_database'
+  | 'drift' | 'atomic_unsupported' | 'internal'
 
 export interface Violation {
   table: string
   columns: string
   values: string
   parent: string
+  /** Rows with this key not there before the migration; 0 only under `off-strict`. */
   new_rows: number
+  /** Rows with this key that were already there; present only under `off-strict`. */
+  existing_rows?: number
 }
 
 export interface EngineError {
@@ -62,6 +109,8 @@ export interface EngineError {
   violations?: Violation[]
   more?: number
   cancelled?: boolean
+  /** `drift`: the issues, as `drift` reports them. */
+  issues?: DriftIssue[]
 }
 
 export interface MigrationId { version: string; name: string }
@@ -73,7 +122,13 @@ interface Envelope<C extends string> {
   error?: EngineError
 }
 
-export interface UpResult extends Envelope<'up'> { applied: MigrationId[] }
+export interface UpResult extends Envelope<'up'> {
+  applied: MigrationId[]
+  /** Guards set to 'warn' that found their condition; absent when none did. */
+  warnings?: EngineError[]
+}
+/** `adopted` has the shape of `up`'s `applied`; empty for a no-op. */
+export interface AdoptResult extends Envelope<'adopt'> { adopted: MigrationId[] }
 export interface DownResult extends Envelope<'down'> { reverted?: MigrationId | null }
 
 export interface MigrationStatus {
@@ -111,6 +166,14 @@ export interface EngineInfo {
 export function up(o: Options, signal?: AbortSignal): Promise<UpResult>
 /** Reverts the most recently applied migration. */
 export function down(o: Options, signal?: AbortSignal): Promise<DownResult>
+/**
+ * Records, without running them, the migrations a database built by another
+ * runner already has, through the version `through` or the counter in
+ * `PRAGMA user_version`. A no-op (`adopted: []`) when the file is missing
+ * or empty (nothing is created), when bookkeeping already has rows, or at
+ * user_version 0, so `adopt` then `up` can run on every start.
+ */
+export function adopt(o: AdoptOptions, signal?: AbortSignal): Promise<AdoptResult>
 /** Never creates the database and never takes the lock. */
 export function status(o: Options): Promise<StatusResult>
 export function drift(o: Options): Promise<DriftResult>

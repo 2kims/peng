@@ -156,8 +156,31 @@ func (r *sideRunner) engineArgs(op string, s *Step) []string {
 	if s.OutOfOrder != "" && op == "up" {
 		args = append(args, "--out-of-order", s.OutOfOrder)
 	}
+	// The corpus runners' order (corpus/README.md).
+	for _, sw := range []struct {
+		on   *bool
+		flag string
+	}{{s.RequireDir, "--require-dir"}, {s.Atomic, "--atomic"}, {s.ExitCode, "--exit-code"}} {
+		if sw.on != nil && *sw.on {
+			args = append(args, sw.flag)
+		}
+	}
+	if s.Newer != "" {
+		args = append(args, "--newer", s.Newer)
+	}
+	if s.ChecksumChanged != "" {
+		args = append(args, "--checksum-changed", s.ChecksumChanged)
+	}
 	if s.LockTimeoutMS > 0 && (op == "up" || op == "down") {
 		args = append(args, "--lock-timeout-ms", strconv.Itoa(s.LockTimeoutMS))
+	}
+	if op == "adopt" {
+		if s.FromUserVersion != nil && *s.FromUserVersion {
+			args = append(args, "--from-user-version")
+		}
+		if s.Through != nil {
+			args = append(args, "--through", *s.Through)
+		}
 	}
 	return args
 }
@@ -226,13 +249,13 @@ func (r *sideRunner) runStep(ctx context.Context, i int, s *Step) (StepResult, e
 			return res, err
 		}
 		res.Assert = a
-	case "up", "down", "status", "drift":
+	case "up", "down", "status", "drift", "adopt":
 		e, which := r.pick(s)
 		res.Engine = which
 		before := listFiles(r.root, nil)
 		o := e.Run(ctx, Invocation{Args: r.engineArgs(s.Op, s), Dir: r.root})
 		r.fillEngineResult(&res, s.Op, o, false)
-		r.checkFiles(&res, s.Op, before)
+		r.checkFiles(&res, s.Op, s.RequireDir != nil && *s.RequireDir, before)
 		if s.Writes() {
 			res.Snap = r.snap(ctx)
 		}
@@ -332,7 +355,7 @@ func (r *sideRunner) fillEngineResult(res *StepResult, op string, o Outcome, kil
 // and drift never create or remove anything (except rolling back a
 // hot journal), up and down leave the lock sidecar, and nothing stray
 // appears next to the database.
-func (r *sideRunner) checkFiles(res *StepResult, op string, before map[string]string) {
+func (r *sideRunner) checkFiles(res *StepResult, op string, requireDir bool, before map[string]string) {
 	after := listFiles(r.root, nil)
 	dbPath, dsnErr := dbLocation(r.c.EffectiveDSN(), r.root)
 	cat := ""
@@ -360,8 +383,13 @@ func (r *sideRunner) checkFiles(res *StepResult, op string, before map[string]st
 		}
 	case "up", "down":
 		// The sidecar is created first, so only a failure to take the
-		// lock (or an unusable DSN or command line) leaves none.
-		if dsnErr == nil && cat != "dsn_invalid" && cat != "usage" && cat != "lock" {
+		// lock (or an unusable DSN or command line) leaves none, and
+		// up --require-dir's refusals, which run before the lock (contract
+		// 5.3 step 0): the directory check and collecting the migrations,
+		// so migrations_dir or migration_pair, whether or not the
+		// database file exists.
+		refusedEarly := op == "up" && requireDir && (cat == "migrations_dir" || cat == "migration_pair")
+		if dsnErr == nil && cat != "dsn_invalid" && cat != "usage" && cat != "lock" && !refusedEarly {
 			if _, err := os.Stat(lockSidecar(dbPath)); err != nil {
 				res.Invariants["files.sidecar"] = "no lock sidecar after " + op
 			}

@@ -4,10 +4,17 @@ All notable changes to peng are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
+Each release names the SQLite version that peng bundles, and an entry
+says when it changes, so apps reading the same database file with another
+SQLite can line up.
+
 ## [Unreleased]
+
+Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusqlite 0.43 bundled).
 
 ### Added
 
+- Docs: [running peng as an install or upgrade step](docs/install-time.md) (#14). Every release note now names the bundled SQLite version (#16).
 - **SQLite support** ([docs/sqlite.md](docs/sqlite.md)). Set
   `dialect: sqlite` (or run `peng init --dialect=sqlite`) and point
   `database_url` at a file. The driver is pure Go (`modernc.org/sqlite`),
@@ -36,12 +43,84 @@ All notable changes to peng are documented here. The format follows
   [docs/rust-compat-contract.md](docs/rust-compat-contract.md); a shared
   corpus, a Go-versus-Rust differential harness and blind acceptance
   tests check it against the Go engine.
+- Rust engine: `peng-migrate --stdin` reads migrations from standard
+  input as one JSON array (`[{"version", "name", "up", "down"}]`, the
+  shape of peng-node's `MigrationInput[]`; `up_b64` / `down_b64` for byte
+  bodies) instead of `--dir`, for apps that pack their migrations into an
+  archive (#17). Checksums equal those of the same files in a directory.
+  The Node shim accepts it too.
+- Rust engine progress events: `peng-migrate up --progress` writes one
+  JSON object per line on stderr (`lock_wait`, `lock_acquired`,
+  `migration_started`, `migration_applied`) and leaves stdout unchanged;
+  peng-node's `up` takes an `onProgress` callback with the same objects,
+  and the library has `Migrator::up_with_progress`
+  ([contract 1.1](docs/rust-compat-contract.md#11-progress-events)).
+- `peng-migrate` and the Go reference CLI (pengoracle) stop gracefully on
+  SIGTERM and SIGHUP as on SIGINT: the operation is cancelled, the JSON
+  result is written and the exit status is 1. Before, SIGTERM killed
+  `peng-migrate` with no output.
+- SQLite, Go and Rust engines: `-- peng:foreign_keys off-strict`
+  ([#12](https://github.com/2kims/peng/issues/12)). It runs like `off`
+  but fails the migration, rolling it back, if `PRAGMA
+  foreign_key_check` reports any row before commit, including orphans
+  that were already there. Its `fk_violation` entries carry a new
+  `existing_rows` field next to `new_rows` (which can then be 0); plain
+  `off` output is unchanged. Older engines reject `off-strict` as an
+  unknown directive value.
+- **Opt-in `up` guards** (SQLite, Go and Rust; [docs/rust-engine.md](docs/rust-engine.md#guards-for-install-and-upgrade-time)). Defaults are unchanged.
+  - `--require-dir` (`up`, `status`; `sqlite.WithRequireMigrations`,
+    Rust `require_migrations`, Node `requireMigrations`) fails with
+    `migrations_dir` when the migrations directory is missing or holds no
+    migrations, before the database file is created.
+  - `--newer error|warn` (`sqlite.WithNewer`) refuses or warns when an
+    applied version is above the highest migration file: new category
+    `newer_database`.
+  - `--checksum-changed error|warn` (`sqlite.WithChecksumChanged`) refuses
+    or warns when an applied migration's file changed (category `drift`
+    with the issues). Checksums cover exact bytes, so a CRLF rewrite
+    counts as a change.
+  - With `warn`, `up`'s JSON carries a `warnings` array
+    (`sqlite.WithWarnFunc` in Go).
+  - `--atomic` (`sqlite.WithAtomic`) applies every pending migration in
+    one transaction, so a failure applies nothing. It refuses a pending
+    `-- peng:foreign_keys off` or `off-strict` migration with the new
+    category `atomic_unsupported`. With `--progress`, every
+    `migration_applied` event comes after the one commit.
+  - `drift --exit-code` fails with category `drift` (exit 1) when drift
+    finds issues; `peng drift --json --exit-code` exits 1.
 - `peng.DialectFromDSN` infers the dialect from a connection string;
   `peng serve --live-dsn` uses it.
 - Library: new `peng/sqlite` package; `peng.SQLRunner`,
   `peng.Describer`, `peng.Scratcher` and `peng.BaselineWrapper`
   capability interfaces. `peng.Seed`, `SeedKind` and `DiscoverSeeds`
   moved to the root package; the `pg` names remain as aliases.
+- `squash create`, `squash plan` and `peng adopt` take `--version <v>`
+  to set the version of the generated migration (the squashed or adopted
+  baseline). It must be ASCII digits, unused, and sort above every
+  existing version in byte order: the files, and for `adopt` the rows the
+  database records, orphaned ones included. Without it peng generates a
+  UTC timestamp, as before. A project that keeps zero-padded counters
+  (`0001` … `0084`) passes `--version 0085` (#18;
+  [docs/migrations.md](docs/migrations.md#versions-of-generated-migrations)).
+- **Adopt a SQLite database that predates peng** (#8):
+  `peng-migrate adopt --dsn … --dir … (--from-user-version | --through <version>)`,
+  `adopt(options)` in `peng-node` and `sqlite.Provider.Adopt` in Go. For a
+  database another runner built, it records migrations as applied with
+  the checksums `up` records, without running them, so `up` applies only
+  the rest and drift works. `--through <version>` (a string in every API:
+  `through: '20260101120000'`, `AdoptOptions.Through`, `Adopt::Through`)
+  works with any version naming, timestamps included: it adopts every
+  migration that sorts at or below that version in byte order (the order
+  `up` uses), and the version must be exactly one of the migrations'.
+  `--from-user-version` is the counter shortcut: it adopts through the
+  migration whose counter is `PRAGMA user_version` = N, and needs counter
+  versions (a gapless 1..N sequence, byte order equal to numeric order:
+  zero-pad unpadded `1`..`12` to one width, N not beyond the highest).
+  It does nothing when the file is missing or empty (and does not create
+  it), when peng already has bookkeeping rows, or when N is 0, so an
+  installer can run `adopt && up` on every start. Refusals are category
+  `usage` (exit 2). The output lists `adopted` in the shape of `up`'s
+  `applied`.
 
 ### Changed
 
@@ -54,6 +133,7 @@ All notable changes to peng are documented here. The format follows
 
 ### Fixed
 
+- Docs: `docs/migrations.md` recommended `SELECT 'irreversible…'` for a down file that can't be reversed. That down succeeds and deletes the bookkeeping row while leaving the schema unchanged, and so does a `/* … */`-only down. The docs now recommend a down of only `--` line comments, which `down` refuses as `empty_migration` (#15).
 - SQLite foreign-keys-off checks beside a `TEMP` table: when a migration
   created a `TEMP` table with the same name as a main table, the check
   read that `TEMP` table's foreign keys or primary key instead of the main
