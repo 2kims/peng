@@ -47,6 +47,19 @@ func guardPolicy(flagName, v string) (sqlite.Policy, error) {
 	return 0, fmt.Errorf("--%s must be error or warn, not %q", flagName, v)
 }
 
+// validate checks the guard values, so a typo fails before the config is
+// loaded or the database opened.
+func (g *upGuards) validate() error {
+	if g.newer == nil {
+		return nil
+	}
+	if _, err := guardPolicy("newer", *g.newer); err != nil {
+		return err
+	}
+	_, err := guardPolicy("checksum-changed", *g.checksumChanged)
+	return err
+}
+
 // checkedByUp reports whether a guard that Up checks against the applied
 // rows (--newer, --checksum-changed) is set.
 func (g *upGuards) checkedByUp() bool {

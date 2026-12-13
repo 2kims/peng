@@ -117,3 +117,15 @@ func TestUp_InteractiveGuardsFireWithNothingPending(t *testing.T) {
 		t.Fatalf("interactive up --checksum-changed error on an edited file succeeded\n%s", out.String())
 	}
 }
+
+// A guard value typo fails before the config is loaded or the database
+// opened (here there is no config at all).
+func TestUp_GuardValueCheckedBeforeOpening(t *testing.T) {
+	withTempProject(t, "m")
+	for _, args := range [][]string{{"--newer", "eror"}, {"--checksum-changed", "nope"}} {
+		err := runUpTo(context.Background(), &bytes.Buffer{}, strings.NewReader(""), append([]string{"--json"}, args...))
+		if err == nil || !strings.Contains(err.Error(), "must be error or warn") {
+			t.Fatalf("up %v = %v, want the value refused first", args, err)
+		}
+	}
+}

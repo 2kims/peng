@@ -57,6 +57,9 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := guards.validate(); err != nil {
+		return err
+	}
 
 	skipInteractive := *asJSON || *noPreview
 	if *useDiff && skipInteractive {
