@@ -177,6 +177,10 @@ test('the shim reads migrations from --stdin as peng-migrate does', async t => {
     assert.equal(u.code, 2, u.stdout)
     assert.equal(JSON.parse(u.stdout).error.message, 'missing required flag: one of --dir or --stdin')
   }
+  // adopt takes no --stdin, so its message names --dir only, as peng-migrate's.
+  const a = await shim(['adopt', '--dsn', dsn, '--from-user-version'])
+  assert.equal(a.code, 2, a.stdout)
+  assert.equal(JSON.parse(a.stdout).error.message, 'missing required flag --dir')
 
   const fresh = path.join(base, 'fresh', 'db')
   for (const [bad, want] of [
@@ -186,7 +190,10 @@ test('the shim reads migrations from --stdin as peng-migrate does', async t => {
     ['[1]', 'migrations on stdin: [0] must be an object'],
     ['[{"version":"1","name":"a","up":"x"}]', 'migrations on stdin: [0]: give exactly one of "down" and "down_b64"'],
     ['[{"version":"1","name":"a","up":"x","down_b64":"!"}]', 'migrations on stdin: [0]: "down_b64" is not valid base64 (standard alphabet, padded)'],
-    ['[{"version":"1","name":"a","up":"x","down":"y","z":1}]', 'migrations on stdin: [0]: unknown field "z"']
+    ['[{"version":"1","name":"a","up":"x","down":"y","z":1}]', 'migrations on stdin: [0]: unknown field "z"'],
+    // As serde_json: a leading BOM and a lone surrogate escape are refused.
+    [Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('[{"version":"1","name":"a","up":"x","down":"y"}]')]), 'parse migrations from stdin: '],
+    ['[{"version":"1","name":"a","up":"SELECT 1; -- \\ud800","down":"y"}]', 'parse migrations from stdin: lone surrogate']
   ]) {
     const f = await shim(['up', '--dsn', fresh, '--stdin'], bad)
     assert.equal(f.code, 1, f.stdout)

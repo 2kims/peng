@@ -78,7 +78,7 @@ function parseFlags (command, args) {
   }
   for (const r of REQUIRED[command]) {
     if (r === 'dir' && 'stdin' in flags) continue
-    if (r === 'dir' && !(r in flags)) fail(command, 'missing required flag: one of --dir or --stdin', 2)
+    if (r === 'dir' && !(r in flags) && allowed.includes('stdin')) fail(command, 'missing required flag: one of --dir or --stdin', 2)
     if (!(r in flags)) fail(command, `missing required flag --${r}`, 2)
   }
   if ('out-of-order' in flags && !['error', 'warn'].includes(flags['out-of-order'])) {
@@ -105,11 +105,20 @@ function stdinMigrations () {
   const bad = message => { throw new StdinError(message) }
   let doc
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(require('node:fs').readFileSync(0))
+    // ignoreBOM keeps a leading BOM in the text, so JSON.parse refuses it
+    // as serde_json does.
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(require('node:fs').readFileSync(0))
     doc = JSON.parse(text)
   } catch (e) {
     bad(`parse migrations from stdin: ${e.message}`)
   }
+  // serde_json refuses a \u escape that leaves a lone surrogate;
+  // JSON.parse keeps it (and Buffer.from would turn it into U+FFFD).
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+  const wellFormed = v => typeof v === 'string'
+    ? !lone.test(v)
+    : v === null || typeof v !== 'object' || Object.entries(v).every(([k, x]) => wellFormed(k) && wellFormed(x))
+  if (!wellFormed(doc)) bad('parse migrations from stdin: lone surrogate in a string escape')
   if (!Array.isArray(doc)) {
     bad('migrations on stdin must be a JSON array of {"version", "name", "up" or "up_b64", "down" or "down_b64"}')
   }
