@@ -1,0 +1,85 @@
+name: peng-lint
+
+# peng-lint is its own Cargo project (peng-lint/), with its own toolchain
+# pin; see docs/peng-lint-plan-WIP.md section 2.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'peng-lint/**'
+      - '.github/workflows/peng-lint.yml'
+  pull_request:
+    paths:
+      - 'peng-lint/**'
+      - '.github/workflows/peng-lint.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: peng-lint
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (pinned by peng-lint/rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: peng-lint
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # The differential test compares every Postgres finding with the
+      # squawk CLI of the version pinned in Cargo.toml, so a Renovate bump
+      # of squawk-linter brings the matching CLI with it.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Install squawk at the pinned version
+        run: |
+          v=$(sed -n 's/^squawk-linter = "=\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$v"
+          npm install -g "squawk-cli@$v"
+          squawk --version | grep -F "$v"
+      - name: Test (squawk differential required)
+        env:
+          PENG_LINT_REQUIRE_SQUAWK: '1'
+        run: cargo test --locked
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,    target: x86_64-unknown-linux-gnu,  test: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, test: true }
+          - { os: macos-14,         target: aarch64-apple-darwin,      test: true }
+          - { os: macos-14,         target: x86_64-apple-darwin,       test: false }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    test: true }
+          - { os: windows-11-arm,   target: aarch64-pc-windows-msvc,   test: true }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (pinned by peng-lint/rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: peng-lint
+          key: ${{ matrix.target }}
+      # Native targets run the whole suite (paths, --since and stdin behave
+      # differently on Windows); the differential test skips without squawk.
+      - if: matrix.test
+        run: cargo test --locked
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Size
+        run: |
+          bin=target/${{ matrix.target }}/release/peng-lint
+          [ -f "$bin.exe" ] && bin=$bin.exe
+          size=$(wc -c < "$bin" | tr -d ' ')
+          echo "peng-lint ${{ matrix.target }}: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"

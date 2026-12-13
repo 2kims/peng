@@ -1,0 +1,551 @@
+//! End-to-end tests of the peng-lint binary: exit codes, dialect and config
+//! resolution, inputs, --since and reporters.
+
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+const BIN: &str = env!("CARGO_BIN_EXE_peng-lint");
+const BAD: &str = "CREATE INDEX users_email_idx ON users (email);\n";
+const GOOD: &str = "SELECT 1;\n";
+
+fn cmd(dir: &Path) -> Command {
+    let mut c = Command::new(BIN);
+    c.current_dir(dir)
+        .env_remove("GITHUB_ACTIONS")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null());
+    c
+}
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    cmd(dir).args(args).output().unwrap()
+}
+
+fn code(o: &Output) -> i32 {
+    o.status.code().unwrap()
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+fn write(dir: &Path, rel: &str, body: &str) {
+    let p = dir.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, body).unwrap();
+}
+
+fn json(o: &Output) -> serde_json::Value {
+    serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", stdout(o)))
+}
+
+fn rules(v: &serde_json::Value) -> Vec<String> {
+    v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn dialect_is_required_outside_a_config() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "m.sql", BAD);
+    let o = run(t.path(), &["m.sql"]);
+    assert_eq!(code(&o), 2, "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("set --dialect postgres|sqlite"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn exit_codes() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "bad.sql", BAD);
+    write(t.path(), "good.sql", GOOD);
+    let o = run(t.path(), &["--dialect", "postgres", "bad.sql"]);
+    assert_eq!(code(&o), 1, "{}", stdout(&o));
+    assert!(stdout(&o).contains("require-concurrent-index-creation"));
+    let o = run(t.path(), &["--dialect", "postgres", "good.sql"]);
+    assert_eq!(code(&o), 0, "{}", stdout(&o));
+    assert!(
+        stdout(&o).contains("No issues found (checked 1 file)"),
+        "{}",
+        stdout(&o)
+    );
+}
+
+#[test]
+fn squawk_config_means_postgres_and_is_honored() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "db/m.sql", BAD);
+    write(
+        t.path(),
+        ".squawk.toml",
+        "excluded_rules = [\"require-concurrent-index-creation\", \"prefer-robust-stmts\", \"require-timeout-settings\"]\n",
+    );
+    let sub = t.path().join("db");
+    let o = run(&sub, &["m.sql"]);
+    assert_eq!(code(&o), 0, "{}{}", stdout(&o), stderr(&o));
+}
+
+#[test]
+fn peng_lint_config_and_cli_precedence() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "m.sql", BAD);
+    write(
+        t.path(),
+        ".peng-lint.toml",
+        "dialect = \"postgres\"\nexcluded_rules = [\"require-concurrent-index-creation\"]\n",
+    );
+    let v = json(&run(t.path(), &["--reporter", "json", "m.sql"]));
+    assert!(!rules(&v).contains(&"require-concurrent-index-creation".into()));
+    // --exclude replaces the file's list.
+    let v = json(&run(
+        t.path(),
+        &[
+            "--reporter",
+            "json",
+            "--exclude",
+            "prefer-robust-stmts",
+            "m.sql",
+        ],
+    ));
+    let r = rules(&v);
+    assert!(
+        r.contains(&"require-concurrent-index-creation".into()),
+        "{r:?}"
+    );
+    assert!(!r.contains(&"prefer-robust-stmts".into()), "{r:?}");
+}
+
+#[test]
+fn bad_config_and_sqlite_exit_2() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "m.sql", GOOD);
+    write(
+        t.path(),
+        ".peng-lint.toml",
+        "dialect = \"postgres\"\nnot_a_key = 1\n",
+    );
+    let o = run(t.path(), &["m.sql"]);
+    assert_eq!(code(&o), 2);
+    assert!(stderr(&o).contains("not_a_key"), "{}", stderr(&o));
+    write(t.path(), ".peng-lint.toml", "dialect = \"sqlite\"\n");
+    let o = run(t.path(), &["m.sql"]);
+    assert_eq!(code(&o), 2);
+    assert!(
+        stderr(&o).contains("SQLite support is not available yet"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn unknown_rule_flag_is_a_usage_error() {
+    let t = tempfile::tempdir().unwrap();
+    let o = run(
+        t.path(),
+        &["--dialect", "postgres", "--exclude", "nope", "x.sql"],
+    );
+    assert_eq!(code(&o), 2);
+    assert!(stderr(&o).contains("unknown rule"), "{}", stderr(&o));
+}
+
+#[test]
+fn unmatched_and_missing_paths() {
+    let t = tempfile::tempdir().unwrap();
+    let o = run(t.path(), &["--dialect", "postgres", "missing/*.sql"]);
+    assert_eq!(code(&o), 2);
+    assert!(stderr(&o).contains("no files match"), "{}", stderr(&o));
+    let o = run(
+        t.path(),
+        &[
+            "--dialect",
+            "postgres",
+            "--no-error-on-unmatched-pattern",
+            "missing/*.sql",
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let o = run(t.path(), &["--dialect", "postgres"]);
+    assert_eq!(code(&o), 2);
+    assert!(stderr(&o).contains("no paths given"), "{}", stderr(&o));
+}
+
+#[test]
+fn stdin_input() {
+    let t = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["--dialect", "postgres", "--reporter", "json", "-"],
+        vec![
+            "--dialect",
+            "postgres",
+            "--reporter",
+            "json",
+            "--stdin-filepath",
+            "db/x.sql",
+        ],
+    ] {
+        let mut child = cmd(t.path())
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(BAD.as_bytes())
+            .unwrap();
+        let o = child.wait_with_output().unwrap();
+        assert_eq!(code(&o), 1);
+        let v = json(&o);
+        let want = if args.contains(&"-") {
+            "stdin"
+        } else {
+            "db/x.sql"
+        };
+        assert_eq!(v["violations"][0]["file"], want);
+    }
+}
+
+#[test]
+fn bom_is_not_a_column() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "m.sql", &format!("\u{feff}{BAD}"));
+    let v = json(&run(
+        t.path(),
+        &["--dialect", "postgres", "--reporter", "json", "m.sql"],
+    ));
+    let f = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == "require-concurrent-index-creation")
+        .unwrap()
+        .clone();
+    // Lines and columns ignore the BOM; offsets are into the file on disk.
+    assert_eq!(
+        (
+            f["line"].as_u64(),
+            f["column"].as_u64(),
+            f["offset"].as_u64()
+        ),
+        (Some(1), Some(1), Some(3))
+    );
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let o = Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
+#[test]
+fn since_lints_only_new_and_changed_files() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    write(d, "m/001_old.sql", BAD);
+    write(d, "m/002_edited.sql", GOOD);
+    write(d, "m/003_deleted.sql", GOOD);
+    git(d, &["add", "."]);
+    git(d, &["commit", "-q", "-m", "base"]);
+    git(d, &["checkout", "-q", "-b", "feature"]);
+    write(d, "m/004_committed.sql", BAD);
+    git(d, &["add", "."]);
+    git(d, &["commit", "-q", "-m", "new"]);
+    write(d, "m/002_edited.sql", BAD);
+    std::fs::remove_file(d.join("m/003_deleted.sql")).unwrap();
+    write(d, "m/005_untracked.sql", BAD);
+    write(d, ".gitignore", "m/006_ignored.sql\n");
+    write(d, "m/006_ignored.sql", BAD);
+
+    let o = run(
+        d,
+        &[
+            "--dialect",
+            "postgres",
+            "--reporter",
+            "json",
+            "--since",
+            "main",
+            "m",
+        ],
+    );
+    let v = json(&o);
+    assert_eq!(v["summary"]["files_checked"], 3, "{}", stdout(&o));
+    let mut files: Vec<String> = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["file"].as_str().unwrap().to_owned())
+        .collect();
+    files.sort();
+    files.dedup();
+    assert_eq!(
+        files,
+        [
+            "m/002_edited.sql",
+            "m/004_committed.sql",
+            "m/005_untracked.sql"
+        ]
+    );
+
+    // Nothing changed relative to HEAD's own branch point: no files, exit 0.
+    git(d, &["add", "."]);
+    git(d, &["commit", "-q", "-m", "rest"]);
+    let o = run(d, &["--dialect", "postgres", "--since", "HEAD", "m"]);
+    assert_eq!(code(&o), 0, "{}{}", stdout(&o), stderr(&o));
+
+    let o = run(d, &["--dialect", "postgres", "--since", "no-such-ref", "m"]);
+    assert_eq!(code(&o), 2);
+    assert!(stderr(&o).contains("fetch-depth"), "{}", stderr(&o));
+}
+
+#[test]
+fn github_annotations_in_actions() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "m.sql", BAD);
+    let o = cmd(t.path())
+        .env("GITHUB_ACTIONS", "true")
+        .args(["--dialect", "postgres", "m.sql"])
+        .output()
+        .unwrap();
+    assert!(
+        stdout(&o).contains("::warning file=m.sql,line=1,col=1,"),
+        "{}",
+        stdout(&o)
+    );
+    let o = cmd(t.path())
+        .env("GITHUB_ACTIONS", "true")
+        .env("SQUAWK_DISABLE_GITHUB_ANNOTATIONS", "1")
+        .args(["--dialect", "postgres", "m.sql"])
+        .output()
+        .unwrap();
+    assert!(!stdout(&o).contains("::warning"), "{}", stdout(&o));
+    // Other reporters never get annotations mixed in.
+    let o = cmd(t.path())
+        .env("GITHUB_ACTIONS", "true")
+        .args(["--dialect", "postgres", "--reporter", "json", "m.sql"])
+        .output()
+        .unwrap();
+    json(&o);
+}
+
+#[test]
+fn every_reporter_runs() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "m.sql", BAD);
+    for r in ["tty", "gcc", "json", "github", "gitlab", "sarif"] {
+        let o = run(
+            t.path(),
+            &["--dialect", "postgres", "--reporter", r, "m.sql"],
+        );
+        assert_eq!(code(&o), 1, "{r}: {}", stderr(&o));
+        assert!(
+            stdout(&o).contains("require-concurrent-index-creation"),
+            "{r}: {}",
+            stdout(&o)
+        );
+        if matches!(r, "json" | "gitlab" | "sarif") {
+            let _: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        }
+    }
+}
+
+#[test]
+fn list_rules_and_explain() {
+    let t = tempfile::tempdir().unwrap();
+    let o = run(t.path(), &["--list-rules"]);
+    assert_eq!(code(&o), 0);
+    let s = stdout(&o);
+    assert!(
+        s.lines().any(|l| l == "require-concurrent-index-creation"),
+        "{s}"
+    );
+    assert!(s.lines().any(|l| l.ends_with("(opt-in)")), "{s}");
+    let o = run(t.path(), &["--explain", "ban-drop-column"]);
+    assert_eq!(code(&o), 0);
+    assert!(stdout(&o).contains("https://squawkhq.com/docs/ban-drop-column"));
+    let o = run(t.path(), &["--explain", "nope"]);
+    assert_eq!(code(&o), 2);
+}
+
+#[test]
+fn version_names_squawk() {
+    let o = run(Path::new("."), &["--version"]);
+    assert_eq!(code(&o), 0);
+    assert!(stdout(&o).contains("(squawk-linter 2."), "{}", stdout(&o));
+}
+
+#[test]
+fn excluding_every_file_is_an_error() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "db/m.sql", BAD);
+    let o = run(
+        t.path(),
+        &["--dialect", "postgres", "--exclude-path", "db/*", "db"],
+    );
+    assert_eq!(code(&o), 2, "{}", stdout(&o));
+    assert!(stderr(&o).contains("excluded"), "{}", stderr(&o));
+}
+
+#[test]
+fn literal_path_with_glob_characters() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "db/[draft] x.sql", BAD);
+    let o = run(t.path(), &["--dialect", "postgres", "db/[draft] x.sql"]);
+    assert_eq!(code(&o), 1, "{}", stderr(&o));
+}
+
+#[test]
+fn same_file_twice_is_linted_once() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "db/m.sql", BAD);
+    let v = json(&run(
+        t.path(),
+        &[
+            "--dialect",
+            "postgres",
+            "--reporter",
+            "json",
+            "db/m.sql",
+            "./db/m.sql",
+        ],
+    ));
+    assert_eq!(v["summary"]["files_checked"], 1);
+}
+
+#[test]
+fn reporter_and_dialect_ignore_case() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "m.sql", BAD);
+    let o = run(
+        t.path(),
+        &["--dialect", "Postgres", "--reporter", "Json", "m.sql"],
+    );
+    assert_eq!(code(&o), 1, "{}", stderr(&o));
+    json(&o);
+}
+
+#[test]
+fn closed_pipe_keeps_the_findings_exit_code() {
+    let t = tempfile::tempdir().unwrap();
+    // Enough output to overflow the pipe buffer once the reader is gone.
+    write(t.path(), "m.sql", &BAD.repeat(5000));
+    let mut child = cmd(t.path())
+        .args(["--dialect", "postgres", "--reporter", "gcc", "m.sql"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(code(&o), 1, "{}", stderr(&o));
+    assert!(stderr(&o).is_empty(), "{}", stderr(&o));
+}
+
+#[test]
+fn since_from_outside_the_repository() {
+    let t = tempfile::tempdir().unwrap();
+    let repo = t.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    write(&repo, "db/001.sql", GOOD);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "base"]);
+    write(&repo, "db/002.sql", BAD);
+    let o = run(
+        t.path(),
+        &[
+            "--dialect",
+            "postgres",
+            "--reporter",
+            "json",
+            "--since",
+            "main",
+            "repo/db",
+        ],
+    );
+    assert_eq!(code(&o), 1, "{}", stderr(&o));
+    assert_eq!(json(&o)["summary"]["files_checked"], 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn since_includes_type_changes() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    write(d, "db/001.sql", GOOD);
+    write(d, "lib/new.sql", BAD);
+    git(d, &["add", "."]);
+    git(d, &["commit", "-q", "-m", "base"]);
+    std::fs::remove_file(d.join("db/001.sql")).unwrap();
+    std::os::unix::fs::symlink("../lib/new.sql", d.join("db/001.sql")).unwrap();
+    let o = run(
+        d,
+        &[
+            "--dialect",
+            "postgres",
+            "--reporter",
+            "json",
+            "--since",
+            "main",
+            "db",
+        ],
+    );
+    assert_eq!(code(&o), 1, "{}{}", stdout(&o), stderr(&o));
+}
+
+#[test]
+fn unused_ignore_is_explained_not_listed() {
+    let t = tempfile::tempdir().unwrap();
+    let o = run(t.path(), &["--list-rules"]);
+    assert!(
+        !stdout(&o).lines().any(|l| l.starts_with("unused-ignore")),
+        "{}",
+        stdout(&o)
+    );
+    let o = run(t.path(), &["--explain", "unused-ignore"]);
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    // Every listed rule can be explained and excluded.
+    let listed = stdout(&run(t.path(), &["--list-rules"]));
+    write(t.path(), "m.sql", GOOD);
+    for line in listed.lines() {
+        let rule = line.split_whitespace().next().unwrap();
+        let o = run(t.path(), &["--explain", rule]);
+        assert_eq!(code(&o), 0, "--explain {rule}: {}", stderr(&o));
+        let o = run(
+            t.path(),
+            &["--dialect", "postgres", "--exclude", rule, "m.sql"],
+        );
+        assert_eq!(code(&o), 0, "--exclude {rule}: {}", stderr(&o));
+    }
+}
