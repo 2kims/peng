@@ -136,6 +136,22 @@ pub const OWN: &[OwnRule] = &[
         "a query (--sqlc) that does not prepare against the schema the migrations build",
     ),
     rule(
+        "sqlite-query-unindexed-lookup",
+        false,
+        true,
+        false,
+        true,
+        "a query (--sqlc) that looks rows up by a parameter on a column no index starts with, so it scans the table",
+    ),
+    rule(
+        "sqlite-query-unbounded-write",
+        false,
+        true,
+        false,
+        true,
+        "a query (--sqlc) that updates or deletes every row: no WHERE clause",
+    ),
+    rule(
         "sqlite-requires-version",
         false,
         true,

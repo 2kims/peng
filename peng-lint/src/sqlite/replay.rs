@@ -22,6 +22,16 @@ use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 /// million instructions: far more than any schema migration needs.
 const STEP_BUDGET: u64 = 200_000;
 
+/// What the query rules need to know about a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableInfo {
+    /// Lower-cased column names.
+    pub columns: Vec<String>,
+    /// Lower-cased columns an index (not partial) or the primary key
+    /// starts with: a lookup on one of them does not scan the table.
+    pub leading: Vec<String>,
+}
+
 pub struct Replay {
     conn: Connection,
     ticks: Arc<AtomicU64>,
@@ -133,6 +143,68 @@ impl Replay {
         st.query_map([table], |r| r.get::<_, String>(0))
             .map(|rows| rows.filter_map(Result::ok).collect())
             .unwrap_or_default()
+    }
+
+    /// SQLite's query plan for `sql` (the detail column of EXPLAIN QUERY
+    /// PLAN), with its parameters unbound; `None` if it does not prepare.
+    pub fn query_plan(&self, sql: &str) -> Option<Vec<String>> {
+        self.ticks.store(0, Ordering::Relaxed);
+        let mut st = self
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .ok()?;
+        let mut rows = st.raw_query();
+        let mut out = Vec::new();
+        while let Ok(Some(row)) = rows.next() {
+            out.push(row.get::<_, String>(3).ok()?);
+        }
+        Some(out)
+    }
+
+    /// `table`'s columns, and the columns some index (not a partial one)
+    /// or the primary key starts with, lower-cased. `None` for anything but
+    /// an ordinary table: a view, a virtual table, a CTE.
+    pub fn table_info(&self, table: &str) -> Option<TableInfo> {
+        self.ticks.store(0, Ordering::Relaxed);
+        let ordinary: bool = self
+            .conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE \
+                 AND sql NOT LIKE 'CREATE VIRTUAL%'",
+                [table],
+                |r| r.get::<_, i64>(0),
+            )
+            .ok()?
+            > 0;
+        if !ordinary {
+            return None;
+        }
+        let list = |sql: &str, arg: &str| -> Vec<String> {
+            let Ok(mut st) = self.conn.prepare(sql) else {
+                return Vec::new();
+            };
+            st.query_map([arg], |r| r.get::<_, Option<String>>(0))
+                .map(|rows| {
+                    rows.filter_map(Result::ok)
+                        .flatten()
+                        .map(|s| s.to_lowercase())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let columns = list("SELECT name FROM pragma_table_info(?1)", table);
+        let mut leading: Vec<String> =
+            list("SELECT name FROM pragma_table_info(?1) WHERE pk = 1", table);
+        for index in list(
+            "SELECT name FROM pragma_index_list(?1) WHERE partial = 0",
+            table,
+        ) {
+            leading.extend(list(
+                "SELECT name FROM pragma_index_info(?1) WHERE seqno = 0",
+                &index,
+            ));
+        }
+        Some(TableInfo { columns, leading })
     }
 
     /// The foreign keys of `table` whose child columns are not the leading

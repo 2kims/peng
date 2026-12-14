@@ -318,6 +318,8 @@ reported.
 | [sqlite-bound-parameter](lint/rules/sqlite-bound-parameter.md) | `?`, `:name`, `@name`, `$name` |
 | [sqlite-foreign-key-without-index](lint/rules/sqlite-foreign-key-without-index.md) | a foreign key whose child columns have no index |
 | [sqlite-query-fails](lint/rules/sqlite-query-fails.md) | a query (`--sqlc`) that does not prepare against the schema |
+| [sqlite-query-unindexed-lookup](lint/rules/sqlite-query-unindexed-lookup.md) (opt-in) | a query that scans a table to find rows by a parameter |
+| [sqlite-query-unbounded-write](lint/rules/sqlite-query-unbounded-write.md) (opt-in) | an `UPDATE`/`DELETE` query with no `WHERE` |
 | [sqlite-requires-version](lint/rules/sqlite-requires-version.md) | syntax newer than `sqlite_version` |
 | [prefer-strict-tables](lint/rules/prefer-strict-tables.md) (opt-in) | `CREATE TABLE` without `STRICT` |
 | [prefer-without-autoincrement](lint/rules/prefer-without-autoincrement.md) (opt-in) | `AUTOINCREMENT` |
