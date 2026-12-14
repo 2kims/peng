@@ -60,6 +60,9 @@ impl std::fmt::Display for Version {
 
 #[derive(Debug)]
 pub struct Input<'a> {
+    /// Added in the change being linted (`--since`): tables it creates are
+    /// new, so later files of the change may alter them freely.
+    pub new_in_change: bool,
     pub name: &'a str,
     pub source: &'a str,
     /// Report findings for this file (false: replay it as context only).
@@ -108,13 +111,18 @@ pub fn lint_with_queries(
     // order: checked against the final schema below.
     let mut watches: Vec<((usize, usize), usize, FkWatch)> = Vec::new();
     let mut renames: Vec<((usize, usize), String, String)> = Vec::new();
+    // Tables created by files new in the change, as of the current file.
+    let mut new_tables: HashSet<String> = HashSet::new();
     for (k, i) in replay_order(inputs).into_iter().enumerate() {
         let input = &inputs[i];
-        let mut file = FileLint::new(input, settings);
+        let mut file = FileLint::new(input, settings, &new_tables);
         for (range, down) in sections(input.name, input.source) {
             file.run_part(range, down, &mut replay, warn);
         }
-        let (findings, w, r) = file.finish();
+        let (findings, w, r, created) = file.finish();
+        if let Some(created) = created {
+            new_tables = created;
+        }
         out[i] = findings;
         watches.extend(w.into_iter().map(|w| ((k, w.start), i, w)));
         renames.extend(r.into_iter().map(|(at, from, to)| ((k, at), from, to)));
@@ -294,9 +302,10 @@ struct FileLint<'a, 's> {
     ignores: Ignores,
     assume_tx: bool,
     findings: Vec<Finding>,
-    /// Lower-cased names of tables some `ALTER TABLE … RENAME TO` in this
-    /// file renames a table to: a DROP of one of them is a rebuild.
-    rename_targets: HashSet<String>,
+    /// `ALTER TABLE … RENAME TO` in this file: (statement start,
+    /// lower-cased new name). A DROP of a table that a later statement
+    /// renames another table to is a rebuild.
+    rename_targets: Vec<(usize, String)>,
     dropped: HashSet<String>,
     fk_off_by_directive: bool,
     fk_off_by_pragma: bool,
@@ -306,7 +315,25 @@ struct FileLint<'a, 's> {
     fk_watch: Vec<FkWatch>,
     /// `(statement start, from, to)` of each `ALTER TABLE … RENAME TO`.
     renames: Vec<(usize, String, String)>,
+    /// Lower-cased tables that have never shipped: created earlier in this
+    /// file, or in an earlier file new in the change.
+    new_tables: HashSet<String>,
+    /// The current statement alters or drops one of `new_tables`.
+    on_new_table: bool,
 }
+
+/// Rules about changes that break running code or existing rows: none
+/// applies to a table that has never shipped (squawk exempts tables
+/// created in the same file; with `--since`, peng-lint also knows which
+/// files are new).
+const NEW_TABLE_EXEMPT: &[&str] = &[
+    "renaming-table",
+    "renaming-column",
+    "ban-drop-column",
+    "ban-drop-table",
+    "sqlite-add-column-not-null-without-default",
+    "sqlite-add-column-non-constant-default",
+];
 
 /// Where a file adds foreign keys: a created table (all its keys) or an
 /// added column (the keys on it), and the statement to report and fix at.
@@ -320,7 +347,7 @@ struct FkWatch {
 }
 
 impl<'a, 's> FileLint<'a, 's> {
-    fn new(input: &'a Input<'a>, settings: &'s Settings) -> Self {
+    fn new(input: &'a Input<'a>, settings: &'s Settings, new_tables: &HashSet<String>) -> Self {
         let src = input.source;
         let index = LineIndex::new(src);
         let lexed = lex::lex(src);
@@ -331,12 +358,12 @@ impl<'a, 's> FileLint<'a, 's> {
             .collect();
         let ignores = Ignores::new(src, &index, &comments);
         let assume_tx = input.assume_in_transaction && !ignores.disable_assume_in_transaction;
-        let mut rename_targets = HashSet::new();
+        let mut rename_targets = Vec::new();
         for s in &lexed.statements {
             if let Some(alter) = alter_table(src, s)
                 && let AlterOp::RenameTable { to, .. } = alter.op
             {
-                rename_targets.insert(to.to_lowercase());
+                rename_targets.push((s.start, to.to_lowercase()));
             }
         }
         let peng_directive = input.peng
@@ -366,6 +393,8 @@ impl<'a, 's> FileLint<'a, 's> {
             replay_failed: false,
             fk_watch: Vec::new(),
             renames: Vec::new(),
+            new_tables: new_tables.clone(),
+            on_new_table: false,
         }
     }
 
@@ -397,6 +426,9 @@ impl<'a, 's> FileLint<'a, 's> {
         help: Option<String>,
     ) -> bool {
         if !self.input.lint || (rule != "syntax-error" && !self.settings.selection.on(rule)) {
+            return false;
+        }
+        if self.on_new_table && NEW_TABLE_EXEMPT.contains(&rule) {
             return false;
         }
         let f = Finding {
@@ -456,13 +488,24 @@ impl<'a, 's> FileLint<'a, 's> {
     /// The file's findings, the foreign keys it adds (none when it is
     /// context, or its replay failed), and its table renames.
     #[allow(clippy::type_complexity)]
-    fn finish(mut self) -> (Vec<Finding>, Vec<FkWatch>, Vec<(usize, String, String)>) {
+    fn finish(
+        mut self,
+    ) -> (
+        Vec<Finding>,
+        Vec<FkWatch>,
+        Vec<(usize, String, String)>,
+        Option<HashSet<String>>,
+    ) {
         let watches = if self.input.lint && !self.replay_failed {
             std::mem::take(&mut self.fk_watch)
         } else {
             Vec::new()
         };
         let renames = std::mem::take(&mut self.renames);
+        let new_tables = self
+            .input
+            .new_in_change
+            .then(|| std::mem::take(&mut self.new_tables));
         let ignores = std::mem::take(&mut self.ignores);
         let mut f: Vec<Finding> = self
             .findings
@@ -473,7 +516,7 @@ impl<'a, 's> FileLint<'a, 's> {
             f.extend(ignores.unknown);
         }
         f.sort_by_key(|f| (f.start, f.end));
-        (f, watches, renames)
+        (f, watches, renames, new_tables)
     }
 
     // ── token rules ─────────────────────────────────────────────────
@@ -504,6 +547,8 @@ impl<'a, 's> FileLint<'a, 's> {
         }
         let Some(first) = s.toks.first() else { return };
         let kw = first.text(src).to_ascii_uppercase();
+        self.on_new_table =
+            statement_table(src, s).is_some_and(|t| self.new_tables.contains(&t.to_lowercase()));
         match kw.as_str() {
             "BEGIN" | "COMMIT" | "END" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" if self.assume_tx => {
                 self.add(
@@ -553,6 +598,42 @@ impl<'a, 's> FileLint<'a, 's> {
         self.check_versions(s);
         if self.input.peng {
             self.check_engine_validator(s);
+        }
+        self.on_new_table = false;
+        self.track_new_tables(s);
+    }
+
+    /// Keeps `new_tables` current after a statement: CREATE TABLE adds the
+    /// table, DROP TABLE removes it, and RENAME moves it, except onto the
+    /// name of a table this file dropped (a rebuild: the old rows are in
+    /// it, so it is not new).
+    fn track_new_tables(&mut self, s: &Statement) {
+        let src = self.src;
+        if s.kw(src, 0, "CREATE") {
+            let mut i = 1;
+            if s.kw(src, i, "TEMP") || s.kw(src, i, "TEMPORARY") {
+                i += 1;
+            }
+            if !s.kw(src, i, "TABLE") {
+                return;
+            }
+            i += 1;
+            if s.kw(src, i, "IF") && s.kw(src, i + 1, "NOT") && s.kw(src, i + 2, "EXISTS") {
+                i += 3;
+            }
+            if let Some((t, _)) = qualified_name(src, &s.toks, i) {
+                self.new_tables.insert(t.to_lowercase());
+            }
+        } else if s.kw(src, 0, "DROP") && s.kw(src, 1, "TABLE") {
+            if let Some(t) = statement_table(src, s) {
+                self.new_tables.remove(&t.to_lowercase());
+            }
+        } else if let Some(alter) = alter_table(src, s)
+            && let AlterOp::RenameTable { to } = &alter.op
+            && self.new_tables.remove(&alter.table.to_lowercase())
+            && !self.dropped.contains(&to.to_lowercase())
+        {
+            self.new_tables.insert(to.to_lowercase());
         }
     }
 
@@ -700,7 +781,11 @@ impl<'a, 's> FileLint<'a, 's> {
         };
         let lower = table.to_lowercase();
         self.dropped.insert(lower.clone());
-        if !self.rename_targets.contains(&lower) {
+        let rebuild = self
+            .rename_targets
+            .iter()
+            .any(|(at, to)| *at > s.start && *to == lower);
+        if !rebuild {
             self.warn_at(
                 "ban-drop-table",
                 &s.toks,
@@ -1128,6 +1213,22 @@ fn fk_findings(
                 .map(move |f| (i, f))
         })
         .collect()
+}
+
+/// The table an `ALTER TABLE` or `DROP TABLE` statement changes.
+fn statement_table(src: &str, s: &Statement) -> Option<String> {
+    if let Some(alter) = alter_table(src, s) {
+        return Some(alter.table);
+    }
+    if s.kw(src, 0, "DROP") && s.kw(src, 1, "TABLE") {
+        let i = if s.kw(src, 2, "IF") && s.kw(src, 3, "EXISTS") {
+            4
+        } else {
+            2
+        };
+        return qualified_name(src, &s.toks, i).map(|(t, _)| t);
+    }
+    None
 }
 
 /// `name` as an SQL identifier: bare when it is a plain word, else quoted.

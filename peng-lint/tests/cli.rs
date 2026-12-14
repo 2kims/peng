@@ -1027,3 +1027,100 @@ fn sqlc_errors() {
     let o = run(d, &["--sqlc", "sqlc.yaml", "x.sql"]);
     assert_eq!(code(&o), 2, "--sqlc conflicts with paths");
 }
+
+#[test]
+fn since_knows_tables_new_in_the_change() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    write(
+        d,
+        "m/001_old.sql",
+        "CREATE TABLE old (id INTEGER PRIMARY KEY, a TEXT);\n",
+    );
+    git(d, &["add", "."]);
+    git(d, &["commit", "-q", "-m", "base"]);
+    git(d, &["checkout", "-q", "-b", "feature"]);
+    // Two new migrations: the first creates `reports`, the second changes
+    // it and `old`. Only the changes to `old`, which has shipped, count.
+    write(
+        d,
+        "m/002_reports.sql",
+        "CREATE TABLE reports (id INTEGER PRIMARY KEY, title TEXT);\n",
+    );
+    git(d, &["add", "."]);
+    git(d, &["commit", "-q", "-m", "reports"]);
+    write(
+        d,
+        "m/003_changes.sql",
+        "ALTER TABLE reports RENAME COLUMN title TO name;\nALTER TABLE old RENAME COLUMN a TO b;\nALTER TABLE reports ADD COLUMN n TEXT NOT NULL;\n",
+    );
+    let v = json(&run(
+        d,
+        &[
+            "--dialect",
+            "sqlite",
+            "--reporter",
+            "json",
+            "--since",
+            "main",
+            "m",
+        ],
+    ));
+    let got: Vec<(String, u64)> = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["rule"].as_str().unwrap().to_owned(),
+                f["line"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(got, [("renaming-column".to_owned(), 2)], "{v}");
+    // Without --since nothing is known to be new: all three are reported.
+    let v = json(&run(
+        d,
+        &[
+            "--dialect",
+            "sqlite",
+            "--reporter",
+            "json",
+            "m/003_changes.sql",
+            "m/002_reports.sql",
+            "m/001_old.sql",
+        ],
+    ));
+    assert_eq!(v["summary"]["violations"], 3, "{v}");
+    // A modified migration (it existed on main) is not new.
+    write(
+        d,
+        "m/001_old.sql",
+        "CREATE TABLE old (id INTEGER PRIMARY KEY, a TEXT);\nCREATE TABLE extra (id INTEGER PRIMARY KEY, x TEXT);\n",
+    );
+    write(
+        d,
+        "m/003_changes.sql",
+        "ALTER TABLE extra RENAME COLUMN x TO y;\n",
+    );
+    let v = json(&run(
+        d,
+        &[
+            "--dialect",
+            "sqlite",
+            "--reporter",
+            "json",
+            "--since",
+            "main",
+            "m",
+        ],
+    ));
+    let rules: Vec<&str> = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(rules, ["renaming-column"], "{v}");
+}

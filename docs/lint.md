@@ -62,6 +62,27 @@ built.
 In CI, check out enough history to find the merge base
 (`actions/checkout` with `fetch-depth: 0`).
 
+### Tables that have never shipped
+
+Renaming or dropping a column, dropping a table, or adding a `NOT NULL`
+column only breaks something on a table that exists in production, with
+rows in it and running code that uses it. For SQLite, peng-lint does not
+report these changes on a table that has never shipped:
+
+- a table created earlier in the same file (as squawk does for
+  Postgres);
+- with `--since`, a table created in a migration added in the change. A
+  modified migration (it existed at the merge base) may have shipped, so
+  its tables are not new.
+
+The rules this covers are `renaming-table`, `renaming-column`,
+`ban-drop-column`, `ban-drop-table`,
+`sqlite-add-column-not-null-without-default` and
+`sqlite-add-column-non-constant-default`. A table rebuilt under its old
+name (create `x_new`, copy, drop `x`, rename `x_new` to `x`) holds the old
+rows, so it is not new. Rules about statements SQLite rejects, and
+`sqlite-foreign-key-without-index`, still apply to new tables.
+
 ### The dialect
 
 peng-lint uses the first of:

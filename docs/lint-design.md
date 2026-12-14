@@ -90,6 +90,17 @@ as context and get no findings. If a context file fails, replay stops for
 the rest of the run, with a note on stderr, rather than reporting
 knock-on failures in files the change did not touch.
 
+## New tables
+
+The breaking-change rules (renames, drops, `ADD COLUMN` that needs
+existing rows to be empty) skip tables that have never shipped: created
+earlier in the same file, or, with `--since`, in a file added in the
+change. `--since` asks git for each changed file's status (`--name-status`):
+added, copied and untracked files are new; modified, renamed and retyped
+files existed before. Replay carries the set of new tables from file to
+file in replay order, and a rebuild (a rename onto a name dropped earlier
+in the file) does not make the table new.
+
 ## sqlc projects
 
 `--sqlc` reads sqlc's config (`sqlc.rs`; version 1 or 2, YAML or JSON)

@@ -187,6 +187,8 @@ struct Source {
     text: String,
     bom_len: usize,
     lint: bool,
+    /// Added since `--since` (or untracked): its migrations have not shipped.
+    new: bool,
 }
 
 fn run(opts: Opts) -> Result<ExitCode, Failure> {
@@ -430,6 +432,7 @@ fn lint_group(ctx: &Ctx, g: &Group) -> (Vec<Vec<Finding>>, Vec<Vec<Finding>>) {
                     lint: s.lint,
                     assume_in_transaction: ctx.assume_tx(peng),
                     peng,
+                    new_in_change: s.new,
                 })
                 .collect();
             let queries: Vec<sqlite::queries::QueryInput<'_>> = g
@@ -559,6 +562,7 @@ fn read_inputs(
             text,
             bom_len,
             lint: true,
+            new: false,
         }]);
     }
     if paths.iter().any(|p| p == "-") {
@@ -616,9 +620,12 @@ fn read_files(found: Vec<PathBuf>, since: Option<&str>) -> Result<Vec<Source>, F
     };
     let mut out = Vec::with_capacity(found.len());
     for p in found {
-        let lint = changed
-            .as_ref()
-            .is_none_or(|c| p.canonicalize().is_ok_and(|abs| c.contains(&abs)));
+        // Without --since every file is linted, and none is known to be new.
+        let status = match &changed {
+            None => Some(false),
+            Some(c) => p.canonicalize().ok().and_then(|abs| c.get(&abs).copied()),
+        };
+        let (lint, new) = (status.is_some(), status == Some(true));
         let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         let sql = String::from_utf8(bytes).map_err(|_| format!("{}: not UTF-8", p.display()))?;
         let (bom_len, text) = strip_bom(sql);
@@ -628,6 +635,7 @@ fn read_files(found: Vec<PathBuf>, since: Option<&str>) -> Result<Vec<Source>, F
             text,
             bom_len,
             lint,
+            new,
         });
     }
     Ok(out)

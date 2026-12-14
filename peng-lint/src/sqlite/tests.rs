@@ -34,6 +34,7 @@ type Settings = TestSettings;
 
 fn input<'a>(name: &'a str, source: &'a str, lint: bool) -> Input<'a> {
     Input {
+        new_in_change: false,
         name,
         source,
         lint,
@@ -56,9 +57,22 @@ fn run(files: &[(&str, &str)], s: &Settings) -> Vec<Vec<Finding>> {
     })
 }
 
+/// Marks where one file ends and the next begins in a test's SQL: a table
+/// created before it is not new to the statements after it.
+const NEXT_FILE: &str = "-- @next-file\n";
+
+/// The rules reported for the last file of `src` (see [`NEXT_FILE`]).
 fn rules_of(src: &str, s: &Settings) -> Vec<String> {
-    run(&[("m.sql", src)], s)
-        .remove(0)
+    let parts: Vec<&str> = src.split(NEXT_FILE).collect();
+    let names: Vec<String> = (0..parts.len()).map(|i| format!("m{i}.sql")).collect();
+    let files: Vec<(&str, &str)> = names
+        .iter()
+        .map(String::as_str)
+        .zip(parts.iter().copied())
+        .collect();
+    run(&files, s)
+        .pop()
+        .unwrap()
         .into_iter()
         .map(|f| f.rule)
         .collect()
@@ -77,7 +91,7 @@ fn clean_migration_has_no_findings() {
 #[test]
 fn replay_failures_map_to_rules() {
     let s = settings();
-    let base = "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT);\n";
+    let base = "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT);\n-- @next-file\n";
     assert!(has(
         &format!("{base}ALTER TABLE t ADD COLUMN b TEXT NOT NULL;"),
         &s,
@@ -179,14 +193,16 @@ fn dbmate_and_goose_sections() {
         ],
         &settings(),
     );
-    // Down sections are linted (ban-drop-table) but do not change the schema.
+    // Down sections are linted but do not change the schema. Dropping the
+    // table the up section created is what a down section is for (the
+    // table is new in the file), so it is not reported.
     assert_eq!(
         f[0].iter().map(|f| f.rule.as_str()).collect::<Vec<_>>(),
-        ["ban-drop-table"]
+        Vec::<&str>::new()
     );
     assert_eq!(
         f[1].iter().map(|f| f.rule.as_str()).collect::<Vec<_>>(),
-        ["ban-drop-table"]
+        Vec::<&str>::new()
     );
     assert!(f[2].is_empty(), "{:?}", f[2]);
 }
@@ -317,7 +333,7 @@ fn token_rules() {
         ),
         ..settings()
     };
-    let base = "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT) STRICT;\n";
+    let base = "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT) STRICT;\n-- @next-file\n";
     assert!(has(
         &format!("{base}INSERT INTO t (a) VALUES (?);"),
         &s,
@@ -952,4 +968,77 @@ fn foreign_key_without_index() {
     // A dropped table has nothing to report.
     let f = run(&[("1.sql", &format!("{parent}{c}DROP TABLE c;\n"))], &s);
     assert!(fk_rules(&f[0]).is_empty());
+}
+
+fn exempt_rules(f: &[Finding]) -> Vec<String> {
+    let exempt = [
+        "renaming-table",
+        "renaming-column",
+        "ban-drop-column",
+        "ban-drop-table",
+        "sqlite-add-column-not-null-without-default",
+        "sqlite-add-column-non-constant-default",
+    ];
+    f.iter()
+        .filter(|f| exempt.contains(&f.rule.as_str()))
+        .map(|f| f.rule.clone())
+        .collect()
+}
+
+const CHANGES: &str = "ALTER TABLE r RENAME COLUMN a TO b;\nALTER TABLE r DROP COLUMN c;\nALTER TABLE r ADD COLUMN x TEXT NOT NULL;\nALTER TABLE r ADD COLUMN y TEXT DEFAULT CURRENT_TIMESTAMP;\nALTER TABLE r RENAME TO r2;\nDROP TABLE r2;\n";
+const CREATE_R: &str = "CREATE TABLE r (id INTEGER PRIMARY KEY, a TEXT, c TEXT);\n";
+
+#[test]
+fn new_tables_same_file() {
+    let f = run(&[("1.sql", &format!("{CREATE_R}{CHANGES}"))], &settings()).remove(0);
+    assert!(exempt_rules(&f).is_empty(), "{:?}", exempt_rules(&f));
+    // The same changes to a table from an earlier file: all reported.
+    let f = run(&[("1.sql", CREATE_R), ("2.sql", CHANGES)], &settings());
+    assert_eq!(exempt_rules(&f[1]).len(), 6, "{:?}", exempt_rules(&f[1]));
+}
+
+#[test]
+fn new_tables_across_files_new_in_the_change() {
+    let new = |name: &'static str, source: &'static str, n: bool| Input {
+        new_in_change: n,
+        ..input(name, source, true)
+    };
+    let files = |first_new: bool| {
+        let inputs = [
+            new("1.sql", CREATE_R, first_new),
+            new("2.sql", CHANGES, true),
+        ];
+        lint(&inputs, &settings().engine(), &mut |w| panic!("{w}"))
+    };
+    // 1.sql was added in the change: r has never shipped.
+    assert!(exempt_rules(&files(true)[1]).is_empty());
+    // 1.sql existed before (modified, or no --since): r may have shipped.
+    assert_eq!(exempt_rules(&files(false)[1]).len(), 6);
+    // A context file (unchanged) is not new either.
+    let inputs = [input("1.sql", CREATE_R, false), new("2.sql", CHANGES, true)];
+    assert_eq!(
+        exempt_rules(&lint(&inputs, &settings().engine(), &mut |w| panic!("{w}"))[1]).len(),
+        6
+    );
+}
+
+#[test]
+fn a_rebuilt_table_is_not_new() {
+    let rebuild = "CREATE TABLE r_new (id INTEGER PRIMARY KEY, a TEXT, c TEXT, n TEXT);\nINSERT INTO r_new (id, a, c) SELECT id, a, c FROM r;\nDROP TABLE r;\nALTER TABLE r_new RENAME TO r;\nALTER TABLE r RENAME COLUMN a TO b;\n";
+    let f = run(&[("1.sql", CREATE_R), ("2.sql", rebuild)], &settings());
+    assert_eq!(exempt_rules(&f[1]), ["renaming-column"]);
+    // Other rules still apply to new tables: SQLite rejects this anyway.
+    let f = run(
+        &[(
+            "1.sql",
+            &format!("{CREATE_R}ALTER TABLE r ADD COLUMN u TEXT UNIQUE;\n"),
+        )],
+        &settings(),
+    )
+    .remove(0);
+    assert!(
+        f.iter()
+            .any(|f| f.rule == "sqlite-add-column-unsupported-constraint"),
+        "{f:?}"
+    );
 }

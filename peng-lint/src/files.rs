@@ -1,7 +1,7 @@
 //! Finding the files to lint: paths, directories and glob patterns, minus
 //! excluded paths, optionally narrowed to files changed since a git ref.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -88,7 +88,11 @@ fn is_sql(p: &Path) -> bool {
 /// working tree, plus untracked files that are not ignored, as canonical
 /// paths. Deleted files are not included. `anchor` is a directory inside
 /// the repository, so this works when peng-lint runs from outside it.
-pub fn changed_since(base: &str, anchor: &Path) -> Result<HashSet<PathBuf>, String> {
+///
+/// Each path maps to whether the file is new: added (or copied) since the
+/// merge base, or untracked. A modified, renamed or retyped file existed
+/// before; a migration in it may already have shipped.
+pub fn changed_since(base: &str, anchor: &Path) -> Result<HashMap<PathBuf, bool>, String> {
     if base.starts_with('-') {
         return Err(format!("--since {base:?}: not a git ref"));
     }
@@ -98,7 +102,7 @@ pub fn changed_since(base: &str, anchor: &Path) -> Result<HashSet<PathBuf>, Stri
         Some(&root),
         &[
             "diff",
-            "--name-only",
+            "--name-status",
             "-z",
             "--diff-filter=ACMRT",
             "--merge-base",
@@ -113,16 +117,28 @@ pub fn changed_since(base: &str, anchor: &Path) -> Result<HashSet<PathBuf>, Stri
         Some(&root),
         &["ls-files", "-z", "--others", "--exclude-standard"],
     )?;
-    let mut set = HashSet::new();
-    for rel in diff.split('\0').chain(untracked.split('\0')) {
-        if rel.is_empty() {
-            continue;
-        }
+    let mut map = HashMap::new();
+    let mut add = |rel: &str, new: bool| {
         if let Ok(abs) = root.join(rel).canonicalize() {
-            set.insert(abs);
+            map.insert(abs, new);
         }
+    };
+    // --name-status -z: STATUS\0PATH\0, or STATUS\0OLD\0NEW\0 for a
+    // rename (R) or copy (C).
+    let mut fields = diff.split('\0').filter(|f| !f.is_empty());
+    while let Some(status) = fields.next() {
+        let two_paths = status.starts_with('R') || status.starts_with('C');
+        let Some(mut path) = fields.next() else { break };
+        if two_paths {
+            let Some(to) = fields.next() else { break };
+            path = to;
+        }
+        add(path, status.starts_with('A') || status.starts_with('C'));
     }
-    Ok(set)
+    for rel in untracked.split('\0').filter(|f| !f.is_empty()) {
+        add(rel, true);
+    }
+    Ok(map)
 }
 
 fn git(dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
