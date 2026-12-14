@@ -104,11 +104,6 @@ unchanged queries. A project whose migration tool has its own "foreign
 keys off" first line (as peng has `-- peng:foreign_keys off`) names it in
 `foreign_keys_off_directive`.
 
-This was proven on a private app with 83 + 3 + 2 migrations and 578
-queries: linted cleanly in about a second, apart from 4 accepted
-findings, and one probe migration renaming a column broke 22 of its
-queries, each reported.
-
 ## Peng mode
 
 Peng mode applies per file: to the files in the project's migrations directory, not to other SQL linted from inside the project. `peng.rs` finds `.peng/peng.yaml` above the current directory. It reads
