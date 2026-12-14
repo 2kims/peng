@@ -90,6 +90,25 @@ as context and get no findings. If a context file fails, replay stops for
 the rest of the run, with a note on stderr, rather than reporting
 knock-on failures in files the change did not touch.
 
+## sqlc projects
+
+`--sqlc` reads sqlc's config (`sqlc.rs`; version 1 or 2, YAML or JSON)
+and lints one group of files per entry. For SQLite entries,
+`sqlite/queries.rs` prepares every query (never runs it) on the replay
+database once the schema is replayed, after rewriting sqlc's macros
+(`sqlc.arg`, `sqlc.narg` and `sqlc.slice` to `?`, `sqlc.embed(t)` to
+`t.*`). A query is reported at its `-- name:` line. A schema file shared
+by entries is linted once and replayed as context after that. Queries
+are always all checked, even with `--since`: a changed migration breaks
+unchanged queries. A project whose migration tool has its own "foreign
+keys off" first line (as peng has `-- peng:foreign_keys off`) names it in
+`foreign_keys_off_directive`.
+
+This was proven on a private app with 83 + 3 + 2 migrations and 578
+queries: linted cleanly in about a second, apart from 4 accepted
+findings, and one probe migration renaming a column broke 22 of its
+queries, each reported.
+
 ## Peng mode
 
 Peng mode applies per file: to the files in the project's migrations directory, not to other SQL linted from inside the project. `peng.rs` finds `.peng/peng.yaml` above the current directory. It reads

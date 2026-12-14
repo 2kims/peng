@@ -74,6 +74,22 @@ impl Replay {
         self.conn.execute_batch(sql).map_err(|e| self.failure(e))
     }
 
+    /// Prepares one statement without running it: whether the names it
+    /// uses exist in the schema.
+    pub fn prepare(&self, sql: &str) -> Result<(), Failure> {
+        self.ticks.store(0, Ordering::Relaxed);
+        self.conn
+            .prepare(sql)
+            .map(drop)
+            .map_err(|e| self.failure(e))
+    }
+
+    /// The single integer `sql` selects (tests).
+    #[cfg(test)]
+    pub fn count(&self, sql: &str) -> i64 {
+        self.conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
     fn failure(&self, e: rusqlite::Error) -> Failure {
         if self.ticks.load(Ordering::Relaxed) >= STEP_BUDGET {
             return Failure::TooSlow;

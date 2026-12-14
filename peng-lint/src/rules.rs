@@ -120,6 +120,14 @@ pub const OWN: &[OwnRule] = &[
         "a bound parameter (?, :name, @name, $name), which is NULL when a migration runs",
     ),
     rule(
+        "sqlite-query-fails",
+        false,
+        true,
+        false,
+        false,
+        "a query (--sqlc) that does not prepare against the schema the migrations build",
+    ),
+    rule(
         "sqlite-requires-version",
         false,
         true,

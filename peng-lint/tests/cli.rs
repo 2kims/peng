@@ -857,3 +857,173 @@ fn annotations_use_repository_paths_in_actions() {
         .unwrap();
     assert!(stdout(&o).starts_with("db/m.sql:"), "{}", stdout(&o));
 }
+
+// ── sqlc projects ───────────────────────────────────────────────────
+
+fn sqlc_project(d: &Path) {
+    write(
+        d,
+        "sqlc.yaml",
+        "version: '2'\nsql:\n  - engine: sqlite\n    schema: db/migrations\n    queries: db/queries\n  - engine: sqlite\n    schema: db/migrations\n    queries: db/files\n  - engine: sqlite\n    schema: db/catalog/schema.sql\n    queries: db/catalog/queries\n  - engine: postgresql\n    schema: pg/schema.sql\n    queries: pg/queries\n",
+    );
+    write(
+        d,
+        "db/migrations/0001_users.sql",
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE notes (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users (id) ON DELETE CASCADE);\n",
+    );
+    write(
+        d,
+        "db/migrations/0002_rebuild.sql",
+        "-- migrate: foreign keys off\nCREATE TABLE users_new (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT);\nINSERT INTO users_new (id, name) SELECT id, name FROM users;\nDROP TABLE users;\nALTER TABLE users_new RENAME TO users;\n",
+    );
+    write(
+        d,
+        "db/queries/users.sql",
+        "-- name: GetUser :one\nSELECT id, name, email FROM users WHERE id = sqlc.arg(id);\n",
+    );
+    write(
+        d,
+        "db/files/users.sql",
+        "-- name: CountUsers :one\nSELECT count(*) FROM users WHERE name = @name;\n",
+    );
+    // Describes SQLite's own tables for sqlc; cannot run.
+    write(
+        d,
+        "db/catalog/schema.sql",
+        "CREATE TABLE sqlite_master (type TEXT, name TEXT);\n",
+    );
+    write(
+        d,
+        "db/catalog/queries/catalog.sql",
+        "-- name: Tables :many\nSELECT name FROM sqlite_master;\n",
+    );
+    write(d, "pg/schema.sql", "CREATE TABLE t (id int PRIMARY KEY);\n");
+    write(
+        d,
+        "pg/queries/q.sql",
+        "-- name: Q :one\nSELECT id FROM t WHERE id = $1;\n",
+    );
+}
+
+#[test]
+fn sqlc_lints_migrations_and_queries() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    sqlc_project(d);
+    write(
+        d,
+        ".peng-lint.toml",
+        "sqlc = \"sqlc.yaml\"\nassume_in_transaction = true\nforeign_keys_off_directive = \"-- migrate: foreign keys off\"\nexcluded_paths = [\"db/catalog/*\"]\n",
+    );
+    let o = run(d, &["--reporter", "json"]);
+    let v = json(&o);
+    // Clean: the rebuild is under the project's directive, every query
+    // prepares, the catalog entry is excluded, and the Postgres schema
+    // gets squawk's rules (a new table: only its version-dependent ones).
+    let r = rules(&v);
+    assert!(
+        !r.iter().any(|r| r.starts_with("sqlite-")),
+        "{r:?}\n{}",
+        stderr(&o)
+    );
+    // Each migration once, though two entries share them; every query file.
+    let files: Vec<&str> = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["file"].as_str())
+        .collect();
+    assert!(
+        !files.iter().any(|f| f.starts_with("db/catalog")),
+        "{files:?}"
+    );
+    // 2 migrations, 2 SQLite query files, the Postgres schema. Postgres
+    // queries are not checked, and not counted.
+    assert_eq!(v["summary"]["files_checked"], 5, "{}", stdout(&o));
+    assert!(
+        stderr(&o).contains("queries are checked for SQLite schemas only"),
+        "{}",
+        stderr(&o)
+    );
+
+    // A migration renames a column two queries use: both are reported, at
+    // their -- name: lines, though neither query file changed.
+    write(
+        d,
+        "db/migrations/0003_rename.sql",
+        "ALTER TABLE users RENAME COLUMN name TO full_name;\n",
+    );
+    let v = json(&run(d, &["--reporter", "json"]));
+    let mut got: Vec<(String, String, u64)> = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["file"].as_str().unwrap().to_owned(),
+                f["rule"].as_str().unwrap().to_owned(),
+                f["line"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    got.retain(|(f, _, _)| f.starts_with("db/"));
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            (
+                "db/files/users.sql".to_owned(),
+                "sqlite-query-fails".to_owned(),
+                1
+            ),
+            (
+                "db/migrations/0003_rename.sql".to_owned(),
+                "renaming-column".to_owned(),
+                1
+            ),
+            (
+                "db/queries/users.sql".to_owned(),
+                "sqlite-query-fails".to_owned(),
+                1
+            ),
+        ]
+    );
+
+    // Without the directive, the rebuild is reported.
+    write(
+        d,
+        ".peng-lint.toml",
+        "sqlc = \"sqlc.yaml\"\nassume_in_transaction = true\nexcluded_paths = [\"db/catalog/*\"]\n",
+    );
+    std::fs::remove_file(d.join("db/migrations/0003_rename.sql")).unwrap();
+    let r = rules(&json(&run(
+        d,
+        &["--reporter", "json", "--dialect", "sqlite"],
+    )));
+    assert_eq!(r, ["sqlite-table-rebuild-with-foreign-keys-on"]);
+
+    // Explicit paths win over the config's sqlc.
+    let o = run(
+        d,
+        &["--reporter", "json", "--dialect", "sqlite", "db/queries"],
+    );
+    assert_eq!(json(&o)["summary"]["files_checked"], 1);
+}
+
+#[test]
+fn sqlc_errors() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    write(
+        d,
+        "sqlc.yaml",
+        "version: '2'\nsql:\n  - engine: sqlite\n    schema: missing\n    queries: q\n",
+    );
+    let o = run(d, &["--sqlc", "sqlc.yaml"]);
+    assert_eq!(code(&o), 2);
+    assert!(stderr(&o).contains("does not exist"), "{}", stderr(&o));
+    let o = run(d, &["--sqlc", "nope.yaml"]);
+    assert_eq!(code(&o), 2);
+    let o = run(d, &["--sqlc", "sqlc.yaml", "x.sql"]);
+    assert_eq!(code(&o), 2, "--sqlc conflicts with paths");
+}

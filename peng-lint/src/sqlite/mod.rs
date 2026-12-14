@@ -7,6 +7,7 @@
 //! no findings.
 
 pub mod lex;
+pub mod queries;
 mod replay;
 
 use std::collections::HashSet;
@@ -24,6 +25,10 @@ pub struct Settings {
     /// The oldest SQLite the migrations must run on.
     pub sqlite_version: Option<Version>,
     pub replay: bool,
+    /// A first line that the project's migration tool reads as "run this
+    /// file with foreign keys off" (for example `-- migrate: foreign keys
+    /// off`), as peng reads `-- peng:foreign_keys off`.
+    pub foreign_keys_off_directive: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,11 +73,25 @@ pub struct Input<'a> {
 
 /// Lints `inputs`, which are in path order. Returns findings per input,
 /// in input order. `warn` receives notes about replay (printed to stderr).
+#[cfg(test)]
 pub fn lint(
     inputs: &[Input<'_>],
     settings: &Settings,
     warn: &mut dyn FnMut(String),
 ) -> Vec<Vec<Finding>> {
+    lint_with_queries(inputs, &[], settings, warn).0
+}
+
+/// [`lint`], then checks `queries` against the schema the inputs built.
+/// Returns findings per input and per query file. Without replay (off, or
+/// stopped by a failing context file), queries are not checked, with a
+/// note through `warn`.
+pub fn lint_with_queries(
+    inputs: &[Input<'_>],
+    query_files: &[queries::QueryInput<'_>],
+    settings: &Settings,
+    warn: &mut dyn FnMut(String),
+) -> (Vec<Vec<Finding>>, Vec<Vec<Finding>>) {
     let mut out: Vec<Vec<Finding>> = inputs.iter().map(|_| Vec::new()).collect();
     let mut replay = if settings.replay {
         match Replay::new() {
@@ -93,7 +112,21 @@ pub fn lint(
         }
         out[i] = file.finish();
     }
-    out
+    let query_findings = match (&replay, query_files.is_empty()) {
+        (_, true) => Vec::new(),
+        (Some(r), false) => query_files
+            .iter()
+            .map(|q| queries::check(r, q, &settings.selection))
+            .collect(),
+        (None, false) => {
+            warn(
+                "queries were not checked: there is no replayed schema to check them against"
+                    .into(),
+            );
+            query_files.iter().map(|_| Vec::new()).collect()
+        }
+    };
+    (out, query_findings)
 }
 
 /// Replay order: the order the migration tools apply files in. Within a
@@ -275,11 +308,17 @@ impl<'a, 's> FileLint<'a, 's> {
                 rename_targets.insert(to.to_lowercase());
             }
         }
-        let fk_off_by_directive = input.peng
+        let peng_directive = input.peng
             && matches!(
                 peng_core::foreign_keys_directive_mode(input.name, src.as_bytes()),
                 Ok(peng_core::FkMode::Off | peng_core::FkMode::OffStrict)
             );
+        // The project's own directive, on the first non-blank line.
+        let own_directive = settings
+            .foreign_keys_off_directive
+            .as_deref()
+            .is_some_and(|d| src.lines().map(str::trim).find(|l| !l.is_empty()) == Some(d.trim()));
+        let fk_off_by_directive = peng_directive || own_directive;
         Self {
             input,
             settings,

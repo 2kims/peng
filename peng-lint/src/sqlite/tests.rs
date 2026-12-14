@@ -9,6 +9,7 @@ struct TestSettings {
     replay: bool,
     assume_in_transaction: bool,
     peng: bool,
+    foreign_keys_off_directive: Option<String>,
 }
 
 impl TestSettings {
@@ -17,6 +18,7 @@ impl TestSettings {
             selection: self.selection.clone(),
             sqlite_version: self.sqlite_version,
             replay: self.replay,
+            foreign_keys_off_directive: self.foreign_keys_off_directive.clone(),
         }
     }
 }
@@ -754,4 +756,64 @@ fn sqlite_flags_match_the_engine() {
     for name in ["rusqlite", "libsqlite3-sys"] {
         assert_eq!(version(lock, name), version(engine_lock, name), "{name}");
     }
+}
+
+#[test]
+fn project_foreign_keys_off_directive() {
+    let schema = "CREATE TABLE authors (id INTEGER PRIMARY KEY);\nCREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER REFERENCES authors (id) ON DELETE CASCADE);\n";
+    let rebuild = "\n-- migrate: foreign keys off\nCREATE TABLE authors_new (id INTEGER PRIMARY KEY);\nINSERT INTO authors_new SELECT id FROM authors;\nDROP TABLE authors;\nALTER TABLE authors_new RENAME TO authors;\n";
+    let tx = Settings {
+        assume_in_transaction: true,
+        ..settings()
+    };
+    let f = run(&[("1.sql", schema), ("2.sql", rebuild)], &tx);
+    assert_eq!(
+        f[1].iter().map(|f| f.rule.as_str()).collect::<Vec<_>>(),
+        ["sqlite-table-rebuild-with-foreign-keys-on"]
+    );
+    let with = Settings {
+        foreign_keys_off_directive: Some("-- migrate: foreign keys off".into()),
+        ..tx.clone()
+    };
+    let f = run(&[("1.sql", schema), ("2.sql", rebuild)], &with);
+    assert!(f[1].is_empty(), "{:?}", f[1]);
+    // Only on the first line.
+    let late = format!("SELECT 1;\n{rebuild}");
+    let f = run(&[("1.sql", schema), ("2.sql", &late)], &with);
+    assert!(!f[1].is_empty());
+}
+
+#[test]
+fn queries_after_the_schema() {
+    let inputs = [
+        input(
+            "m/1.sql",
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);",
+            true,
+        ),
+        input(
+            "m/2.sql",
+            "ALTER TABLE users RENAME COLUMN name TO full_name;",
+            true,
+        ),
+    ];
+    let q = [queries::QueryInput {
+        source: "-- name: Names :many\nSELECT name FROM users;\n",
+    }];
+    let (f, qf) = lint_with_queries(&inputs, &q, &settings().engine(), &mut |w| panic!("{w}"));
+    assert_eq!(
+        f[1].iter().map(|f| f.rule.as_str()).collect::<Vec<_>>(),
+        ["renaming-column"]
+    );
+    assert_eq!(qf[0].len(), 1, "{qf:?}");
+    assert!(qf[0][0].message.contains("no such column: name"));
+    // Without replay, a note and no query findings.
+    let mut notes = Vec::new();
+    let off = Settings {
+        replay: false,
+        ..Settings::default()
+    };
+    let (_, qf) = lint_with_queries(&inputs, &q, &off.engine(), &mut |w| notes.push(w));
+    assert!(qf[0].is_empty());
+    assert_eq!(notes.len(), 1);
 }

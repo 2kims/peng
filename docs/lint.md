@@ -126,6 +126,8 @@ excluded_paths = ["db/migrations/legacy/*"]
 pg_version = "14"                   # Postgres: the oldest version to support
 sqlite_version = "3.37"             # SQLite: flag newer syntax
 assume_in_transaction = true        # the tool runs each file in a transaction
+foreign_keys_off_directive = "-- migrate: foreign keys off"  # SQLite, see below
+sqlc = "sqlc.yaml"                  # lint what sqlc.yaml lists when no PATH is given
 ```
 
 Unknown keys and unknown rule names are errors in `.peng-lint.toml`.
@@ -203,6 +205,44 @@ against the schema their up migration built.
 - Extensions that peng's SQLite does not include (spatialite, for example)
   fail in replay; exclude `sqlite-statement-fails` or use `--no-replay`.
 
+## sqlc projects: migrations and queries
+
+`--sqlc sqlc.yaml` (or `sqlc = "sqlc.yaml"` in `.peng-lint.toml`) lints
+what an sqlc config lists. Each entry is linted in its engine's dialect
+(`sqlite` or `postgresql`; others are skipped), with its schema files as
+the migrations. For SQLite entries, every query in the entry's query
+files is then prepared, without running, against the schema the
+migrations build, so a query that a migration broke is reported as
+[`sqlite-query-fails`](lint/rules/sqlite-query-fails.md) before the app
+runs it.
+
+```sh
+peng-lint --sqlc sqlc.yaml
+peng-lint --sqlc sqlc.yaml --since origin/main   # changed migrations; every query
+```
+
+- Paths in sqlc.yaml are relative to it. A schema file shared by several
+  entries is linted once; a query file is checked once.
+- `--since` narrows the migrations that are linted. Queries are always all
+  checked, because a changed migration can break a query that did not
+  change.
+- An entry whose schema files are all in `excluded_paths` is skipped with
+  its queries: for example a schema that only describes SQLite's own
+  tables for sqlc, which cannot run.
+- `--dialect` keeps only the entries of that dialect.
+
+## Your migration tool's foreign-key directive (SQLite)
+
+Some migration tools, like peng with `-- peng:foreign_keys off`, run a
+file with foreign keys off when its first line says so, which is what a
+table rebuild needs. Tell peng-lint your tool's line, and
+`sqlite-table-rebuild-with-foreign-keys-on` treats files that start with
+it as running with foreign keys off:
+
+```toml
+foreign_keys_off_directive = "-- migrate: foreign keys off"
+```
+
 ## CI
 
 ### GitHub Actions
@@ -276,6 +316,7 @@ reported.
 | [sqlite-vacuum-in-migration](lint/rules/sqlite-vacuum-in-migration.md) | VACUUM |
 | [sqlite-type-affinity-surprise](lint/rules/sqlite-type-affinity-surprise.md) | `STRING`, `POINT` and other misleading type names |
 | [sqlite-bound-parameter](lint/rules/sqlite-bound-parameter.md) | `?`, `:name`, `@name`, `$name` |
+| [sqlite-query-fails](lint/rules/sqlite-query-fails.md) | a query (`--sqlc`) that does not prepare against the schema |
 | [sqlite-requires-version](lint/rules/sqlite-requires-version.md) | syntax newer than `sqlite_version` |
 | [prefer-strict-tables](lint/rules/prefer-strict-tables.md) (opt-in) | `CREATE TABLE` without `STRICT` |
 | [prefer-without-autoincrement](lint/rules/prefer-without-autoincrement.md) (opt-in) | `AUTOINCREMENT` |

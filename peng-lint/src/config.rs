@@ -6,7 +6,8 @@
 //! `.squawk.toml`. `--config` names a file explicitly; a file named
 //! `.squawk.toml` is read as squawk's format, any other as peng-lint's.
 //!
-//! A `.peng-lint.toml` takes squawk's keys plus `dialect`, and rejects
+//! A `.peng-lint.toml` takes squawk's keys plus `dialect`,
+//! `sqlite_version`, `foreign_keys_off_directive` and `sqlc`, and rejects
 //! unknown keys. A `.squawk.toml` is read as squawk reads it: unknown keys
 //! (such as `[upload_to_github]`) are ignored, and the dialect is Postgres.
 
@@ -42,6 +43,11 @@ pub struct FileConfig {
     pub included_rules: Vec<String>,
     pub pg_version: Option<Version>,
     pub sqlite_version: Option<sqlite::Version>,
+    /// SQLite: the project's own "foreign keys off" first line.
+    pub foreign_keys_off_directive: Option<String>,
+    /// An sqlc config (sqlc.yaml or sqlc.json) to lint, resolved against
+    /// the config file's directory.
+    pub sqlc: Option<PathBuf>,
     pub assume_in_transaction: Option<bool>,
 }
 
@@ -60,6 +66,8 @@ struct PengLintToml {
     pg_version: Option<String>,
     assume_in_transaction: Option<bool>,
     sqlite_version: Option<String>,
+    foreign_keys_off_directive: Option<String>,
+    sqlc: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +144,10 @@ pub fn load(path: &Path) -> Result<FileConfig, String> {
                             .map_err(|e| format!("config {}: sqlite_version: {e}", path.display()))
                     })
                     .transpose()?,
+                foreign_keys_off_directive: t.foreign_keys_off_directive,
+                sqlc: t
+                    .sqlc
+                    .map(|p| path.parent().unwrap_or(Path::new(".")).join(p)),
             }
         }
         Kind::Squawk => {
@@ -148,6 +160,8 @@ pub fn load(path: &Path) -> Result<FileConfig, String> {
                 pg_version: pg_version(path, t.pg_version)?,
                 assume_in_transaction: t.assume_in_transaction,
                 sqlite_version: None,
+                foreign_keys_off_directive: None,
+                sqlc: None,
             }
         }
     })

@@ -33,6 +33,11 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
     everything peng's validator refuses (with the engine's own code).
     The index rules' advice no longer suggests `CONCURRENTLY`, which
     cannot run in peng's transaction, and `CONCURRENTLY` itself is flagged.
+  - sqlc projects: `--sqlc sqlc.yaml` lints each entry's schema in its
+    dialect and prepares every SQLite query against the schema the
+    migrations build (`sqlite-query-fails`), so a migration that breaks a
+    query is caught before the app runs it. `foreign_keys_off_directive`
+    names a migration tool's own "foreign keys off" first line.
   - `--since <ref>` lints only changed files; reporters for terminals,
     gcc, JSON, GitHub annotations, GitLab Code Quality and SARIF; a GitHub
     Action (`uses: 2kims/peng/peng-lint@<tag>`).

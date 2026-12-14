@@ -32,6 +32,8 @@ rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled
 # The engine's own validator, directive parser and file-name rules, so
 # peng mode reports exactly what `peng up` would refuse.
 peng-core = { path = "../rs/peng-core" }
+# sqlc.yaml, for --sqlc.
+yaml-rust2 = "0.13"
 
 [dev-dependencies]
 tempfile = "3"
