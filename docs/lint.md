@@ -159,6 +159,34 @@ accepted everywhere, so one config can serve a repository with both.
 `--list-rules` lists every rule with its dialect; `--explain RULE` says
 what it checks and links its documentation.
 
+## Fixes
+
+Some findings carry a fix: the edit that resolves them. The terminal
+reporter shows it as a patch, and the JSON reporter lists its edits, with
+`"safe": true` or `false`.
+
+`peng-lint --fix` applies the safe fixes to the files, then lints them
+again and reports what is left. A safe fix is mechanical and keeps the
+migration's intent:
+
+| Rule | Fix |
+|---|---|
+| `sqlite-foreign-key-without-index` | adds `CREATE INDEX IF NOT EXISTS …` after the statement |
+| `sqlite-table-rebuild-with-foreign-keys-on` | puts the foreign-keys-off directive on the first line: `-- peng:foreign_keys off` in a peng project, else your `foreign_keys_off_directive` (with neither, there is no fix) |
+| `sqlite-not-allowed-in-transaction` | removes `BEGIN`, `COMMIT` and `END` (the line, when the statement is alone on it); not `ROLLBACK`, `SAVEPOINT` or `RELEASE`, which change what the migration does |
+| `peng-directive-typo` | `-- peng:foreign_keys off strict` → `off-strict` |
+
+Other fixes are shown but never applied, because they change behavior or
+are a judgement call: `peng-down-not-a-marker` (it turns the file into
+`--` comments, so `peng down` refuses the migration instead of running it)
+and squawk's own fix suggestions for Postgres.
+
+**Applied migrations are not edited.** peng records each migration's
+checksum, so editing one that has been applied is drift. In a peng
+project, `--fix` edits only migrations added in the change
+(`--since <ref>`), and says which files it left alone. Outside peng, it
+edits the files you lint; run it on migrations that have not shipped.
+
 ## Ignoring a finding
 
 squawk's comments work in both dialects, and so do `peng-lint-` spellings:

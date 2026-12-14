@@ -16,4 +16,6 @@ A comment that starts with `-- peng:` but is not a directive peng reads is an or
 
 `-- peng:foreign_keys off-strict` (one word), or `-- peng:foreign_keys off`.
 
+`peng-lint --fix` rewrites `off strict` as `off-strict`.
+
 See [Linting migrations](../../lint.md).

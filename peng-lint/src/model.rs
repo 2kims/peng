@@ -31,6 +31,10 @@ pub struct Edit {
 pub struct Fix {
     pub title: String,
     pub edits: Vec<Edit>,
+    /// Mechanical and true to the code's intent: `--fix` applies it. An
+    /// unsafe fix changes behavior or is a judgement call; it is shown, not
+    /// applied.
+    pub safe: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -53,6 +57,10 @@ pub struct Finding {
 pub struct FileReport {
     /// The path as the user gave or discovered it, or the stdin name.
     pub path: String,
+    /// The file on disk (none for stdin).
+    pub file: Option<std::path::PathBuf>,
+    /// Added in the change being linted (`--since`).
+    pub new: bool,
     /// The path GitHub matches annotations and SARIF results by: from the
     /// repository root in GitHub Actions, else `path`.
     pub repo_path: String,

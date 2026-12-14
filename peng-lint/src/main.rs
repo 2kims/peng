@@ -7,6 +7,7 @@
 
 mod config;
 mod files;
+mod fix;
 mod ignore;
 mod lines;
 mod model;
@@ -134,6 +135,12 @@ struct Opts {
     /// PATH is given).
     #[arg(long, value_name = "NAME")]
     stdin_filepath: Option<String>,
+
+    /// Apply the safe fixes to the files, then report what is left. In a peng
+    /// project, only migrations added in the change (--since) are edited:
+    /// editing an applied migration changes its checksum.
+    #[arg(long)]
+    fix: bool,
 
     /// Don't fail when a PATH matches no file.
     #[arg(long)]
@@ -264,55 +271,78 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
             } else {
                 None
             });
-    let groups = match &sqlc_file {
-        Some(file) => sqlc_groups(file, opts.dialect, opts.since.as_deref(), &excluded, &cwd)?,
-        None => {
-            let dialect = opts
-                .dialect
-                .or(ctx.project.as_ref().map(|p| p.dialect))
-                .or(fc.dialect)
-                .ok_or("set --dialect postgres|sqlite (or `dialect` in .peng-lint.toml)")?;
-            let sources = read_inputs(
-                &opts.paths,
-                opts.stdin_filepath,
-                opts.since.as_deref(),
-                &excluded,
-                opts.no_error_on_unmatched_pattern,
-                ctx.project.as_ref(),
-                &cwd,
-            )?;
-            vec![Group {
-                dialect,
-                sources,
-                queries: Vec::new(),
-            }]
-        }
-    };
-
-    let workspace = annotation_root();
-    let mut run = Run { files: Vec::new() };
-    for group in groups {
-        let (findings, query_findings) = lint_group(&ctx, &group);
-        let files = group
-            .sources
-            .into_iter()
-            .zip(findings)
-            .chain(group.queries.into_iter().zip(query_findings));
-        for (s, f) in files {
-            if !s.lint {
-                continue;
+    if opts.fix && (opts.paths == ["-"] || (opts.paths.is_empty() && opts.stdin_filepath.is_some()))
+    {
+        return Err("--fix cannot be used with stdin input".into());
+    }
+    // Reads the files and lints them; again after --fix has edited them.
+    let lint_all = || -> Result<Run, Failure> {
+        let groups = match &sqlc_file {
+            Some(file) => sqlc_groups(file, opts.dialect, opts.since.as_deref(), &excluded, &cwd)?,
+            None => {
+                let dialect = opts
+                    .dialect
+                    .or(ctx.project.as_ref().map(|p| p.dialect))
+                    .or(fc.dialect)
+                    .ok_or("set --dialect postgres|sqlite (or `dialect` in .peng-lint.toml)")?;
+                let sources = read_inputs(
+                    &opts.paths,
+                    opts.stdin_filepath.clone(),
+                    opts.since.as_deref(),
+                    &excluded,
+                    opts.no_error_on_unmatched_pattern,
+                    ctx.project.as_ref(),
+                    &cwd,
+                )?;
+                vec![Group {
+                    dialect,
+                    sources,
+                    queries: Vec::new(),
+                }]
             }
-            let repo_path = match (&workspace, &s.path) {
-                (Some(root), Some(p)) => repo_relative(root, &cwd, p),
-                _ => None,
-            };
-            run.files.push(FileReport {
-                repo_path: repo_path.unwrap_or_else(|| s.label.clone()),
-                path: s.label,
-                source: s.text,
-                bom_len: s.bom_len,
-                findings: f,
-            });
+        };
+        let workspace = annotation_root();
+        let mut run = Run { files: Vec::new() };
+        for group in groups {
+            let (findings, query_findings) = lint_group(&ctx, &group);
+            let files = group
+                .sources
+                .into_iter()
+                .zip(findings)
+                .chain(group.queries.into_iter().zip(query_findings));
+            for (s, f) in files {
+                if !s.lint {
+                    continue;
+                }
+                let repo_path = match (&workspace, &s.path) {
+                    (Some(root), Some(p)) => repo_relative(root, &cwd, p),
+                    _ => None,
+                };
+                run.files.push(FileReport {
+                    repo_path: repo_path.unwrap_or_else(|| s.label.clone()),
+                    path: s.label,
+                    file: s.path,
+                    new: s.new,
+                    source: s.text,
+                    bom_len: s.bom_len,
+                    findings: f,
+                });
+            }
+        }
+        Ok(run)
+    };
+    let mut run = lint_all()?;
+    if opts.fix {
+        let applied = fix::apply(&run, ctx.project.as_ref())?;
+        for note in &applied.notes {
+            eprintln!("peng-lint: {note}");
+        }
+        if applied.findings > 0 {
+            eprintln!(
+                "peng-lint: fixed {} finding(s) in {} file(s)",
+                applied.findings, applied.files
+            );
+            run = lint_all()?;
         }
     }
 

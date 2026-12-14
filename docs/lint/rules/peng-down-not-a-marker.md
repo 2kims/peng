@@ -16,4 +16,6 @@ SELECT 'irreversible';
 
 -- forward-only: 20260604000100_drop_ssn drops data that cannot be restored
 
+The finding carries a fix that turns the file into `--` comments. It is not applied by `--fix`, because it changes what `peng down` does; apply it yourself.
+
 See [Linting migrations](../../lint.md).

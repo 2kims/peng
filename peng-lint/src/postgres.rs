@@ -109,7 +109,9 @@ pub fn lint(sql: &str, settings: &Settings, own: Vec<Finding>) -> Vec<Finding> {
             !(v.code.to_string() == "unused-ignore" && crate::rules::own(named).is_some())
         })
         .map(|v| {
+            // squawk's fixes are suggestions; peng-lint does not apply them.
             let fix = v.fix.map(|f| Fix {
+                safe: false,
                 title: f.title,
                 edits: f
                     .edits

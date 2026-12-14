@@ -30,6 +30,7 @@ fn finding_json(file: &str, bom: usize, f: &Finding) -> Value {
         "offset_end": bom + f.end,
         "fix": f.fix.as_ref().map(|fix| json!({
             "title": fix.title,
+            "safe": fix.safe,
             "edits": fix.edits.iter().map(|e| json!({
                 "offset": bom + e.start,
                 "offset_end": bom + e.end,

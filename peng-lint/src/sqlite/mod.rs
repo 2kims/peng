@@ -425,6 +425,21 @@ impl<'a, 's> FileLint<'a, 's> {
         message: String,
         help: Option<String>,
     ) -> bool {
+        self.report_fix(rule, level, start, end, message, help, None)
+    }
+
+    /// [`report`](Self::report), with a fix.
+    #[allow(clippy::too_many_arguments)]
+    fn report_fix(
+        &mut self,
+        rule: &str,
+        level: Level,
+        start: usize,
+        end: usize,
+        message: String,
+        help: Option<String>,
+        fix: Option<Fix>,
+    ) -> bool {
         if !self.input.lint || (rule != "syntax-error" && !self.settings.selection.on(rule)) {
             return false;
         }
@@ -440,7 +455,7 @@ impl<'a, 's> FileLint<'a, 's> {
             end,
             start_pos: self.index.pos(self.src, start),
             end_pos: self.index.pos(self.src, end),
-            fix: None,
+            fix,
             docs_url: docs_url(rule),
         };
         if self.ignores.ignored(&f) {
@@ -551,7 +566,15 @@ impl<'a, 's> FileLint<'a, 's> {
             statement_table(src, s).is_some_and(|t| self.new_tables.contains(&t.to_lowercase()));
         match kw.as_str() {
             "BEGIN" | "COMMIT" | "END" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" if self.assume_tx => {
-                self.add(
+                // BEGIN, COMMIT and END only open or close the transaction
+                // the tool already holds: removing them keeps the meaning.
+                // ROLLBACK, SAVEPOINT and RELEASE change it.
+                let fix = matches!(kw.as_str(), "BEGIN" | "COMMIT" | "END").then(|| Fix {
+                    title: format!("Remove {kw}"),
+                    edits: vec![delete_statement(src, s)],
+                    safe: true,
+                });
+                self.report_fix(
                     "sqlite-not-allowed-in-transaction",
                     Level::Warning,
                     first.start,
@@ -562,6 +585,7 @@ impl<'a, 's> FileLint<'a, 's> {
                     } else {
                         "The migration tool wraps each file in a transaction; remove the transaction control.".into()
                     }),
+                    fix,
                 );
             }
             "VACUUM" if self.assume_tx => self.add(
@@ -1116,13 +1140,34 @@ impl<'a, 's> FileLint<'a, 's> {
         } else {
             "Turn foreign keys off for the rebuild (PRAGMA foreign_keys = OFF outside any transaction) and run PRAGMA foreign_key_check before committing.".to_owned()
         };
-        self.warn_at(
+        // The directive goes on the first line: peng's in a peng project,
+        // else the one the project configured. Without one, the fix depends
+        // on the tool, so there is none.
+        let directive = if self.input.peng {
+            Some("-- peng:foreign_keys off".to_owned())
+        } else {
+            self.settings.foreign_keys_off_directive.clone()
+        };
+        let fix = directive.map(|d| Fix {
+            title: format!("Run the migration with foreign keys off ({d})"),
+            edits: vec![Edit {
+                start: 0,
+                end: 0,
+                text: format!("{d}\n"),
+            }],
+            safe: true,
+        });
+        let (start, end) = (s.toks[0].start, s.toks[s.toks.len() - 1].end);
+        self.report_fix(
             "sqlite-table-rebuild-with-foreign-keys-on",
-            &s.toks,
+            Level::Warning,
+            start,
+            end,
             format!(
                 "Dropping `{table}` while foreign keys are on deletes rows that reference it (ON DELETE CASCADE) or fails; referenced by {list}"
             ),
             Some(help),
+            fix,
         );
     }
 }
@@ -1204,6 +1249,7 @@ fn fk_findings(
             start_pos: index.pos(src, w.start),
             end_pos: index.pos(src, w.end),
             fix: Some(Fix {
+                safe: true,
                 title: format!("Add an index on {}({list})", w.table),
                 edits: vec![Edit {
                     start: w.stmt_end,
@@ -1222,6 +1268,25 @@ fn fk_findings(
                 .map(move |f| (i, f))
         })
         .collect()
+}
+
+/// An edit that deletes statement `s`: its whole line when nothing else is
+/// on it (with the line ending), else just the statement.
+fn delete_statement(src: &str, s: &Statement) -> Edit {
+    let line_start = src[..s.start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = src[s.end..].find('\n').map_or(src.len(), |i| s.end + i + 1);
+    let alone =
+        src[line_start..s.start].trim().is_empty() && src[s.end..line_end].trim().is_empty();
+    let (start, end) = if alone {
+        (line_start, line_end)
+    } else {
+        (s.start, s.end)
+    };
+    Edit {
+        start,
+        end,
+        text: String::new(),
+    }
 }
 
 /// The table a `CREATE [TEMP] TABLE [IF NOT EXISTS]` statement creates.

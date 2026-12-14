@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::Dialect;
 use crate::lines::LineIndex;
-use crate::model::{Finding, Level};
+use crate::model::{Edit, Finding, Fix, Level};
 use crate::rules::{Selection, docs_url};
 use crate::sqlite::lex::{self, Kind};
 
@@ -115,6 +115,18 @@ struct Out<'a> {
 
 impl Out<'_> {
     fn add(&mut self, rule: &str, start: usize, end: usize, message: String, help: Option<&str>) {
+        self.add_fix(rule, start, end, message, help, None);
+    }
+
+    fn add_fix(
+        &mut self,
+        rule: &str,
+        start: usize,
+        end: usize,
+        message: String,
+        help: Option<&str>,
+        fix: Option<Fix>,
+    ) {
         if !self.selection.on(rule) {
             return;
         }
@@ -127,7 +139,7 @@ impl Out<'_> {
             end,
             start_pos: self.index.pos(self.src, start),
             end_pos: self.index.pos(self.src, end),
-            fix: None,
+            fix,
             docs_url: docs_url(rule),
         });
     }
@@ -257,14 +269,45 @@ fn check_down_marker(out: &mut Out<'_>) {
     let help = Some(
         "Make the file only `--` line comments: peng down then refuses it and leaves the version applied.",
     );
+    // The same words, as `--` comments. Not safe: peng down then refuses
+    // the migration instead of running it, which is the point, but a
+    // change in behavior.
+    let as_comments = |words: Vec<String>| Fix {
+        title: "Turn the file into -- comments".into(),
+        edits: vec![Edit {
+            start: 0,
+            end: src.len(),
+            text: words
+                .iter()
+                .flat_map(|w| w.lines())
+                .map(|l| l.trim().trim_start_matches('*').trim())
+                .filter(|l| !l.is_empty())
+                .map(|l| format!("-- {l}\n"))
+                .collect::<String>(),
+        }],
+        safe: false,
+    };
     if lexed.statements.is_empty() {
         let (a, b) = lexed.comments.first().map_or((0, 0), |t| (t.start, t.end));
-        out.add(
+        let words = lexed
+            .comments
+            .iter()
+            .map(|c| {
+                let t = c.text(src);
+                t.strip_prefix("/*")
+                    .map(|x| x.strip_suffix("*/").unwrap_or(x))
+                    .or_else(|| t.strip_prefix("--"))
+                    .unwrap_or(t)
+                    .to_owned()
+            })
+            .collect();
+        out.add_fix(
             "peng-down-not-a-marker",
             a,
             b,
             "this down file is only a block comment, which peng runs as SQL: peng down would succeed, delete the bookkeeping row and leave the schema unchanged".into(),
             help,
+            Some(as_comments(words)),
         );
         return;
     }
@@ -285,12 +328,26 @@ fn check_down_marker(out: &mut Out<'_>) {
         .any(|s| s.toks.iter().any(|t| t.kind == Kind::String));
     if marker_selects {
         let s = &lexed.statements[0];
-        out.add(
+        let mut words: Vec<String> = lexed
+            .comments
+            .iter()
+            .map(|c| c.text(src).trim_start_matches('-').to_owned())
+            .collect();
+        words.extend(
+            lexed
+                .statements
+                .iter()
+                .flat_map(|s| s.toks.iter())
+                .filter(|t| t.kind == Kind::String)
+                .filter_map(|t| t.name(src)),
+        );
+        out.add_fix(
             "peng-down-not-a-marker",
             s.start,
             s.end,
             "this down file only SELECTs a string: peng down would run it, delete the bookkeeping row and leave the schema unchanged".into(),
             help,
+            Some(as_comments(words)),
         );
     }
 }
@@ -340,7 +397,21 @@ fn check_sqlite_directives(out: &mut Out<'_>, label: &str) {
         }
         let (a, b) = out.line_span(n);
         let about_fk = t.to_ascii_lowercase().contains("foreign_keys");
-        out.add(
+        let words: Vec<String> = t[2..]
+            .split_whitespace()
+            .map(str::to_ascii_lowercase)
+            .collect();
+        // `off strict`, written as two words: the directive meant is clear.
+        let fix = (words == ["peng:foreign_keys", "off", "strict"]).then(|| Fix {
+            title: "Write off-strict as one word".into(),
+            edits: vec![Edit {
+                start: a,
+                end: b,
+                text: "-- peng:foreign_keys off-strict".into(),
+            }],
+            safe: true,
+        });
+        out.add_fix(
             "peng-directive-typo",
             a,
             b,
@@ -350,6 +421,7 @@ fn check_sqlite_directives(out: &mut Out<'_>, label: &str) {
                 format!("`{t}` looks like a peng directive, but peng has no such directive; it is an ordinary comment")
             },
             Some("The directive is `-- peng:foreign_keys off` or `-- peng:foreign_keys off-strict` (one word), on the first line."),
+            fix,
         );
     }
 }

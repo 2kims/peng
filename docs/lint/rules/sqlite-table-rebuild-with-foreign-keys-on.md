@@ -19,4 +19,6 @@ ALTER TABLE authors_new RENAME TO authors;
 
 In a peng project, put `-- peng:foreign_keys off` on the first line: peng turns foreign keys off for the migration and checks them before commit ([docs/sqlite.md](../../sqlite.md)). Elsewhere, turn foreign keys off outside any transaction (`PRAGMA foreign_keys = OFF`), and run `PRAGMA foreign_key_check` before committing. peng-lint does not report the drop when an earlier statement in the file sets `PRAGMA foreign_keys = OFF`.
 
+`peng-lint --fix` inserts the directive line (peng's, or your `foreign_keys_off_directive`) as the first line.
+
 See [Linting migrations](../../lint.md).

@@ -1142,3 +1142,150 @@ fn since_knows_tables_new_in_the_change() {
         .collect();
     assert_eq!(rules, ["renaming-column"], "{v}");
 }
+
+// ── --fix ───────────────────────────────────────────────────────────
+
+#[test]
+fn fix_applies_the_safe_fixes() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    write(
+        d,
+        ".peng-lint.toml",
+        "dialect = \"sqlite\"\nassume_in_transaction = true\nforeign_keys_off_directive = \"-- migrate: foreign keys off\"\n",
+    );
+    write(d, "m/001.sql", SQLITE_SCHEMA);
+    // A rebuild with foreign keys on, transaction control, and a new
+    // foreign key with no index: three safe fixes in one file.
+    write(
+        d,
+        "m/002.sql",
+        &format!(
+            "\u{feff}BEGIN;\n{SQLITE_REBUILD}CREATE TABLE notes (id INTEGER PRIMARY KEY, book_id INTEGER REFERENCES books (id));\nCOMMIT;\n"
+        ),
+    );
+    let before = rules(&json(&run(d, &["--reporter", "json", "m"])));
+    for r in [
+        "sqlite-table-rebuild-with-foreign-keys-on",
+        "sqlite-not-allowed-in-transaction",
+        "sqlite-foreign-key-without-index",
+    ] {
+        assert!(before.contains(&r.to_owned()), "{r}: {before:?}");
+    }
+    let o = run(d, &["--fix", "--reporter", "json", "m"]);
+    assert_eq!(code(&o), 0, "{}{}", stdout(&o), stderr(&o));
+    assert!(
+        stderr(&o).contains("fixed 4 finding(s) in 1 file(s)"),
+        "{}",
+        stderr(&o)
+    );
+    let fixed = std::fs::read_to_string(d.join("m/002.sql")).unwrap();
+    assert_eq!(
+        fixed,
+        format!(
+            "\u{feff}-- migrate: foreign keys off\n{SQLITE_REBUILD}CREATE TABLE notes (id INTEGER PRIMARY KEY, book_id INTEGER REFERENCES books (id));\nCREATE INDEX IF NOT EXISTS notes_book_id_idx ON notes (book_id);\n"
+        )
+    );
+    // Nothing left to fix: a second run changes nothing.
+    let o = run(d, &["--fix", "m"]);
+    assert_eq!(code(&o), 0, "{}{}", stdout(&o), stderr(&o));
+    assert_eq!(std::fs::read_to_string(d.join("m/002.sql")).unwrap(), fixed);
+}
+
+#[test]
+fn fix_leaves_unsafe_fixes_and_stdin() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    write(d, "m.sql", "CREATE TABLE t (id int PRIMARY KEY);\n");
+    // squawk's fixes (prefer-bigint-over-int) are shown, marked unsafe, and
+    // not applied.
+    let v = json(&run(
+        d,
+        &["--dialect", "postgres", "--reporter", "json", "m.sql"],
+    ));
+    let f = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == "prefer-bigint-over-int")
+        .unwrap()
+        .clone();
+    assert_eq!(f["fix"]["safe"], false);
+    let o = run(d, &["--dialect", "postgres", "--fix", "m.sql"]);
+    assert_eq!(code(&o), 1);
+    assert_eq!(
+        std::fs::read_to_string(d.join("m.sql")).unwrap(),
+        "CREATE TABLE t (id int PRIMARY KEY);\n"
+    );
+    let o = run(d, &["--dialect", "postgres", "--fix", "-"]);
+    assert_eq!(code(&o), 2);
+    assert!(
+        stderr(&o).contains("--fix cannot be used with stdin"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn fix_in_a_peng_project_edits_only_new_migrations() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    peng_project(d, "dialect: sqlite\ndatabase_url: app.db\n");
+    let m = ".peng/migrations";
+    git(d, &["init", "-q", "-b", "main"]);
+    write(
+        d,
+        &format!("{m}/20260101000000_a.up.sql"),
+        "-- peng:foreign_keys off strict\nCREATE TABLE a (id INTEGER PRIMARY KEY);\n",
+    );
+    write(
+        d,
+        &format!("{m}/20260101000000_a.down.sql"),
+        "-- forward only\n",
+    );
+    git(d, &["add", "."]);
+    git(d, &["commit", "-q", "-m", "base"]);
+    // A shipped migration is not edited, with a note saying why.
+    let o = run(d, &["--fix"]);
+    assert_eq!(code(&o), 1, "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("did not edit 1 migration(s) that are not new"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(
+        std::fs::read_to_string(d.join(format!("{m}/20260101000000_a.up.sql")))
+            .unwrap()
+            .starts_with("-- peng:foreign_keys off strict")
+    );
+    // A migration added in the change is.
+    write(
+        d,
+        &format!("{m}/20260102000000_b.up.sql"),
+        "-- peng:foreign_keys off strict\nCREATE TABLE b (id INTEGER PRIMARY KEY);\n",
+    );
+    write(
+        d,
+        &format!("{m}/20260102000000_b.down.sql"),
+        "SELECT 'irreversible';\n",
+    );
+    let o = run(d, &["--fix", "--since", "main"]);
+    let up = std::fs::read_to_string(d.join(format!("{m}/20260102000000_b.up.sql"))).unwrap();
+    assert!(up.starts_with("-- peng:foreign_keys off-strict\n"), "{up}");
+    // The down marker's fix is unsafe: shown, not applied.
+    assert_eq!(
+        std::fs::read_to_string(d.join(format!("{m}/20260102000000_b.down.sql"))).unwrap(),
+        "SELECT 'irreversible';\n"
+    );
+    assert_eq!(code(&o), 1, "{}{}", stdout(&o), stderr(&o));
+    let v = json(&run(d, &["--reporter", "json", "--since", "main"]));
+    let f = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == "peng-down-not-a-marker")
+        .unwrap()
+        .clone();
+    assert_eq!(f["fix"]["safe"], false);
+    assert_eq!(f["fix"]["edits"][0]["text"], "-- irreversible\n");
+}

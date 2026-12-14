@@ -19,4 +19,6 @@ COMMIT;
 
 Remove the transaction control: the tool already wraps the file. For foreign keys in a peng project, use `-- peng:foreign_keys off` on the first line. Run `VACUUM` outside migrations.
 
+`peng-lint --fix` removes `BEGIN`, `COMMIT` and `END`. It leaves `ROLLBACK`, `SAVEPOINT` and `RELEASE`, because removing them changes what the migration does.
+
 See [Linting migrations](../../lint.md).

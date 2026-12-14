@@ -25,4 +25,6 @@ CREATE INDEX IF NOT EXISTS tasks_project_id_idx ON tasks (project_id);
 
 An index whose leading columns are the key's columns also works, for example `(project_id, name)` for `project_id`.
 
+`peng-lint --fix` adds the index after the statement.
+
 See [Linting migrations](../../lint.md).
