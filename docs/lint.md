@@ -316,6 +316,7 @@ reported.
 | [sqlite-vacuum-in-migration](lint/rules/sqlite-vacuum-in-migration.md) | VACUUM |
 | [sqlite-type-affinity-surprise](lint/rules/sqlite-type-affinity-surprise.md) | `STRING`, `POINT` and other misleading type names |
 | [sqlite-bound-parameter](lint/rules/sqlite-bound-parameter.md) | `?`, `:name`, `@name`, `$name` |
+| [sqlite-foreign-key-without-index](lint/rules/sqlite-foreign-key-without-index.md) | a foreign key whose child columns have no index |
 | [sqlite-query-fails](lint/rules/sqlite-query-fails.md) | a query (`--sqlc`) that does not prepare against the schema |
 | [sqlite-requires-version](lint/rules/sqlite-requires-version.md) | syntax newer than `sqlite_version` |
 | [prefer-strict-tables](lint/rules/prefer-strict-tables.md) (opt-in) | `CREATE TABLE` without `STRICT` |

@@ -153,7 +153,7 @@ fn down_files_replay_after_their_up_and_roll_back() {
         ("m/1_a.up.sql", "CREATE TABLE a (id INTEGER PRIMARY KEY);"),
         (
             "m/2_b.up.sql",
-            "CREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER REFERENCES a (id));",
+            "CREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER REFERENCES a (id));\nCREATE INDEX b_a ON b (a_id);",
         ),
     ];
     let f = run(&files, &settings());
@@ -816,4 +816,140 @@ fn queries_after_the_schema() {
     let (_, qf) = lint_with_queries(&inputs, &q, &off.engine(), &mut |w| notes.push(w));
     assert!(qf[0].is_empty());
     assert_eq!(notes.len(), 1);
+}
+
+fn fk_rules(f: &[Finding]) -> Vec<(usize, String)> {
+    f.iter()
+        .filter(|f| f.rule == "sqlite-foreign-key-without-index")
+        .map(|f| {
+            (
+                f.start_pos.line,
+                f.message.split('`').nth(1).unwrap_or("").to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn foreign_key_without_index() {
+    let s = settings();
+    let parent = "CREATE TABLE p (id INTEGER PRIMARY KEY);\n";
+    // Unindexed: reported at the CREATE TABLE, with the index as a fix.
+    let f = run(
+        &[(
+            "1.sql",
+            &format!(
+                "{parent}CREATE TABLE c (id INTEGER PRIMARY KEY, p_id INTEGER REFERENCES p (id));\n"
+            ),
+        )],
+        &s,
+    )
+    .remove(0);
+    assert_eq!(fk_rules(&f), [(2, "c(p_id)".to_owned())]);
+    let fk = f
+        .iter()
+        .find(|f| f.rule == "sqlite-foreign-key-without-index")
+        .unwrap();
+    let fix = fk.fix.as_ref().unwrap();
+    assert_eq!(
+        fix.edits[0].text,
+        "\nCREATE INDEX IF NOT EXISTS c_p_id_idx ON c (p_id);"
+    );
+    assert_eq!(
+        fix.edits[0].start,
+        fk.start + "CREATE TABLE c (id INTEGER PRIMARY KEY, p_id INTEGER REFERENCES p (id));".len()
+    );
+
+    // Indexed later in the file, or in a later migration: fine.
+    let c = "CREATE TABLE c (id INTEGER PRIMARY KEY, p_id INTEGER REFERENCES p (id));\n";
+    let f = run(
+        &[(
+            "1.sql",
+            &format!("{parent}{c}CREATE INDEX c_p ON c (p_id);\n"),
+        )],
+        &s,
+    );
+    assert!(fk_rules(&f[0]).is_empty(), "{:?}", f[0]);
+    let f = run(
+        &[
+            ("1.sql", &format!("{parent}{c}")),
+            ("2.sql", "CREATE INDEX c_p ON c (p_id);"),
+        ],
+        &s,
+    );
+    assert!(fk_rules(&f[0]).is_empty(), "{:?}", f[0]);
+
+    // A partial index does not serve the parent's lookups.
+    let f = run(
+        &[(
+            "1.sql",
+            &format!("{parent}{c}CREATE INDEX c_p ON c (p_id) WHERE p_id IS NOT NULL;\n"),
+        )],
+        &s,
+    );
+    assert_eq!(fk_rules(&f[0]).len(), 1);
+
+    // A rebuild declares the key again: reported once, at the rebuild, under
+    // the table's final name.
+    let rebuild = "CREATE TABLE c_new (id INTEGER PRIMARY KEY, p_id INTEGER REFERENCES p (id), n TEXT);\nINSERT INTO c_new (id, p_id) SELECT id, p_id FROM c;\nDROP TABLE c;\nALTER TABLE c_new RENAME TO c;\n";
+    let f = run(
+        &[("1.sql", &format!("{parent}{c}")), ("2.sql", rebuild)],
+        &s,
+    );
+    assert!(fk_rules(&f[0]).is_empty(), "{:?}", f[0]);
+    assert_eq!(fk_rules(&f[1]), [(1, "c(p_id)".to_owned())]);
+
+    // ADD COLUMN … REFERENCES: at the ADD COLUMN, for that column only.
+    let f = run(
+        &[
+            (
+                "1.sql",
+                &format!(
+                    "{parent}CREATE TABLE c (id INTEGER PRIMARY KEY, q_id INTEGER REFERENCES p (id));\n"
+                ),
+            ),
+            (
+                "2.sql",
+                "ALTER TABLE c ADD COLUMN p_id INTEGER REFERENCES p (id);",
+            ),
+        ],
+        &s,
+    );
+    assert_eq!(fk_rules(&f[1]), [(1, "c(p_id)".to_owned())]);
+    assert_eq!(fk_rules(&f[0]), [(2, "c(q_id)".to_owned())]);
+
+    // Context files (unchanged since --since) are not reported.
+    let inputs = [
+        input(
+            "1.sql",
+            "CREATE TABLE p (id INTEGER PRIMARY KEY);\nCREATE TABLE c (p_id INTEGER REFERENCES p (id));",
+            false,
+        ),
+        input(
+            "2.sql",
+            "CREATE TABLE d (p_id INTEGER REFERENCES p (id));",
+            true,
+        ),
+    ];
+    let f = lint(&inputs, &settings().engine(), &mut |w| panic!("{w}"));
+    assert!(fk_rules(&f[0]).is_empty());
+    assert_eq!(fk_rules(&f[1]), [(1, "d(p_id)".to_owned())]);
+
+    // Ignored, or excluded.
+    let f = run(
+        &[(
+            "1.sql",
+            &format!("{parent}-- squawk-ignore sqlite-foreign-key-without-index\n{c}"),
+        )],
+        &s,
+    );
+    assert!(fk_rules(&f[0]).is_empty(), "{:?}", f[0]);
+    let ex = Settings {
+        selection: Selection::new(&[], &["sqlite-foreign-key-without-index".into()]),
+        ..settings()
+    };
+    assert!(fk_rules(&run(&[("1.sql", &format!("{parent}{c}"))], &ex)[0]).is_empty());
+    // A dropped table has nothing to report.
+    let f = run(&[("1.sql", &format!("{parent}{c}DROP TABLE c;\n"))], &s);
+    assert!(fk_rules(&f[0]).is_empty());
 }

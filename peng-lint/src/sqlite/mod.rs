@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 use crate::ignore::{Comment, Ignores};
 use crate::lines::LineIndex;
-use crate::model::{Finding, Level};
+use crate::model::{Edit, Finding, Fix, Level};
 use crate::rules::{Selection, docs_url};
 use lex::{Kind, Statement, Token};
 use replay::{Failure, Replay};
@@ -104,13 +104,28 @@ pub fn lint_with_queries(
     } else {
         None
     };
-    for i in replay_order(inputs) {
+    // Foreign keys the linted files add, and every table rename, in replay
+    // order: checked against the final schema below.
+    let mut watches: Vec<((usize, usize), usize, FkWatch)> = Vec::new();
+    let mut renames: Vec<((usize, usize), String, String)> = Vec::new();
+    for (k, i) in replay_order(inputs).into_iter().enumerate() {
         let input = &inputs[i];
         let mut file = FileLint::new(input, settings);
         for (range, down) in sections(input.name, input.source) {
             file.run_part(range, down, &mut replay, warn);
         }
-        out[i] = file.finish();
+        let (findings, w, r) = file.finish();
+        out[i] = findings;
+        watches.extend(w.into_iter().map(|w| ((k, w.start), i, w)));
+        renames.extend(r.into_iter().map(|(at, from, to)| ((k, at), from, to)));
+    }
+    if let Some(r) = &replay {
+        for (i, f) in fk_findings(r, inputs, watches, &renames, settings) {
+            out[i].push(f);
+        }
+        for f in &mut out {
+            f.sort_by_key(|f| (f.start, f.end));
+        }
     }
     let query_findings = match (&replay, query_files.is_empty()) {
         (_, true) => Vec::new(),
@@ -286,6 +301,22 @@ struct FileLint<'a, 's> {
     fk_off_by_directive: bool,
     fk_off_by_pragma: bool,
     replay_failed: bool,
+    /// Foreign keys this file adds, to check for an index once it has
+    /// replayed: tables it creates, and columns it adds.
+    fk_watch: Vec<FkWatch>,
+    /// `(statement start, from, to)` of each `ALTER TABLE … RENAME TO`.
+    renames: Vec<(usize, String, String)>,
+}
+
+/// Where a file adds foreign keys: a created table (all its keys) or an
+/// added column (the keys on it), and the statement to report and fix at.
+#[derive(Debug, Clone)]
+struct FkWatch {
+    table: String,
+    column: Option<String>,
+    start: usize,
+    end: usize,
+    stmt_end: usize,
 }
 
 impl<'a, 's> FileLint<'a, 's> {
@@ -333,6 +364,8 @@ impl<'a, 's> FileLint<'a, 's> {
             fk_off_by_directive,
             fk_off_by_pragma: false,
             replay_failed: false,
+            fk_watch: Vec::new(),
+            renames: Vec::new(),
         }
     }
 
@@ -410,12 +443,26 @@ impl<'a, 's> FileLint<'a, 's> {
             self.check_tokens(s);
             self.check_replay(s, replay, warn);
         }
+        if down {
+            // Keys a down part adds are rolled back with it.
+            self.fk_watch
+                .retain(|w| !(range.start..range.end).contains(&w.start));
+        }
         if saved && let Some(r) = replay.as_ref() {
             r.rollback_savepoint();
         }
     }
 
-    fn finish(mut self) -> Vec<Finding> {
+    /// The file's findings, the foreign keys it adds (none when it is
+    /// context, or its replay failed), and its table renames.
+    #[allow(clippy::type_complexity)]
+    fn finish(mut self) -> (Vec<Finding>, Vec<FkWatch>, Vec<(usize, String, String)>) {
+        let watches = if self.input.lint && !self.replay_failed {
+            std::mem::take(&mut self.fk_watch)
+        } else {
+            Vec::new()
+        };
+        let renames = std::mem::take(&mut self.renames);
         let ignores = std::mem::take(&mut self.ignores);
         let mut f: Vec<Finding> = self
             .findings
@@ -426,13 +473,19 @@ impl<'a, 's> FileLint<'a, 's> {
             f.extend(ignores.unknown);
         }
         f.sort_by_key(|f| (f.start, f.end));
-        f
+        (f, watches, renames)
     }
 
     // ── token rules ─────────────────────────────────────────────────
 
     fn check_tokens(&mut self, s: &Statement) {
         let src = self.src;
+        if let Some(alter) = alter_table(src, s)
+            && let AlterOp::RenameTable { to } = &alter.op
+        {
+            self.renames
+                .push((s.start, alter.table.clone(), to.clone()));
+        }
         if !self.input.lint {
             self.track_pragmas(s);
             return;
@@ -583,6 +636,17 @@ impl<'a, 's> FileLint<'a, 's> {
             AlterOp::AddColumn { def_at } => {
                 let def = &s.toks[def_at..];
                 self.check_column_def(def, false);
+                if def.iter().any(|t| t.is_kw(src, "REFERENCES"))
+                    && let Some(column) = def.first().and_then(|t| t.name(src))
+                {
+                    self.fk_watch.push(FkWatch {
+                        table: alter.table.clone(),
+                        column: Some(column),
+                        start: op_toks.first().map_or(s.start, |t| t.start),
+                        end: op_toks.last().map_or(s.end, |t| t.end),
+                        stmt_end: s.end,
+                    });
+                }
                 // SQLite checks this only against existing rows, so the
                 // empty scratch tables of replay never see it fail.
                 let not_null = def
@@ -663,11 +727,20 @@ impl<'a, 's> FileLint<'a, 's> {
         if s.kw(src, i, "IF") && s.kw(src, i + 1, "NOT") && s.kw(src, i + 2, "EXISTS") {
             i += 3;
         }
-        let Some((_, next)) = qualified_name(src, &s.toks, i) else {
+        let Some((table, next)) = qualified_name(src, &s.toks, i) else {
             return;
         };
         if !s.toks.get(next).is_some_and(|t| t.is_punct(src, "(")) {
             return; // CREATE TABLE … AS SELECT
+        }
+        if !temp {
+            self.fk_watch.push(FkWatch {
+                table,
+                column: None,
+                start: s.start,
+                end: s.toks[next - 1].end,
+                stmt_end: s.end,
+            });
         }
         let (defs, close) = split_parens(src, &s.toks, next);
         let options = &s.toks[(close + 1).min(s.toks.len())..];
@@ -961,6 +1034,112 @@ impl<'a, 's> FileLint<'a, 's> {
 }
 
 // ── statement shapes ────────────────────────────────────────────────
+
+/// `sqlite-foreign-key-without-index`, against the final schema: a key the
+/// linted files add is reported only if no later migration indexed it (or
+/// dropped it), once, at the statement that last declared it (a table
+/// rebuild declares its keys again). Renames after a declaration follow
+/// the table to its final name.
+fn fk_findings(
+    r: &Replay,
+    inputs: &[Input<'_>],
+    mut watches: Vec<((usize, usize), usize, FkWatch)>,
+    renames: &[((usize, usize), String, String)],
+    settings: &Settings,
+) -> Vec<(usize, Finding)> {
+    const RULE: &str = "sqlite-foreign-key-without-index";
+    if !settings.selection.on(RULE) {
+        return Vec::new();
+    }
+    for (at, from, to) in renames {
+        for (w_at, _, w) in &mut watches {
+            if *w_at < *at && w.table.eq_ignore_ascii_case(from) {
+                w.table.clone_from(to);
+            }
+        }
+    }
+    // The last declaration of each (table, columns) wins.
+    let mut by_key: std::collections::BTreeMap<
+        (String, Vec<String>),
+        (usize, FkWatch, Vec<String>, String),
+    > = std::collections::BTreeMap::new();
+    watches.sort_by_key(|(at, _, _)| *at);
+    for (_, i, w) in watches {
+        for (cols, parent) in r.unindexed_foreign_keys(&w.table) {
+            if w.column
+                .as_ref()
+                .is_some_and(|c| !cols.iter().any(|x| x.eq_ignore_ascii_case(c)))
+            {
+                continue;
+            }
+            let key = (
+                w.table.to_lowercase(),
+                cols.iter().map(|c| c.to_lowercase()).collect(),
+            );
+            by_key.insert(key, (i, w.clone(), cols, parent));
+        }
+    }
+    let mut per_file: std::collections::BTreeMap<usize, Vec<Finding>> =
+        std::collections::BTreeMap::new();
+    for (i, w, cols, parent) in by_key.into_values() {
+        let src = inputs[i].source;
+        let index = LineIndex::new(src);
+        let list = cols.join(", ");
+        let create = format!(
+            "CREATE INDEX IF NOT EXISTS {} ON {} ({});",
+            quote_ident(&format!("{}_{}_idx", w.table, cols.join("_"))),
+            quote_ident(&w.table),
+            cols.iter()
+                .map(|c| quote_ident(c))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        per_file.entry(i).or_default().push(Finding {
+            rule: RULE.to_owned(),
+            level: Level::Warning,
+            message: format!(
+                "Foreign key `{}({list})` → `{parent}` has no index on ({list}): every delete or key change in `{parent}` scans all of `{}`",
+                w.table, w.table
+            ),
+            help: Some(format!("Index the child columns: {create}")),
+            start: w.start,
+            end: w.end,
+            start_pos: index.pos(src, w.start),
+            end_pos: index.pos(src, w.end),
+            fix: Some(Fix {
+                title: format!("Add an index on {}({list})", w.table),
+                edits: vec![Edit {
+                    start: w.stmt_end,
+                    end: w.stmt_end,
+                    text: format!("\n{create}"),
+                }],
+            }),
+            docs_url: docs_url(RULE),
+        });
+    }
+    per_file
+        .into_iter()
+        .flat_map(|(i, f)| {
+            crate::ignore::filter_sqlite(inputs[i].source, f)
+                .into_iter()
+                .map(move |f| (i, f))
+        })
+        .collect()
+}
+
+/// `name` as an SQL identifier: bare when it is a plain word, else quoted.
+fn quote_ident(name: &str) -> String {
+    let plain = name
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if plain {
+        name.to_owned()
+    } else {
+        format!("\"{}\"", name.replace('"', "\"\""))
+    }
+}
 
 /// `name` or `schema.name` at `toks[i]`: the name and the index after it.
 fn qualified_name(src: &str, toks: &[Token], i: usize) -> Option<(String, usize)> {

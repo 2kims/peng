@@ -565,7 +565,7 @@ fn unused_ignore_is_explained_not_listed() {
 
 // ── SQLite ──────────────────────────────────────────────────────────
 
-const SQLITE_SCHEMA: &str = "CREATE TABLE authors (id INTEGER PRIMARY KEY);\nCREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER REFERENCES authors (id) ON DELETE CASCADE);\n";
+const SQLITE_SCHEMA: &str = "CREATE TABLE authors (id INTEGER PRIMARY KEY);\nCREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER REFERENCES authors (id) ON DELETE CASCADE);\nCREATE INDEX books_author ON books (author_id);\n";
 const SQLITE_REBUILD: &str = "CREATE TABLE authors_new (id INTEGER PRIMARY KEY, name TEXT);\nINSERT INTO authors_new (id) SELECT id FROM authors;\nDROP TABLE authors;\nALTER TABLE authors_new RENAME TO authors;\n";
 
 #[test]
@@ -869,7 +869,7 @@ fn sqlc_project(d: &Path) {
     write(
         d,
         "db/migrations/0001_users.sql",
-        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE notes (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users (id) ON DELETE CASCADE);\n",
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE notes (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users (id) ON DELETE CASCADE);\nCREATE INDEX notes_user ON notes (user_id);\n",
     );
     write(
         d,

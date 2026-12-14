@@ -120,6 +120,14 @@ pub const OWN: &[OwnRule] = &[
         "a bound parameter (?, :name, @name, $name), which is NULL when a migration runs",
     ),
     rule(
+        "sqlite-foreign-key-without-index",
+        false,
+        true,
+        false,
+        false,
+        "a foreign key whose child columns have no index, so parent deletes scan the child table",
+    ),
+    rule(
         "sqlite-query-fails",
         false,
         true,

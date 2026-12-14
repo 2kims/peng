@@ -134,6 +134,79 @@ impl Replay {
             .map(|rows| rows.filter_map(Result::ok).collect())
             .unwrap_or_default()
     }
+
+    /// The foreign keys of `table` whose child columns are not the leading
+    /// columns of an index SQLite can use for them: `(child columns,
+    /// parent table)`. SQLite does not index child keys itself, so without
+    /// one, every delete or key change in the parent scans `table`. The
+    /// primary key counts; partial indexes and expression indexes do not.
+    pub fn unindexed_foreign_keys(&self, table: &str) -> Vec<(Vec<String>, String)> {
+        self.ticks.store(0, Ordering::Relaxed);
+        let strings = |sql: &str, arg: &str| -> Vec<Vec<Option<String>>> {
+            let Ok(mut st) = self.conn.prepare(sql) else {
+                return Vec::new();
+            };
+            let n = st.column_count();
+            st.query_map([arg], |r| {
+                (0..n).map(|i| r.get::<_, Option<String>>(i)).collect()
+            })
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+        };
+        // Foreign keys: id, child column, parent table, in column order.
+        let mut fks: Vec<(String, Vec<String>, String)> = Vec::new();
+        for row in strings(
+            "SELECT CAST(id AS TEXT), \"from\", \"table\" FROM pragma_foreign_key_list(?1) ORDER BY id, seq",
+            table,
+        ) {
+            let (Some(id), Some(col), Some(parent)) =
+                (row[0].clone(), row[1].clone(), row[2].clone())
+            else {
+                continue;
+            };
+            match fks.last_mut() {
+                Some(fk) if fk.0 == id => fk.1.push(col),
+                _ => fks.push((id, vec![col], parent)),
+            }
+        }
+        if fks.is_empty() {
+            return Vec::new();
+        }
+        // Column lists of the indexes that can serve them.
+        let mut indexes: Vec<Vec<String>> = Vec::new();
+        for row in strings(
+            "SELECT name FROM pragma_index_list(?1) WHERE partial = 0",
+            table,
+        ) {
+            let Some(name) = row[0].clone() else { continue };
+            let cols: Vec<Option<String>> = strings(
+                "SELECT name FROM pragma_index_info(?1) ORDER BY seqno",
+                &name,
+            )
+            .into_iter()
+            .map(|r| r[0].clone())
+            .collect();
+            indexes.push(cols.into_iter().map_while(|c| c).collect());
+        }
+        let pk: Vec<String> = strings(
+            "SELECT name FROM pragma_table_info(?1) WHERE pk > 0 ORDER BY pk",
+            table,
+        )
+        .into_iter()
+        .filter_map(|r| r[0].clone())
+        .collect();
+        indexes.push(pk);
+        let covers = |idx: &[String], cols: &[String]| {
+            idx.len() >= cols.len() && idx.iter().zip(cols).all(|(a, b)| a.eq_ignore_ascii_case(b))
+        };
+        let mut out: Vec<(Vec<String>, String)> = fks
+            .into_iter()
+            .filter(|(_, cols, _)| !indexes.iter().any(|i| covers(i, cols)))
+            .map(|(_, cols, parent)| (cols, parent))
+            .collect();
+        out.sort();
+        out
+    }
 }
 
 #[cfg(test)]
@@ -162,6 +235,41 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn unindexed_foreign_keys() {
+        let r = Replay::new().unwrap();
+        r.exec("CREATE TABLE p (id INTEGER PRIMARY KEY, a INT, b INT, UNIQUE (a, b))")
+            .unwrap();
+        r.exec(
+            "CREATE TABLE c (id INTEGER PRIMARY KEY, \
+             p1 INTEGER REFERENCES p(id), \
+             p2 INTEGER REFERENCES p(id), \
+             p3 INTEGER REFERENCES p(id), \
+             p4 INTEGER REFERENCES p(id), \
+             x INT, y INT, FOREIGN KEY (x, y) REFERENCES p(a, b))",
+        )
+        .unwrap();
+        r.exec("CREATE INDEX c_p1 ON c (p1)").unwrap();
+        r.exec("CREATE INDEX c_p2_x ON c (p2, x)").unwrap();
+        r.exec("CREATE INDEX c_p3_partial ON c (p3) WHERE p3 IS NOT NULL")
+            .unwrap();
+        r.exec("CREATE INDEX c_x ON c (x)").unwrap();
+        let got = r.unindexed_foreign_keys("c");
+        assert_eq!(
+            got,
+            [
+                (vec!["p3".to_owned()], "p".to_owned()),
+                (vec!["p4".to_owned()], "p".to_owned()),
+                (vec!["x".to_owned(), "y".to_owned()], "p".to_owned()),
+            ]
+        );
+        // The primary key's own columns count (WITHOUT ROWID or rowid alias).
+        r.exec("CREATE TABLE j (p_id INTEGER REFERENCES p(id), k TEXT, PRIMARY KEY (p_id, k)) WITHOUT ROWID")
+            .unwrap();
+        assert!(r.unindexed_foreign_keys("j").is_empty());
+        assert!(r.unindexed_foreign_keys("p").is_empty());
     }
 
     #[test]
