@@ -1035,6 +1035,12 @@ impl<'a, 's> FileLint<'a, 's> {
 
 // ── statement shapes ────────────────────────────────────────────────
 
+/// A foreign key: lower-cased child table and columns.
+type FkKey = (String, Vec<String>);
+/// Where it was last declared: input index, the declaration, its child
+/// columns and parent table.
+type FkDecl = (usize, FkWatch, Vec<String>, String);
+
 /// `sqlite-foreign-key-without-index`, against the final schema: a key the
 /// linted files add is reported only if no later migration indexed it (or
 /// dropped it), once, at the statement that last declared it (a table
@@ -1059,10 +1065,7 @@ fn fk_findings(
         }
     }
     // The last declaration of each (table, columns) wins.
-    let mut by_key: std::collections::BTreeMap<
-        (String, Vec<String>),
-        (usize, FkWatch, Vec<String>, String),
-    > = std::collections::BTreeMap::new();
+    let mut by_key: std::collections::BTreeMap<FkKey, FkDecl> = std::collections::BTreeMap::new();
     watches.sort_by_key(|(at, _, _)| *at);
     for (_, i, w) in watches {
         for (cols, parent) in r.unindexed_foreign_keys(&w.table) {
