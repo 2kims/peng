@@ -1,5 +1,26 @@
 use super::*;
 
+/// The engine's settings plus the per-file flags, which these tests set
+/// for every file at once.
+#[derive(Debug, Clone, Default)]
+struct TestSettings {
+    selection: Selection,
+    sqlite_version: Option<Version>,
+    replay: bool,
+    assume_in_transaction: bool,
+    peng: bool,
+}
+
+impl TestSettings {
+    fn engine(&self) -> super::Settings {
+        super::Settings {
+            selection: self.selection.clone(),
+            sqlite_version: self.sqlite_version,
+            replay: self.replay,
+        }
+    }
+}
+
 fn settings() -> Settings {
     Settings {
         replay: true,
@@ -7,16 +28,30 @@ fn settings() -> Settings {
     }
 }
 
+type Settings = TestSettings;
+
+fn input<'a>(name: &'a str, source: &'a str, lint: bool) -> Input<'a> {
+    Input {
+        name,
+        source,
+        lint,
+        assume_in_transaction: false,
+        peng: false,
+    }
+}
+
 fn run(files: &[(&str, &str)], s: &Settings) -> Vec<Vec<Finding>> {
     let inputs: Vec<Input<'_>> = files
         .iter()
         .map(|(name, source)| Input {
-            name,
-            source,
-            lint: true,
+            assume_in_transaction: s.assume_in_transaction,
+            peng: s.peng,
+            ..input(name, source, true)
         })
         .collect();
-    lint(&inputs, s, &mut |w| panic!("unexpected warning: {w}"))
+    lint(&inputs, &s.engine(), &mut |w| {
+        panic!("unexpected warning: {w}")
+    })
 }
 
 fn rules_of(src: &str, s: &Settings) -> Vec<String> {
@@ -95,19 +130,11 @@ fn replay_uses_earlier_files() {
 #[test]
 fn context_failure_turns_replay_off_with_a_warning() {
     let inputs = [
-        Input {
-            name: "001.sql",
-            source: "INSERT INTO missing VALUES (1);",
-            lint: false,
-        },
-        Input {
-            name: "002.sql",
-            source: "INSERT INTO also_missing VALUES (1);",
-            lint: true,
-        },
+        input("001.sql", "INSERT INTO missing VALUES (1);", false),
+        input("002.sql", "INSERT INTO also_missing VALUES (1);", true),
     ];
     let mut warnings = Vec::new();
-    let f = lint(&inputs, &settings(), &mut |w| warnings.push(w));
+    let f = lint(&inputs, &settings().engine(), &mut |w| warnings.push(w));
     assert!(f[0].is_empty());
     assert!(f[1].is_empty(), "{:?}", f[1]);
     assert_eq!(warnings.len(), 1);
@@ -462,13 +489,142 @@ fn replay_order_places_downs_after_ups() {
         "a/4_z.down.sql",
     ]
     .iter()
-    .map(|n| Input {
-        name: n,
-        source: "",
-        lint: true,
-    })
+    .map(|n| input(n, "", true))
     .collect();
     assert_eq!(replay_order(&inputs), [1, 0, 3, 2, 4, 5]);
+}
+
+#[test]
+fn replay_order_is_numeric_outside_peng_and_by_version_in_peng() {
+    let names = [
+        "m/10_b.up.sql",
+        "m/1_a.up.sql",
+        "m/2_c.sql",
+        "m/notes.sql",
+        "m/002_d.sql",
+    ];
+    let inputs: Vec<Input<'_>> = names.iter().map(|n| input(n, "", true)).collect();
+    let order: Vec<&str> = replay_order(&inputs)
+        .into_iter()
+        .map(|i| names[i])
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "m/1_a.up.sql",
+            "m/2_c.sql",
+            "m/002_d.sql",
+            "m/10_b.up.sql",
+            "m/notes.sql"
+        ]
+    );
+    // peng orders by version string (contract): "10" before "2".
+    let names = ["m/2_a.up.sql", "m/10_b.up.sql"];
+    let inputs: Vec<Input<'_>> = names
+        .iter()
+        .map(|n| Input {
+            peng: true,
+            ..input(n, "", true)
+        })
+        .collect();
+    assert_eq!(replay_order(&inputs), [1, 0]);
+    // End to end: 10_b alters the table 1_a creates.
+    let f = run(
+        &[
+            ("m/10_b.up.sql", "ALTER TABLE a ADD COLUMN x TEXT;"),
+            ("m/1_a.up.sql", "CREATE TABLE a (id INTEGER PRIMARY KEY);"),
+        ],
+        &settings(),
+    );
+    assert!(f.iter().all(Vec::is_empty), "{f:?}");
+}
+
+#[test]
+fn review_fixes() {
+    let s = settings();
+    // dbmate markers with options.
+    let dbmate = "-- migrate:up transaction:false\nCREATE TABLE a (id INTEGER);\n-- migrate:down transaction:false\nDROP TABLE a;\n";
+    let f = run(
+        &[
+            ("1.sql", dbmate),
+            ("2.sql", "ALTER TABLE a ADD COLUMN x TEXT;"),
+        ],
+        &s,
+    );
+    assert!(f[1].is_empty(), "{:?}", f[1]);
+
+    // An excluded failure does not hide a later real one.
+    let ex = Settings {
+        selection: Selection::new(&[], &["sqlite-statement-fails".into()]),
+        ..settings()
+    };
+    let src = "CREATE TABLE t (id INTEGER PRIMARY KEY);\nSELECT spatial_thing();\nALTER TABLE t ADD COLUMN c TEXT UNIQUE;";
+    assert!(
+        has(src, &ex, "sqlite-add-column-unsupported-constraint"),
+        "{:?}",
+        rules_of(src, &ex)
+    );
+    // And an ignored one.
+    let src = "CREATE TABLE t (id INTEGER PRIMARY KEY);\n-- squawk-ignore sqlite-statement-fails\nSELECT spatial_thing();\nALTER TABLE t ADD COLUMN c TEXT UNIQUE;";
+    assert!(
+        has(src, &s, "sqlite-add-column-unsupported-constraint"),
+        "{:?}",
+        rules_of(src, &s)
+    );
+
+    // PRAGMA foreign_keys = OFF does nothing in a transaction.
+    let tx = Settings {
+        assume_in_transaction: true,
+        ..settings()
+    };
+    let schema = "CREATE TABLE authors (id INTEGER PRIMARY KEY);\nCREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER REFERENCES authors (id) ON DELETE CASCADE);\n";
+    let f = run(
+        &[
+            ("1.sql", schema),
+            ("2.sql", "PRAGMA foreign_keys = OFF;\nDROP TABLE authors;"),
+        ],
+        &tx,
+    );
+    assert!(
+        f[1].iter()
+            .any(|f| f.rule == "sqlite-table-rebuild-with-foreign-keys-on"),
+        "{:?}",
+        f[1]
+    );
+
+    // Reading a pragma is fine in a transaction, except to peng's validator.
+    assert!(!has(
+        "PRAGMA journal_mode;",
+        &tx,
+        "sqlite-not-allowed-in-transaction"
+    ));
+    let peng = Settings {
+        peng: true,
+        ..tx.clone()
+    };
+    assert!(has(
+        "PRAGMA journal_mode;",
+        &peng,
+        "sqlite-not-allowed-in-transaction"
+    ));
+
+    // Integer spellings.
+    assert!(!has(
+        "CREATE TABLE u (n UINT32, m INT64, o INTEGER);",
+        &s,
+        "sqlite-type-affinity-surprise"
+    ));
+
+    // DROP COLUMN of a missing column is a plain failure.
+    let r = rules_of(
+        "CREATE TABLE t (a TEXT, b TEXT);\nALTER TABLE t DROP COLUMN nope;",
+        &s,
+    );
+    assert!(r.contains(&"sqlite-statement-fails".to_owned()), "{r:?}");
+    assert!(
+        !r.contains(&"sqlite-drop-column-unsupported".to_owned()),
+        "{r:?}"
+    );
 }
 
 fn b64(s: &str) -> Vec<u8> {

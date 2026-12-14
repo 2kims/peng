@@ -171,7 +171,7 @@ pub fn sarif(out: &mut dyn Write, run: &Run) -> io::Result<()> {
                 "message": { "text": text },
                 "locations": [{
                     "physicalLocation": {
-                        "artifactLocation": { "uri": sarif_uri(&file.path) },
+                        "artifactLocation": { "uri": sarif_uri(&file.repo_path) },
                         "region": {
                             "startLine": f.start_pos.line,
                             "startColumn": f.start_pos.column,

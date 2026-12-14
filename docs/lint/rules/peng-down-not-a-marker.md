@@ -4,7 +4,7 @@ Dialect: both. Applies in peng projects only. On by default. Turn it off with `e
 
 ## Problem
 
-A down migration that cannot be reversed should hold only `--` comments: `peng down` then refuses it (`empty_migration`) and the version stays applied ([docs/migrations.md](../../migrations.md)). A `/* … */` block comment or `SELECT 'irreversible';` is SQL to peng: `peng down` runs it, deletes the bookkeeping row and leaves the schema unchanged.
+A down migration that cannot be reversed should hold only `--` comments: `peng down` then refuses it (`empty_migration`) and the version stays applied ([docs/migrations.md](../../migrations.md)). A `/* … */` block comment or `SELECT 'irreversible';` is SQL to peng: `peng down` runs it, deletes the bookkeeping row and leaves the schema unchanged. (`SELECT 1;` is not reported: peng suggests it for a deliberate no-op down, one that should succeed.)
 
 ## Example
 

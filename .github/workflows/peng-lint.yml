@@ -8,22 +8,32 @@ on:
     paths:
       - 'peng-lint/**'
       - '.github/workflows/peng-lint.yml'
-      # peng-lint uses the engine's validator (rs/peng-core), is tested
-      # against its corpus, and must build SQLite as the engine does.
+      # peng-lint uses the engine's validator (rs/peng-core, which takes
+      # its package settings from rs/Cargo.toml), is tested against its
+      # corpus, must build SQLite as the engine does (the flags and the
+      # rusqlite version in rs/Cargo.lock), and checks its rule docs.
       - 'rs/peng-core/**'
+      - 'rs/Cargo.toml'
       - 'rs/.cargo/config.toml'
       - 'rs/Cargo.lock'
       - 'corpus/vectors/validator/**'
+      - 'docs/lint.md'
+      - 'docs/lint/rules/**'
   pull_request:
     paths:
       - 'peng-lint/**'
       - '.github/workflows/peng-lint.yml'
-      # peng-lint uses the engine's validator (rs/peng-core), is tested
-      # against its corpus, and must build SQLite as the engine does.
+      # peng-lint uses the engine's validator (rs/peng-core, which takes
+      # its package settings from rs/Cargo.toml), is tested against its
+      # corpus, must build SQLite as the engine does (the flags and the
+      # rusqlite version in rs/Cargo.lock), and checks its rule docs.
       - 'rs/peng-core/**'
+      - 'rs/Cargo.toml'
       - 'rs/.cargo/config.toml'
       - 'rs/Cargo.lock'
       - 'corpus/vectors/validator/**'
+      - 'docs/lint.md'
+      - 'docs/lint/rules/**'
 
 permissions:
   contents: read

@@ -773,3 +773,87 @@ fn peng_postgres_project() {
     let o = run(d, &["--dialect", "sqlite", "--reporter", "json"]);
     assert!(!rules(&json(&o)).contains(&"peng-concurrently-in-transaction".to_owned()));
 }
+
+#[test]
+fn peng_mode_is_for_the_migrations_only() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    peng_project(d, "database_url: postgres://localhost/app\n");
+    write(
+        d,
+        "other/x.sql",
+        "SELECT 1;\nCREATE INDEX CONCURRENTLY i ON users (email);\n",
+    );
+    let v = json(&run(d, &["--reporter", "json", "other"]));
+    let r = rules(&v);
+    assert!(
+        !r.contains(&"peng-concurrently-in-transaction".to_owned()),
+        "{r:?}"
+    );
+    // Not in a transaction either: squawk's in-transaction rule is quiet.
+    assert!(
+        !r.contains(&"ban-concurrent-index-creation-in-transaction".to_owned()),
+        "{r:?}"
+    );
+    assert!(!r.iter().any(|r| r.starts_with("peng-")), "{r:?}");
+}
+
+#[test]
+fn empty_migrations_dir_is_fine() {
+    let t = tempfile::tempdir().unwrap();
+    peng_project(t.path(), "dialect: sqlite\ndatabase_url: app.db\n");
+    let o = run(t.path(), &[]);
+    assert_eq!(code(&o), 0, "{}{}", stdout(&o), stderr(&o));
+}
+
+#[test]
+fn list_rules_into_a_closed_pipe() {
+    let t = tempfile::tempdir().unwrap();
+    for args in [&["--list-rules"][..], &["--explain", "ban-drop-table"][..]] {
+        let mut child = cmd(t.path())
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdout.take());
+        let o = child.wait_with_output().unwrap();
+        assert_eq!(code(&o), 0, "{args:?}: {}", stderr(&o));
+        assert!(stderr(&o).is_empty(), "{args:?}: {}", stderr(&o));
+    }
+}
+
+#[test]
+fn annotations_use_repository_paths_in_actions() {
+    let t = tempfile::tempdir().unwrap();
+    let repo = t.path();
+    write(repo, "services/api/db/m.sql", BAD);
+    let o = cmd(&repo.join("services/api"))
+        .env("GITHUB_ACTIONS", "true")
+        .env("GITHUB_WORKSPACE", repo)
+        .args(["--dialect", "postgres", "--reporter", "github", "db"])
+        .output()
+        .unwrap();
+    assert!(
+        stdout(&o).contains("file=services/api/db/m.sql,"),
+        "{}",
+        stdout(&o)
+    );
+    let o = cmd(&repo.join("services/api"))
+        .env("GITHUB_WORKSPACE", repo)
+        .args(["--dialect", "postgres", "--reporter", "sarif", "db"])
+        .output()
+        .unwrap();
+    assert!(
+        stdout(&o).contains("\"uri\":\"services/api/db/m.sql\""),
+        "{}",
+        stdout(&o)
+    );
+    // The other reporters keep the path as given.
+    let o = cmd(&repo.join("services/api"))
+        .env("GITHUB_WORKSPACE", repo)
+        .args(["--dialect", "postgres", "--reporter", "gcc", "db"])
+        .output()
+        .unwrap();
+    assert!(stdout(&o).starts_with("db/m.sql:"), "{}", stdout(&o));
+}

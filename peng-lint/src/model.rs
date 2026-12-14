@@ -53,6 +53,9 @@ pub struct Finding {
 pub struct FileReport {
     /// The path as the user gave or discovered it, or the stdin name.
     pub path: String,
+    /// The path GitHub matches annotations and SARIF results by: from the
+    /// repository root in GitHub Actions, else `path`.
+    pub repo_path: String,
     /// The linted text (without a leading BOM).
     pub source: String,
     /// Bytes of BOM removed from the start of the file (0 or 3). Finding

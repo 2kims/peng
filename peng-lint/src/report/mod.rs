@@ -82,7 +82,7 @@ fn github(out: &mut dyn Write, run: &Run) -> io::Result<()> {
                 out,
                 "::{} file={},line={},col={},endLine={},endColumn={},title={}::{}",
                 f.level.as_str(),
-                gh_property(&file.path),
+                gh_property(&file.repo_path),
                 f.start_pos.line,
                 f.start_pos.column,
                 f.end_pos.line,
@@ -117,6 +117,7 @@ mod tests {
         Run {
             files: vec![FileReport {
                 path: "db/m,1:x.sql".to_owned(),
+                repo_path: "db/m,1:x.sql".to_owned(),
                 findings: vec![Finding {
                     rule: "require-concurrent-index-creation".to_owned(),
                     level: Level::Warning,

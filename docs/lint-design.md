@@ -83,7 +83,7 @@ squawk has no SQLite support. `sqlite/` has:
   are empty: SQLite 3.54 adds a `NOT NULL` column without a default to an
   empty table, and fails only when the table has rows.
 
-Files replay in path order, with `X.down.sql` right after `X.up.sql`.
+Files replay in the tools' order: peng migrations by version string, then name (peng's `collect`); other files by the number their name starts with, then name. `X.down.sql` comes right after `X.up.sql`.
 dbmate and goose files are split at their down markers. Down parts run in
 a savepoint that is rolled back. With `--since`, unchanged files replay
 as context and get no findings. If a context file fails, replay stops for
@@ -92,7 +92,7 @@ knock-on failures in files the change did not touch.
 
 ## Peng mode
 
-`peng.rs` finds `.peng/peng.yaml` above the current directory. It reads
+Peng mode applies per file: to the files in the project's migrations directory, not to other SQL linted from inside the project. `peng.rs` finds `.peng/peng.yaml` above the current directory. It reads
 the top-level `dialect` and `migrations_dir` as peng does: an empty
 dialect means Postgres, and the migrations directory is relative to the
 project root. The peng-* rules use the engine's own code from

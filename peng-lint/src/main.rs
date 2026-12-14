@@ -39,9 +39,10 @@ fn long_version() -> &'static str {
     static V: OnceLock<String> = OnceLock::new();
     V.get_or_init(|| {
         format!(
-            "{} (squawk-linter {}, SQLite 3.54.1)",
+            "{} (squawk-linter {}, SQLite {})",
             version(),
-            postgres::squawk_linter_version()
+            postgres::squawk_linter_version(),
+            rusqlite::version()
         )
     })
 }
@@ -213,13 +214,17 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
         &opts.included_rules.unwrap_or(fc.included_rules),
         &opts.excluded_rules.unwrap_or(fc.excluded_rules),
     );
-    let assume_in_transaction = if opts.assume_in_transaction {
-        true
+    // Per file: a peng migration always runs in a transaction; other files
+    // follow the flags and the config file.
+    let flag_tx = if opts.assume_in_transaction {
+        Some(true)
     } else if opts.no_assume_in_transaction {
-        false
+        Some(false)
     } else {
-        project.is_some() || fc.assume_in_transaction.unwrap_or(false)
+        None
     };
+    let config_tx = fc.assume_in_transaction.unwrap_or(false);
+    let assume_tx = |peng_migration: bool| flag_tx.unwrap_or(peng_migration || config_tx);
     let excluded_paths = opts.excluded_paths.unwrap_or(fc.excluded_paths);
     let excluded: Vec<glob::Pattern> = excluded_paths
         .iter()
@@ -236,11 +241,20 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
         &cwd,
     )?;
 
-    // peng mode's file rules, for linted files in the migrations directory.
-    let peng_findings: Vec<Vec<Finding>> = sources
+    // Peng mode applies to the project's migrations, not to other files
+    // linted from inside the project (seeds, queries, …).
+    let is_peng: Vec<bool> = sources
         .iter()
         .map(|s| match (&project, &s.path) {
-            (Some(p), Some(path)) if s.lint && p.owns(path) => {
+            (Some(p), Some(path)) => p.owns(path),
+            _ => false,
+        })
+        .collect();
+    let peng_findings: Vec<Vec<Finding>> = sources
+        .iter()
+        .zip(&is_peng)
+        .map(|(s, &peng)| match (&project, &s.path) {
+            (Some(p), Some(path)) if s.lint && peng => {
                 peng::lint_file(p, dialect, path, &s.label, &s.text, &selection)
             }
             _ => Vec::new(),
@@ -249,38 +263,40 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
 
     let mut findings: Vec<Vec<Finding>> = match dialect {
         Dialect::Postgres => {
-            let settings = postgres::Settings {
-                selection: selection.clone(),
-                pg_version: opts.pg_version.or(fc.pg_version),
-                assume_in_transaction,
-                peng: project.is_some(),
-            };
+            let pg_version = opts.pg_version.or(fc.pg_version);
             sources
                 .iter()
                 .zip(peng_findings)
-                .map(|(s, own)| {
-                    if s.lint {
-                        postgres::lint(&s.text, &settings, own)
-                    } else {
-                        Vec::new()
+                .zip(&is_peng)
+                .map(|((s, own), &peng)| {
+                    if !s.lint {
+                        return Vec::new();
                     }
+                    let settings = postgres::Settings {
+                        selection: selection.clone(),
+                        pg_version,
+                        assume_in_transaction: assume_tx(peng),
+                        peng,
+                    };
+                    postgres::lint(&s.text, &settings, own)
                 })
                 .collect()
         }
         Dialect::Sqlite => {
             let settings = sqlite::Settings {
                 selection: selection.clone(),
-                assume_in_transaction,
                 sqlite_version: opts.sqlite_version.or(fc.sqlite_version),
                 replay: !opts.no_replay,
-                peng: project.is_some(),
             };
             let inputs: Vec<sqlite::Input<'_>> = sources
                 .iter()
-                .map(|s| sqlite::Input {
+                .zip(&is_peng)
+                .map(|(s, &peng)| sqlite::Input {
                     name: &s.label,
                     source: &s.text,
                     lint: s.lint,
+                    assume_in_transaction: assume_tx(peng),
+                    peng,
                 })
                 .collect();
             let mut out = sqlite::lint(&inputs, &settings, &mut |w| eprintln!("peng-lint: {w}"));
@@ -294,10 +310,16 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
         }
     };
 
+    let workspace = annotation_root();
     let mut run = Run { files: Vec::new() };
     for (s, f) in sources.into_iter().zip(findings.drain(..)) {
         if s.lint {
+            let repo_path = match (&workspace, &s.path) {
+                (Some(root), Some(p)) => repo_relative(root, &cwd, p),
+                _ => None,
+            };
             run.files.push(FileReport {
+                repo_path: repo_path.unwrap_or_else(|| s.label.clone()),
                 path: s.label,
                 source: s.text,
                 bom_len: s.bom_len,
@@ -371,6 +393,9 @@ fn read_inputs(
         return Err("`-` (stdin) cannot be combined with other paths".into());
     }
     let defaulted;
+    // An empty migrations directory is a project with no migrations yet,
+    // as peng sees it, not a mistyped path.
+    let from_project = paths.is_empty();
     let paths = if paths.is_empty() {
         let Some(p) = project else {
             return Err(
@@ -398,7 +423,7 @@ fn read_inputs(
     } else {
         paths
     };
-    let found = files::discover(paths, excluded, allow_unmatched)?;
+    let found = files::discover(paths, excluded, allow_unmatched || from_project)?;
     let changed = match (since, found.first()) {
         (Some(base), Some(first)) => {
             // Ask git from where the files are, not from the current
@@ -430,6 +455,20 @@ fn read_inputs(
     Ok(out)
 }
 
+/// In GitHub Actions, the repository root ($GITHUB_WORKSPACE): GitHub
+/// matches annotations and SARIF results to files by their path from it.
+fn annotation_root() -> Option<PathBuf> {
+    let w = std::env::var_os("GITHUB_WORKSPACE")?;
+    PathBuf::from(w).canonicalize().ok()
+}
+
+/// `p` relative to `root`, with forward slashes, if it is inside it.
+fn repo_relative(root: &Path, cwd: &Path, p: &Path) -> Option<String> {
+    let abs = cwd.join(p).canonicalize().ok()?;
+    let rel = abs.strip_prefix(root).ok()?;
+    Some(display(rel))
+}
+
 fn strip_bom(sql: String) -> (usize, String) {
     match sql.strip_prefix('\u{feff}') {
         Some(rest) => ('\u{feff}'.len_utf8(), rest.to_owned()),
@@ -448,8 +487,17 @@ fn display(p: &Path) -> String {
     }
 }
 
-fn list_rules() -> Result<(), Failure> {
+/// Writes to stdout; a reader that went away (`| head`) is not an error.
+fn print(text: &str) -> Result<(), Failure> {
     let mut out = io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(e.to_string().into()),
+        _ => Ok(()),
+    }
+}
+
+fn list_rules() -> Result<(), Failure> {
+    let mut out = String::new();
     for r in rules::list() {
         let mut notes = vec![r.dialects.to_owned()];
         if r.peng_only {
@@ -458,18 +506,17 @@ fn list_rules() -> Result<(), Failure> {
         if r.opt_in {
             notes.push("opt-in".to_owned());
         }
-        writeln!(out, "{}  ({})", r.name, notes.join("; ")).map_err(|e| e.to_string())?;
+        out.push_str(&format!("{}  ({})\n", r.name, notes.join("; ")));
     }
-    Ok(())
+    print(&out)
 }
 
 fn explain(name: &str) -> Result<(), Failure> {
     let name = name.trim();
     if name == "unused-ignore" {
-        println!(
-            "unused-ignore\n  reported for an ignore comment that names an unknown rule\n  always on: fix or remove the rule name in the comment"
+        return print(
+            "unused-ignore\n  reported for an ignore comment that names an unknown rule\n  always on: fix or remove the rule name in the comment\n",
         );
-        return Ok(());
     }
     let name = rules::validate(name)?;
     let row = rules::list()
@@ -495,10 +542,9 @@ fn explain(name: &str) -> Result<(), Failure> {
     } else {
         ""
     };
-    println!(
-        "{name}\n  {summary}\n  dialect: {}{scope}\n  {state}\n  docs: {}",
+    print(&format!(
+        "{name}\n  {summary}\n  dialect: {}{scope}\n  {state}\n  docs: {}\n",
         row.dialects,
         rules::docs_url(&name)
-    );
-    Ok(())
+    ))
 }

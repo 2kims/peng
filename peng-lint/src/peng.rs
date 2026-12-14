@@ -268,7 +268,10 @@ fn check_down_marker(out: &mut Out<'_>) {
         );
         return;
     }
-    let all_literal_selects = lexed.statements.iter().all(|s| {
+    // `SELECT 'irreversible';` reads as a marker but is SQL. `SELECT 1;` is
+    // what peng's own messages suggest for a deliberate no-op, so a
+    // statement without a string literal is not flagged.
+    let marker_selects = lexed.statements.iter().all(|s| {
         s.kw(src, 0, "SELECT")
             && s.toks.len() > 1
             && s.toks[1..].iter().all(|t| {
@@ -276,14 +279,17 @@ fn check_down_marker(out: &mut Out<'_>) {
                     || t.is_punct(src, ",")
                     || t.is_kw(src, "NULL")
             })
-    });
-    if all_literal_selects {
+    }) && lexed
+        .statements
+        .iter()
+        .any(|s| s.toks.iter().any(|t| t.kind == Kind::String));
+    if marker_selects {
         let s = &lexed.statements[0];
         out.add(
             "peng-down-not-a-marker",
             s.start,
             s.end,
-            "this down file only SELECTs a literal: peng down would run it, delete the bookkeeping row and leave the schema unchanged".into(),
+            "this down file only SELECTs a string: peng down would run it, delete the bookkeeping row and leave the schema unchanged".into(),
             help,
         );
     }
@@ -489,6 +495,17 @@ mod tests {
             ["peng-down-not-a-marker"]
         );
         assert!(rules(&p, Dialect::Postgres, "4_d.down.sql", "-- forward-only\n").is_empty());
+        // `SELECT 1;` is peng's own suggestion for a deliberate no-op.
+        write(&p.migrations_dir.join("5_e.up.sql"), "SELECT 1;\n");
+        assert!(
+            rules(
+                &p,
+                Dialect::Postgres,
+                "5_e.down.sql",
+                "-- nothing to undo\nSELECT 1;\n"
+            )
+            .is_empty()
+        );
     }
 
     #[test]

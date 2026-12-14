@@ -72,8 +72,10 @@ pub fn lint(sql: &str, settings: &Settings, own: Vec<Finding>) -> Vec<Finding> {
     let parse = SourceFile::parse(text);
     let errors = parse.errors();
     if !errors.is_empty() {
-        // As squawk: a file that does not parse gets only its syntax errors.
-        return errors
+        // As squawk: a file that does not parse gets only its syntax
+        // errors from the rules; peng mode's file findings (a missing
+        // .down.sql, a bad name) do not depend on parsing and are kept.
+        let out: Vec<Finding> = errors
             .into_iter()
             .map(|e| {
                 let r = e.range();
@@ -88,6 +90,7 @@ pub fn lint(sql: &str, settings: &Settings, own: Vec<Finding>) -> Vec<Finding> {
                 )
             })
             .collect();
+        return merge_own(sql, &index, &parse, out, own);
     }
 
     let sel = &settings.selection;
@@ -175,22 +178,35 @@ pub fn lint(sql: &str, settings: &Settings, own: Vec<Finding>) -> Vec<Finding> {
         }
     }
 
-    if !mine.is_empty() {
-        let comments: Vec<Comment<'_>> = parse
-            .syntax_node()
-            .descendants_with_tokens()
-            .filter_map(|e| e.into_token())
-            .filter(|t| t.kind() == SyntaxKind::COMMENT)
-            .filter_map(|t| {
-                let start = usize::from(t.text_range().start());
-                let end = usize::from(t.text_range().end());
-                Comment::from_token(&sql[start..end], start)
-            })
-            .collect();
-        let ignores = Ignores::new(sql, &index, &comments);
-        out.extend(mine.into_iter().filter(|f| !ignores.ignored(f)));
-        out.sort_by_key(|f| (f.start, f.end));
+    merge_own(sql, &index, &parse, out, mine)
+}
+
+/// Adds peng-lint's own findings to squawk's, minus those the file's
+/// ignore comments cover.
+fn merge_own(
+    sql: &str,
+    index: &LineIndex,
+    parse: &squawk_syntax::Parse<SourceFile>,
+    mut out: Vec<Finding>,
+    mine: Vec<Finding>,
+) -> Vec<Finding> {
+    if mine.is_empty() {
+        return out;
     }
+    let comments: Vec<Comment<'_>> = parse
+        .syntax_node()
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| t.kind() == SyntaxKind::COMMENT)
+        .filter_map(|t| {
+            let start = usize::from(t.text_range().start());
+            let end = usize::from(t.text_range().end());
+            Comment::from_token(&sql[start..end], start)
+        })
+        .collect();
+    let ignores = Ignores::new(sql, index, &comments);
+    out.extend(mine.into_iter().filter(|f| !ignores.ignored(f)));
+    out.sort_by_key(|f| (f.start, f.end));
     out
 }
 
@@ -458,6 +474,23 @@ mod tests {
         assert_eq!(
             c.help.as_deref(),
             Some("Use `concurrently` to avoid blocking writes.")
+        );
+    }
+
+    #[test]
+    fn syntax_errors_keep_own_findings() {
+        let own = lint("SELECT 1;", &Settings::default(), Vec::new());
+        assert!(own.is_empty());
+        let mut f = lint("CREATE TABLE a (id int;", &Settings::default(), Vec::new());
+        assert!(f.iter().all(|f| f.rule == "syntax-error"));
+        let extra = Finding {
+            rule: "peng-migration-files".into(),
+            ..f.remove(0)
+        };
+        let got = lint("CREATE TABLE a (id int;", &Settings::default(), vec![extra]);
+        assert!(
+            got.iter().any(|f| f.rule == "peng-migration-files"),
+            "{got:?}"
         );
     }
 

@@ -45,6 +45,7 @@ runs:
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_BINARY: ${{ inputs.binary }}
         ACTION_REF: ${{ github.action_ref }}
+        ACTION_PATH: ${{ github.action_path }}
         RUNNER_OS_NAME: ${{ runner.os }}
         RUNNER_ARCH_NAME: ${{ runner.arch }}
       run: |
@@ -64,11 +65,17 @@ runs:
           *) echo "::error::no peng-lint release binary for $RUNNER_ARCH_NAME"; exit 2 ;;
         esac
         tag="$INPUT_VERSION"
-        if [ -z "$tag" ]; then
-          case "$ACTION_REF" in
-            v[0-9]*) tag="$ACTION_REF" ;;
-          esac
-        fi
+        # The tag this action was used at. github.action_ref can be empty in
+        # a composite action, so also read it from the action's checkout
+        # path: …/_actions/2kims/peng/<ref>/peng-lint.
+        path_ref=$(basename "$(dirname "${ACTION_PATH:-.}")")
+        for ref in "$ACTION_REF" "$path_ref"; do
+          if [ -z "$tag" ]; then
+            case "$ref" in
+              v[0-9]*) tag="$ref" ;;
+            esac
+          fi
+        done
         if [ -z "$tag" ]; then
           tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/2kims/peng/releases/latest | sed 's#.*/tag/##')
         fi

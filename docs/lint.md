@@ -14,7 +14,7 @@ request, or before you commit a migration.
   engine (SQLite 3.54.1), so it knows the schema each statement runs
   against and catches statements SQLite rejects.
 - **peng projects:** with a `.peng/peng.yaml`, peng-lint also knows how
-  peng runs migrations (one transaction per file, the `-- peng:` directive,
+  peng runs the files in its migrations directory (one transaction per file, the `-- peng:` directive,
   up/down pairs) and uses the engine's own validator, so the lint refuses
   what `peng up` refuses.
 
@@ -80,7 +80,10 @@ SQLite with Postgres rules gives misleading results.
 snippets), `gcc` (one line per finding), `json`, `github` (workflow
 commands, which show as annotations on the pull request), `gitlab` (a
 Code Quality report) or `sarif` (SARIF 2.1.0, for GitHub code scanning).
-Lines and columns are 1-based; columns count characters. Like squawk, the
+Lines and columns are 1-based; columns count characters. In GitHub
+Actions, the `github` and `sarif` reporters give paths from the
+repository root (`$GITHUB_WORKSPACE`), which is how GitHub matches them to
+files, wherever peng-lint runs from. Like squawk, the
 tty reporter also prints GitHub annotations when it runs in GitHub
 Actions (turn that off with `PENG_LINT_DISABLE_GITHUB_ANNOTATIONS=1`).
 
@@ -177,7 +180,10 @@ transaction. In a peng project, where every migration runs in one:
 ## SQLite: replay
 
 Each statement is run on the scratch database after the earlier ones, in
-path order. A `X.down.sql` runs right after its `X.up.sql` and is rolled
+the order the tools apply them: in a peng project by version, then name
+(as peng does); elsewhere by the number a file name starts with (as
+golang-migrate, goose and dbmate do, so `10_b.sql` follows `2_a.sql`),
+then name. A `X.down.sql` runs right after its `X.up.sql` and is rolled
 back, and dbmate (`-- migrate:down`) and goose (`-- +goose Down`) down
 sections are rolled back the same way, so down migrations are checked
 against the schema their up migration built.

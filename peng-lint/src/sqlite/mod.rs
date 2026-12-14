@@ -21,12 +21,9 @@ use replay::{Failure, Replay};
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
     pub selection: Selection,
-    pub assume_in_transaction: bool,
     /// The oldest SQLite the migrations must run on.
     pub sqlite_version: Option<Version>,
     pub replay: bool,
-    /// A peng project: the engine's validator and directive apply.
-    pub peng: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -62,6 +59,11 @@ pub struct Input<'a> {
     pub source: &'a str,
     /// Report findings for this file (false: replay it as context only).
     pub lint: bool,
+    /// The tool runs this file in a transaction.
+    pub assume_in_transaction: bool,
+    /// A migration of a peng project: the engine's validator and
+    /// directive apply, and replay orders it as peng does.
+    pub peng: bool,
 }
 
 /// Lints `inputs`, which are in path order. Returns findings per input,
@@ -94,37 +96,42 @@ pub fn lint(
     out
 }
 
-/// Replay order: path order, except that `X.down.sql` comes right after
-/// `X.up.sql` (golang-migrate, peng), so a down file replays against the
-/// schema its up file left.
+/// Replay order: the order the migration tools apply files in. Within a
+/// directory, peng migrations sort by version string, then name (peng's
+/// `collect`); other files by the number their name starts with (as
+/// golang-migrate, goose and dbmate do, so `10_b` follows `2_a`), then
+/// name. `X.down.sql` comes right after `X.up.sql`, so a down file
+/// replays against the schema its up file left. Directories keep path
+/// order.
 fn replay_order(inputs: &[Input<'_>]) -> Vec<usize> {
-    let mut order: Vec<usize> = Vec::with_capacity(inputs.len());
-    let ups: Vec<Option<&str>> = inputs
-        .iter()
-        .map(|f| f.name.strip_suffix(".up.sql"))
-        .collect();
-    let mut placed = vec![false; inputs.len()];
-    for (i, f) in inputs.iter().enumerate() {
-        if placed[i] {
-            continue;
-        }
-        if let Some(stem) = f.name.strip_suffix(".down.sql")
-            && ups.contains(&Some(stem))
-        {
-            continue; // placed after its up file
-        }
-        order.push(i);
-        placed[i] = true;
-        if let Some(stem) = ups[i]
-            && let Some(j) = inputs
-                .iter()
-                .position(|d| d.name.strip_suffix(".down.sql") == Some(stem))
-        {
-            order.push(j);
-            placed[j] = true;
-        }
-    }
+    let mut order: Vec<usize> = (0..inputs.len()).collect();
+    order.sort_by_cached_key(|&i| replay_key(&inputs[i]));
     order
+}
+
+fn replay_key(input: &Input<'_>) -> (String, Vec<u8>, String, u8) {
+    let (dir, file) = input.name.rsplit_once('/').unwrap_or(("", input.name));
+    let (stem, down) = if let Some(s) = file.strip_suffix(".down.sql") {
+        (s, 1)
+    } else {
+        (file.strip_suffix(".up.sql").unwrap_or(file), 0)
+    };
+    if input.peng
+        && let Some(m) = peng_core::parse_filename(file)
+    {
+        return (dir.to_owned(), m.version.into_bytes(), m.name, down);
+    }
+    let digits: &str = &stem[..stem.bytes().take_while(u8::is_ascii_digit).count()];
+    let number = digits.trim_start_matches('0');
+    // Files that start with a number sort by its value, before the others.
+    let key = if digits.is_empty() {
+        vec![u8::MAX]
+    } else {
+        let mut k = vec![u8::try_from(number.len()).unwrap_or(u8::MAX - 1)];
+        k.extend_from_slice(number.as_bytes());
+        k
+    };
+    (dir.to_owned(), key, stem[digits.len()..].to_owned(), down)
 }
 
 /// The parts of a file and whether each is a down migration: one part for
@@ -137,8 +144,14 @@ fn sections(name: &str, src: &str) -> Vec<(std::ops::Range<usize>, bool)> {
     for line in src.split_inclusive('\n') {
         let t = line.trim();
         let lower = t.to_ascii_lowercase();
-        let marker = lower.strip_prefix("--").map(str::trim_start);
-        if matches!(marker, Some("migrate:down") | Some("+goose down")) {
+        let marker = lower.strip_prefix("--").map(str::trim_start).unwrap_or("");
+        // dbmate allows options after the marker (`migrate:down transaction:false`).
+        let is_marker = |m: &str| {
+            marker
+                .strip_prefix(m)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+        };
+        if is_marker("migrate:down") || is_marker("+goose down") {
             down_at = Some(at);
             break;
         }
@@ -164,7 +177,14 @@ fn rule_for_error(message: &str, stmt_is_drop_column: bool) -> (&'static str, Le
         || m.contains("Cannot add a UNIQUE column")
     {
         ("sqlite-add-column-unsupported-constraint", Level::Warning)
-    } else if stmt_is_drop_column {
+    } else if stmt_is_drop_column
+        // "cannot drop UNIQUE column", "error in index i after drop column",
+        // "error in view v: …": SQLite refusing the drop, not a typo.
+        && (m.contains("cannot drop")
+            || m.contains("after drop column")
+            || m.starts_with("error in view")
+            || m.starts_with("error in trigger"))
+    {
         ("sqlite-drop-column-unsupported", Level::Warning)
     } else {
         ("sqlite-statement-fails", Level::Warning)
@@ -246,7 +266,7 @@ impl<'a, 's> FileLint<'a, 's> {
             .filter_map(|t| Comment::from_token(t.text(src), t.start))
             .collect();
         let ignores = Ignores::new(src, &index, &comments);
-        let assume_tx = settings.assume_in_transaction && !ignores.disable_assume_in_transaction;
+        let assume_tx = input.assume_in_transaction && !ignores.disable_assume_in_transaction;
         let mut rename_targets = HashSet::new();
         for s in &lexed.statements {
             if let Some(alter) = alter_table(src, s)
@@ -255,7 +275,7 @@ impl<'a, 's> FileLint<'a, 's> {
                 rename_targets.insert(to.to_lowercase());
             }
         }
-        let fk_off_by_directive = settings.peng
+        let fk_off_by_directive = input.peng
             && matches!(
                 peng_core::foreign_keys_directive_mode(input.name, src.as_bytes()),
                 Ok(peng_core::FkMode::Off | peng_core::FkMode::OffStrict)
@@ -290,10 +310,24 @@ impl<'a, 's> FileLint<'a, 's> {
         message: String,
         help: Option<String>,
     ) {
+        self.report(rule, level, start, end, message, help);
+    }
+
+    /// Records a finding unless its rule is off or an ignore comment
+    /// covers it; returns whether it was recorded.
+    fn report(
+        &mut self,
+        rule: &str,
+        level: Level,
+        start: usize,
+        end: usize,
+        message: String,
+        help: Option<String>,
+    ) -> bool {
         if !self.input.lint || (rule != "syntax-error" && !self.settings.selection.on(rule)) {
-            return;
+            return false;
         }
-        self.findings.push(Finding {
+        let f = Finding {
             rule: rule.to_owned(),
             level,
             message,
@@ -304,7 +338,12 @@ impl<'a, 's> FileLint<'a, 's> {
             end_pos: self.index.pos(self.src, end),
             fix: None,
             docs_url: docs_url(rule),
-        });
+        };
+        if self.ignores.ignored(&f) {
+            return false;
+        }
+        self.findings.push(f);
+        true
     }
 
     fn warn_at(&mut self, rule: &str, toks: &[Token], message: String, help: Option<String>) {
@@ -381,7 +420,7 @@ impl<'a, 's> FileLint<'a, 's> {
                     first.start,
                     first.end,
                     format!("{kw} inside a migration that already runs in a transaction"),
-                    Some(if self.settings.peng {
+                    Some(if self.input.peng {
                         "peng runs every migration in its own transaction, with its bookkeeping row; remove the transaction control.".into()
                     } else {
                         "The migration tool wraps each file in a transaction; remove the transaction control.".into()
@@ -420,12 +459,18 @@ impl<'a, 's> FileLint<'a, 's> {
             _ => {}
         }
         self.check_versions(s);
-        if self.settings.peng {
+        if self.input.peng {
             self.check_engine_validator(s);
         }
     }
 
+    /// `PRAGMA foreign_keys = OFF` turns foreign keys off for the rest of
+    /// the file, but only when the file does not run in a transaction:
+    /// inside one the pragma does nothing.
     fn track_pragmas(&mut self, s: &Statement) {
+        if self.assume_tx {
+            return;
+        }
         if let Some((name, value)) = pragma(self.src, s)
             && name == "foreign_keys"
             && let Some(v) = value
@@ -436,14 +481,16 @@ impl<'a, 's> FileLint<'a, 's> {
 
     fn check_pragma(&mut self, s: &Statement) {
         self.track_pragmas(s);
-        let Some((name, _)) = pragma(self.src, s) else {
+        let Some((name, value)) = pragma(self.src, s) else {
             return;
         };
-        if !self.assume_tx {
+        // Reading a pragma is harmless in a transaction; peng's validator
+        // refuses the statement either way, so peng mode reports both.
+        if !self.assume_tx || (value.is_none() && !self.input.peng) {
             return;
         }
         if let Some((_, why)) = TX_PRAGMAS.iter().find(|(n, _)| *n == name) {
-            let help = if name == "foreign_keys" && self.settings.peng {
+            let help = if name == "foreign_keys" && self.input.peng {
                 Some("Put `-- peng:foreign_keys off` on the first line instead: peng turns foreign keys off outside the transaction and checks them before commit.".into())
             } else if name == "foreign_keys" {
                 Some("Turn foreign keys off outside the transaction (most tools have a per-migration option), and run PRAGMA foreign_key_check before committing.".into())
@@ -796,7 +843,6 @@ impl<'a, 's> FileLint<'a, 's> {
                 if self.replay_failed {
                     return; // later failures in the file are likely knock-on
                 }
-                self.replay_failed = true;
                 let drop_column =
                     alter_table(src, s).is_some_and(|a| matches!(a.op, AlterOp::DropColumn));
                 let (rule, level) = rule_for_error(&message, drop_column);
@@ -813,11 +859,17 @@ impl<'a, 's> FileLint<'a, 's> {
                     _ => (s.start, s.end),
                 };
                 let help = if rule == "sqlite-statement-fails" || rule == "syntax-error" {
-                    Some("Replayed on SQLite 3.54.1 with the earlier migrations applied; later statements in this file are replayed without reporting further failures.".into())
+                    Some(format!(
+                        "Replayed on SQLite {} with the earlier migrations applied; later statements in this file are replayed without reporting further failures.",
+                        rusqlite::version()
+                    ))
                 } else {
                     None
                 };
-                self.add(
+                // Only a reported failure hides later ones: an excluded or
+                // ignored failure (an extension function, say) must not
+                // silence real failures after it.
+                self.replay_failed = self.report(
                     rule,
                     level,
                     start,
@@ -853,7 +905,7 @@ impl<'a, 's> FileLint<'a, 's> {
             .map(|t| format!("`{t}`"))
             .collect::<Vec<_>>()
             .join(", ");
-        let help = if self.settings.peng {
+        let help = if self.input.peng {
             "Put `-- peng:foreign_keys off` on the first line of the migration: peng turns foreign keys off for it and checks them before commit.".to_owned()
         } else {
             "Turn foreign keys off for the rebuild (PRAGMA foreign_keys = OFF outside any transaction) and run PRAGMA foreign_key_check before committing.".to_owned()
@@ -980,19 +1032,19 @@ fn pragma(src: &str, s: &Statement) -> Option<(String, Option<String>)> {
 fn affinity_surprise(ty: &str) -> Option<&'static str> {
     let u = ty.to_ascii_uppercase();
     if u.contains("INT") {
+        // INT, INTEGER, BIGINT, INT8, INT64, UINT32, UNSIGNED BIG INT, …
         let integer_word = u.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| {
-            matches!(
-                w,
-                "INT"
-                    | "INTEGER"
-                    | "TINYINT"
-                    | "SMALLINT"
-                    | "MEDIUMINT"
-                    | "BIGINT"
-                    | "INT2"
-                    | "INT4"
-                    | "INT8"
-            )
+            let w = w
+                .strip_prefix('U')
+                .filter(|r| r.contains("INT"))
+                .unwrap_or(w);
+            ["", "TINY", "SMALL", "MEDIUM", "BIG"].iter().any(|size| {
+                w.strip_prefix(size)
+                    .and_then(|r| r.strip_prefix("INT"))
+                    .is_some_and(|r| {
+                        r.is_empty() || r == "EGER" || r.bytes().all(|b| b.is_ascii_digit())
+                    })
+            })
         });
         return (!integer_word).then_some(
             "INTEGER affinity, because its name contains \"INT\": text and decimals in it are stored as integers when they look like one",

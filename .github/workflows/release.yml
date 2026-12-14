@@ -35,6 +35,17 @@ jobs:
       - name: Rust tests
         working-directory: peng-tui
         run: cargo test
+      # peng-lint (its own toolchain pin; the squawk differential runs in
+      # the peng-lint workflow, where the squawk CLI is installed).
+      - name: peng-lint toolchain
+        working-directory: peng-lint
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: peng-lint checks
+        working-directory: peng-lint
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
   # Statically-build Graphviz `dot` on each target's native runner so
   # we don't have to fight autotools cross-compilation. Each runner
