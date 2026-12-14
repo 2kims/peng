@@ -355,8 +355,10 @@ mod tests {
         let guide = std::fs::read_to_string(docs.join("lint.md")).unwrap();
         for r in OWN {
             let page = docs.join(format!("lint/rules/{}.md", r.name));
+            // Without "\r": Windows checkouts may have CRLF line endings.
             let text = std::fs::read_to_string(&page)
-                .unwrap_or_else(|e| panic!("{}: {e}", page.display()));
+                .unwrap_or_else(|e| panic!("{}: {e}", page.display()))
+                .replace("\r\n", "\n");
             assert!(
                 text.starts_with(&format!("# {}\n", r.name)),
                 "{}",

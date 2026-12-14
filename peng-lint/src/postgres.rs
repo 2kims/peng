@@ -285,7 +285,8 @@ mod tests {
             manifest.contains(&syntax),
             "Cargo.toml must pin {syntax} too"
         );
-        let lock = include_str!("../Cargo.lock");
+        // Without "\r": Windows checkouts may have CRLF line endings.
+        let lock = include_str!("../Cargo.lock").replace("\r\n", "\n");
         assert!(
             lock.contains(&format!("name = \"squawk-linter\"\nversion = \"{v}\"")),
             "Cargo.lock"

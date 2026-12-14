@@ -67,13 +67,13 @@ jobs:
         include:
           - { runner: ubuntu-latest,    arch: linux_amd64,  prefix: '' }
           - { runner: ubuntu-24.04-arm, arch: linux_arm64,  prefix: '' }
-          # darwin_amd64 builds on the arm64 macos-14 runner under Rosetta
+          # darwin_amd64 builds on the arm64 macos-latest runner under Rosetta
           # (macos-13 was retired by GitHub end of 2025). `arch -x86_64`
           # makes the whole build run as x86_64 — uname reports x86_64,
           # clang emits x86_64, no autotools cross-compile fragility.
           # Slower than native (~2-3×) but reliable.
-          - { runner: macos-14,         arch: darwin_amd64, prefix: 'arch -x86_64' }
-          - { runner: macos-14,         arch: darwin_arm64, prefix: '' }
+          - { runner: macos-latest,     arch: darwin_amd64, prefix: 'arch -x86_64' }
+          - { runner: macos-latest,     arch: darwin_arm64, prefix: '' }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
@@ -110,7 +110,7 @@ jobs:
   # SystemConfiguration / CoreFoundation, which zigbuild can't resolve
   # without an Apple SDK on the runner. Native runners side-step the
   # whole SDK question. Linux targets build natively on Linux; macOS
-  # targets build on macos-14 (arm64 native + x86_64 via Rust cross-
+  # targets build on macos-latest (arm64 native + x86_64 via Rust cross-
   # compile, which Xcode supplies the SDK for locally — no zigbuild,
   # no SDKROOT dance).
   build-tui:
@@ -120,8 +120,8 @@ jobs:
         include:
           - { runner: ubuntu-latest,    arch: linux_amd64,  target: x86_64-unknown-linux-gnu }
           - { runner: ubuntu-24.04-arm, arch: linux_arm64,  target: aarch64-unknown-linux-gnu }
-          - { runner: macos-14,         arch: darwin_amd64, target: x86_64-apple-darwin }
-          - { runner: macos-14,         arch: darwin_arm64, target: aarch64-apple-darwin }
+          - { runner: macos-latest,     arch: darwin_amd64, target: x86_64-apple-darwin }
+          - { runner: macos-latest,     arch: darwin_arm64, target: aarch64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
@@ -156,8 +156,8 @@ jobs:
         include:
           - { runner: ubuntu-latest,    arch: linux_amd64,  target: x86_64-unknown-linux-gnu }
           - { runner: ubuntu-24.04-arm, arch: linux_arm64,  target: aarch64-unknown-linux-gnu }
-          - { runner: macos-14,         arch: darwin_amd64, target: x86_64-apple-darwin }
-          - { runner: macos-14,         arch: darwin_arm64, target: aarch64-apple-darwin }
+          - { runner: macos-latest,     arch: darwin_amd64, target: x86_64-apple-darwin }
+          - { runner: macos-latest,     arch: darwin_arm64, target: aarch64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5

@@ -742,8 +742,9 @@ fn sqlite_flags_match_the_engine() {
         ours, engine,
         "keep peng-lint/.cargo/config.toml in step with rs/.cargo/config.toml"
     );
-    let lock = include_str!("../../Cargo.lock");
-    let engine_lock = include_str!("../../../rs/Cargo.lock");
+    // Without "\r": Windows checkouts may have CRLF line endings.
+    let lock = &include_str!("../../Cargo.lock").replace("\r\n", "\n");
+    let engine_lock = &include_str!("../../../rs/Cargo.lock").replace("\r\n", "\n");
     let version = |lock: &str, name: &str| {
         let at = lock
             .find(&format!("name = \"{name}\"\nversion = "))
