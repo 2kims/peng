@@ -1,5 +1,10 @@
 //! `--fix`: applying the safe fixes to the files.
 //!
+//! Only files added in the change (`--since`) or named on the command line
+//! are edited. A migration that has already run is never run again, so an
+//! edit to it reaches no database that ran it, and peng would also see its
+//! checksum change.
+//!
 //! A finding's fix is applied whole or not at all: when one of its edits
 //! overlaps an edit already taken (two findings rewriting the same text),
 //! it is skipped, and the next run reports it again. Identical edits (two
@@ -8,7 +13,6 @@
 use std::path::PathBuf;
 
 use crate::model::{Edit, Run};
-use crate::peng::Project;
 
 #[derive(Debug, Default)]
 pub struct Applied {
@@ -17,7 +21,7 @@ pub struct Applied {
     pub notes: Vec<String>,
 }
 
-pub fn apply(run: &Run, project: Option<&Project>) -> Result<Applied, String> {
+pub fn apply(run: &Run) -> Result<Applied, String> {
     let mut out = Applied::default();
     let mut skipped_shipped: Vec<&str> = Vec::new();
     for file in &run.files {
@@ -32,8 +36,7 @@ pub fn apply(run: &Run, project: Option<&Project>) -> Result<Applied, String> {
         if fixes.is_empty() {
             continue;
         }
-        // An applied migration's checksum is recorded; editing it is drift.
-        if project.is_some_and(|p| p.owns(path)) && !file.new {
+        if !file.fixable {
             skipped_shipped.push(&file.path);
             continue;
         }
@@ -77,7 +80,7 @@ pub fn apply(run: &Run, project: Option<&Project>) -> Result<Applied, String> {
     }
     if !skipped_shipped.is_empty() {
         out.notes.push(format!(
-            "--fix did not edit {} migration(s) that are not new in the change (editing an applied migration changes its checksum; use --since <ref> to fix the migrations a change adds): {}",
+            "--fix did not edit {} file(s) with fixes: it edits only files added in the change (--since <ref>) or named on the command line, because an edit to a migration that has already run reaches no database that ran it: {}",
             skipped_shipped.len(),
             skipped_shipped.join(", ")
         ));

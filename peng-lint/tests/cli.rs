@@ -1172,7 +1172,19 @@ fn fix_applies_the_safe_fixes() {
     ] {
         assert!(before.contains(&r.to_owned()), "{r}: {before:?}");
     }
-    let o = run(d, &["--fix", "--reporter", "json", "m"]);
+    // Reached through the directory: not edited.
+    let o = run(d, &["--fix", "m"]);
+    assert_eq!(code(&o), 1);
+    assert!(
+        stderr(&o).contains("did not edit 1 file(s) with fixes"),
+        "{}",
+        stderr(&o)
+    );
+    // Named on the command line: edited.
+    let o = run(
+        d,
+        &["--fix", "--reporter", "json", "m/001.sql", "m/002.sql"],
+    );
     assert_eq!(code(&o), 0, "{}{}", stdout(&o), stderr(&o));
     assert!(
         stderr(&o).contains("fixed 4 finding(s) in 1 file(s)"),
@@ -1187,7 +1199,7 @@ fn fix_applies_the_safe_fixes() {
         )
     );
     // Nothing left to fix: a second run changes nothing.
-    let o = run(d, &["--fix", "m"]);
+    let o = run(d, &["--fix", "m/001.sql", "m/002.sql"]);
     assert_eq!(code(&o), 0, "{}{}", stdout(&o), stderr(&o));
     assert_eq!(std::fs::read_to_string(d.join("m/002.sql")).unwrap(), fixed);
 }
@@ -1249,7 +1261,7 @@ fn fix_in_a_peng_project_edits_only_new_migrations() {
     let o = run(d, &["--fix"]);
     assert_eq!(code(&o), 1, "{}", stderr(&o));
     assert!(
-        stderr(&o).contains("did not edit 1 migration(s) that are not new"),
+        stderr(&o).contains("did not edit 1 file(s) with fixes"),
         "{}",
         stderr(&o)
     );

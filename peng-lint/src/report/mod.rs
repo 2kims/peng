@@ -119,7 +119,7 @@ mod tests {
                 path: "db/m,1:x.sql".to_owned(),
                 repo_path: "db/m,1:x.sql".to_owned(),
                 file: None,
-                new: false,
+                fixable: false,
                 findings: vec![Finding {
                     rule: "require-concurrent-index-creation".to_owned(),
                     level: Level::Warning,

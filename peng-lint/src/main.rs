@@ -136,9 +136,10 @@ struct Opts {
     #[arg(long, value_name = "NAME")]
     stdin_filepath: Option<String>,
 
-    /// Apply the safe fixes to the files, then report what is left. In a peng
-    /// project, only migrations added in the change (--since) are edited:
-    /// editing an applied migration changes its checksum.
+    /// Apply the safe fixes, then report what is left. Only files added in
+    /// the change (--since) or named on the command line are edited: a
+    /// migration that has already run is not run again, so editing it
+    /// changes nothing in the databases that ran it.
     #[arg(long)]
     fix: bool,
 
@@ -196,6 +197,9 @@ struct Source {
     lint: bool,
     /// Added since `--since` (or untracked): its migrations have not shipped.
     new: bool,
+    /// Named on the command line as a file (not reached through a
+    /// directory, a glob or sqlc.yaml): `--fix` may edit it.
+    explicit: bool,
 }
 
 fn run(opts: Opts) -> Result<ExitCode, Failure> {
@@ -322,7 +326,7 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
                     repo_path: repo_path.unwrap_or_else(|| s.label.clone()),
                     path: s.label,
                     file: s.path,
-                    new: s.new,
+                    fixable: s.new || s.explicit,
                     source: s.text,
                     bom_len: s.bom_len,
                     findings: f,
@@ -333,7 +337,7 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
     };
     let mut run = lint_all()?;
     if opts.fix {
-        let applied = fix::apply(&run, ctx.project.as_ref())?;
+        let applied = fix::apply(&run)?;
         for note in &applied.notes {
             eprintln!("peng-lint: {note}");
         }
@@ -593,6 +597,7 @@ fn read_inputs(
             bom_len,
             lint: true,
             new: false,
+            explicit: false,
         }]);
     }
     if paths.iter().any(|p| p == "-") {
@@ -630,7 +635,21 @@ fn read_inputs(
         paths
     };
     let found = files::discover(paths, excluded, allow_unmatched || from_project)?;
-    read_files(found, since)
+    let named: Vec<PathBuf> = paths
+        .iter()
+        .map(Path::new)
+        .filter(|p| p.is_file())
+        .filter_map(|p| p.canonicalize().ok())
+        .collect();
+    let mut sources = read_files(found, since)?;
+    for s in &mut sources {
+        s.explicit = s
+            .path
+            .as_ref()
+            .and_then(|p| p.canonicalize().ok())
+            .is_some_and(|p| named.contains(&p));
+    }
+    Ok(sources)
 }
 
 /// Reads `found`. With `since`, files not changed since that ref are kept
@@ -666,6 +685,7 @@ fn read_files(found: Vec<PathBuf>, since: Option<&str>) -> Result<Vec<Source>, F
             bom_len,
             lint,
             new,
+            explicit: false,
         });
     }
     Ok(out)

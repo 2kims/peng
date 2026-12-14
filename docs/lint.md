@@ -181,11 +181,18 @@ are a judgement call: `peng-down-not-a-marker` (it turns the file into
 `--` comments, so `peng down` refuses the migration instead of running it)
 and squawk's own fix suggestions for Postgres.
 
-**Applied migrations are not edited.** peng records each migration's
-checksum, so editing one that has been applied is drift. In a peng
-project, `--fix` edits only migrations added in the change
-(`--since <ref>`), and says which files it left alone. Outside peng, it
-edits the files you lint; run it on migrations that have not shipped.
+**Only migrations that have not shipped are edited.** A migration that
+has already run is never run again, so an edit to it reaches no database
+that ran it (and peng would also report its changed checksum as drift).
+`--fix` therefore edits only files added in the change (`--since <ref>`)
+or named on the command line, never files it reached through a
+directory, a glob or `sqlc.yaml`, and it says which files with fixes it
+left alone:
+
+```sh
+peng-lint --fix --since origin/main          # the migrations this branch adds
+peng-lint --fix db/migrations/0084_new.sql   # one file, by name
+```
 
 ## Ignoring a finding
 

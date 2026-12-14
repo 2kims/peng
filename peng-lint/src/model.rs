@@ -59,8 +59,9 @@ pub struct FileReport {
     pub path: String,
     /// The file on disk (none for stdin).
     pub file: Option<std::path::PathBuf>,
-    /// Added in the change being linted (`--since`).
-    pub new: bool,
+    /// `--fix` may edit it: added in the change (`--since`), or named on
+    /// the command line.
+    pub fixable: bool,
     /// The path GitHub matches annotations and SARIF results by: from the
     /// repository root in GitHub Actions, else `path`.
     pub repo_path: String,
