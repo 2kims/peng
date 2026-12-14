@@ -24,6 +24,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 glob = "0.3"
+# SQLite replay: the engine's pinned rusqlite, so peng-lint replays
+# migrations on the SQLite peng ships (3.54.1), built with the engine's
+# compile options (.cargo/config.toml). `hooks` for the authorizer and the
+# progress handler that keep replay from touching files or running forever.
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "hooks"] }
+# The engine's own validator, directive parser and file-name rules, so
+# peng mode reports exactly what `peng up` would refuse.
+peng-core = { path = "../rs/peng-core" }
 
 [dev-dependencies]
 tempfile = "3"

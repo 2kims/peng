@@ -1,32 +1,57 @@
-//! The Postgres engine: squawk's linter, unchanged.
+//! The Postgres engine: squawk's linter, unchanged, plus peng mode.
 //!
-//! peng-lint's Postgres findings are squawk's: the same rules, triggers,
-//! messages and ignore comments. This module only adapts squawk's types to
-//! ours, and accepts `peng-lint-*` spellings of squawk's comment keywords.
+//! Outside peng mode, peng-lint's Postgres findings are squawk's: the same
+//! rules, triggers, messages and ignore comments. This module adapts
+//! squawk's types to ours, accepts `peng-lint-*` spellings of squawk's
+//! comment keywords, and lets ignore comments name peng-lint's own rules.
+//!
+//! In peng mode (every migration runs in a transaction) it also reports
+//! CONCURRENTLY wherever squawk does not, and changes the index rules'
+//! advice, which would otherwise recommend CONCURRENTLY.
 
-use squawk_linter::{Linter, Rule, Version};
+use squawk_linter::{Linter, Version};
 use squawk_syntax::{SourceFile, SyntaxKind};
 
+use crate::ignore::{Comment, Ignores};
 use crate::lines::LineIndex;
 use crate::model::{Edit, Finding, Fix, Level};
+use crate::rules::{Selection, docs_url};
 
-/// The pinned squawk-linter version (Cargo.toml). A test checks they agree.
-pub const SQUAWK_LINTER_VERSION: &str = "2.68.0";
+/// The pinned squawk-linter version, read from Cargo.toml's exact pin
+/// (`squawk-linter = "=X.Y.Z"`), so a Renovate bump edits one file.
+pub fn squawk_linter_version() -> &'static str {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        include_str!("../Cargo.toml")
+            .lines()
+            .find_map(|l| l.strip_prefix("squawk-linter = \"="))
+            .and_then(|v| v.split('"').next())
+            .unwrap_or("unknown")
+            .to_owned()
+    })
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
-    pub included_rules: Vec<Rule>,
-    pub excluded_rules: Vec<Rule>,
+    pub selection: Selection,
     pub pg_version: Option<Version>,
     pub assume_in_transaction: bool,
+    /// A peng project's migration.
+    pub peng: bool,
 }
 
-pub fn docs_url(rule: &str) -> String {
-    format!("https://squawkhq.com/docs/{rule}")
-}
+const PENG_INDEX_HELP: &str = "peng runs every migration in a transaction, where CONCURRENTLY cannot run. \
+Set a short lock timeout first (SET LOCAL lock_timeout = '2s') so the build fails fast instead of queueing writes; \
+for a large table, build the index outside peng with CREATE INDEX CONCURRENTLY IF NOT EXISTS, and write this \
+statement with IF NOT EXISTS so the migration is a no-op where the index exists.";
+const PENG_DROP_INDEX_HELP: &str = "peng runs every migration in a transaction, where CONCURRENTLY cannot run. \
+Set a short lock timeout first (SET LOCAL lock_timeout = '2s'); for a busy table, drop the index outside peng with \
+DROP INDEX CONCURRENTLY IF EXISTS, and write this statement with IF EXISTS.";
 
-/// Lints `sql` (already without a leading BOM).
-pub fn lint(sql: &str, settings: &Settings) -> Vec<Finding> {
+/// Lints `sql` (already without a leading BOM). `own` are peng-lint's own
+/// findings for the file (peng mode's file rules); they are filtered by
+/// the file's ignore comments and merged in.
+pub fn lint(sql: &str, settings: &Settings, own: Vec<Finding>) -> Vec<Finding> {
     let text = rewrite_aliases(sql);
     let text = text.as_deref().unwrap_or(sql);
     let index = LineIndex::new(sql);
@@ -65,14 +90,21 @@ pub fn lint(sql: &str, settings: &Settings) -> Vec<Finding> {
             .collect();
     }
 
-    let mut linter = Linter::with_rules(&settings.included_rules, &settings.excluded_rules);
+    let sel = &settings.selection;
+    let mut linter = Linter::with_rules(&sel.squawk_included(), &sel.squawk_excluded());
     if let Some(v) = settings.pg_version {
         linter.settings.pg_version = v;
     }
     linter.settings.assume_in_transaction = settings.assume_in_transaction;
-    linter
+    let mut out: Vec<Finding> = linter
         .lint(&parse, text)
         .into_iter()
+        .filter(|v| {
+            // An ignore comment may name peng-lint's own rules, which
+            // squawk does not know.
+            let named = &text[usize::from(v.text_range.start())..usize::from(v.text_range.end())];
+            !(v.code.to_string() == "unused-ignore" && crate::rules::own(named).is_some())
+        })
         .map(|v| {
             let fix = v.fix.map(|f| Fix {
                 title: f.title,
@@ -96,7 +128,70 @@ pub fn lint(sql: &str, settings: &Settings) -> Vec<Finding> {
                 fix,
             )
         })
-        .collect()
+        .collect();
+
+    let mut mine = own;
+    if settings.peng {
+        for f in &mut out {
+            let help = match f.rule.as_str() {
+                "require-concurrent-index-creation" => PENG_INDEX_HELP,
+                "require-concurrent-index-deletion" => PENG_DROP_INDEX_HELP,
+                _ => continue,
+            };
+            f.help = Some(help.to_owned());
+            f.fix = None; // squawk's fix adds CONCURRENTLY
+        }
+        if sel.on("peng-concurrently-in-transaction") {
+            let reported: Vec<usize> = out
+                .iter()
+                .filter(|f| f.rule == "ban-concurrent-index-creation-in-transaction")
+                .map(|f| f.start)
+                .collect();
+            for tok in parse
+                .syntax_node()
+                .descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+            {
+                if tok.kind() != SyntaxKind::CONCURRENTLY_KW {
+                    continue;
+                }
+                let (a, b) = (
+                    usize::from(tok.text_range().start()),
+                    usize::from(tok.text_range().end()),
+                );
+                if reported.contains(&a) {
+                    continue;
+                }
+                mine.push(finding(
+                    "peng-concurrently-in-transaction".to_owned(),
+                    Level::Warning,
+                    "CONCURRENTLY cannot run inside a transaction, and peng runs every migration in one: peng up will fail".into(),
+                    Some(PENG_INDEX_HELP.to_owned()),
+                    a,
+                    b,
+                    None,
+                ));
+            }
+        }
+    }
+
+    if !mine.is_empty() {
+        let comments: Vec<Comment<'_>> = parse
+            .syntax_node()
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| t.kind() == SyntaxKind::COMMENT)
+            .filter_map(|t| {
+                let start = usize::from(t.text_range().start());
+                let end = usize::from(t.text_range().end());
+                Comment::from_token(&sql[start..end], start)
+            })
+            .collect();
+        let ignores = Ignores::new(sql, &index, &comments);
+        out.extend(mine.into_iter().filter(|f| !ignores.ignored(f)));
+        out.sort_by_key(|f| (f.start, f.end));
+    }
+    out
 }
 
 /// `peng-lint-*` comment keywords and the squawk keyword each stands for.
@@ -158,16 +253,27 @@ mod tests {
     use super::*;
 
     fn rules(sql: &str, settings: &Settings) -> Vec<String> {
-        lint(sql, settings).into_iter().map(|f| f.rule).collect()
+        lint(sql, settings, Vec::new())
+            .into_iter()
+            .map(|f| f.rule)
+            .collect()
     }
 
     #[test]
     fn pinned_version_matches_cargo_toml() {
+        let v = squawk_linter_version();
+        assert!(v.split('.').count() == 3 && v != "unknown", "{v}");
         let manifest = include_str!("../Cargo.toml");
-        let pin = format!("squawk-linter = \"={SQUAWK_LINTER_VERSION}\"");
-        assert!(manifest.contains(&pin), "Cargo.toml must pin {pin}");
-        let syntax = format!("squawk-syntax = \"={SQUAWK_LINTER_VERSION}\"");
-        assert!(manifest.contains(&syntax), "Cargo.toml must pin {syntax}");
+        let syntax = format!("squawk-syntax = \"={v}\"");
+        assert!(
+            manifest.contains(&syntax),
+            "Cargo.toml must pin {syntax} too"
+        );
+        let lock = include_str!("../Cargo.lock");
+        assert!(
+            lock.contains(&format!("name = \"squawk-linter\"\nversion = \"{v}\"")),
+            "Cargo.lock"
+        );
     }
 
     #[test]
@@ -184,6 +290,7 @@ mod tests {
         let f = lint(
             "ALTER TABLE users ADD COLUMN;\nCREATE INDEX i ON t (a);",
             &Settings::default(),
+            Vec::new(),
         );
         assert!(!f.is_empty());
         assert!(
@@ -247,7 +354,7 @@ mod tests {
     #[test]
     fn unknown_rule_in_alias_reported_at_same_offset() {
         let sql = "-- peng-lint-ignore no-such-rule\nSELECT 1;";
-        let f = lint(sql, &Settings::default());
+        let f = lint(sql, &Settings::default(), Vec::new());
         let u = f
             .iter()
             .find(|f| f.rule == "unused-ignore")
@@ -278,9 +385,102 @@ mod tests {
     }
 
     #[test]
+    fn peng_mode_concurrently_and_index_advice() {
+        let peng = Settings {
+            peng: true,
+            assume_in_transaction: true,
+            ..Settings::default()
+        };
+        // A single statement: squawk's ban-concurrent rule does not fire.
+        let r = rules(
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS i ON users (email);",
+            &peng,
+        );
+        assert!(
+            r.contains(&"peng-concurrently-in-transaction".to_owned()),
+            "{r:?}"
+        );
+        assert!(
+            !r.contains(&"ban-concurrent-index-creation-in-transaction".to_owned()),
+            "{r:?}"
+        );
+        // Several statements: squawk's rule fires, ours does not repeat it.
+        let r = rules(
+            "SELECT 1;\nCREATE INDEX CONCURRENTLY i ON users (email);",
+            &peng,
+        );
+        assert!(
+            r.contains(&"ban-concurrent-index-creation-in-transaction".to_owned()),
+            "{r:?}"
+        );
+        assert!(
+            !r.contains(&"peng-concurrently-in-transaction".to_owned()),
+            "{r:?}"
+        );
+        // DROP INDEX CONCURRENTLY: only ours.
+        let r = rules("DROP INDEX CONCURRENTLY IF EXISTS i;", &peng);
+        assert!(
+            r.contains(&"peng-concurrently-in-transaction".to_owned()),
+            "{r:?}"
+        );
+        // Not in peng mode: squawk only.
+        let r = rules(
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS i ON users (email);",
+            &Settings::default(),
+        );
+        assert!(
+            !r.contains(&"peng-concurrently-in-transaction".to_owned()),
+            "{r:?}"
+        );
+
+        let f = lint("CREATE INDEX i ON users (email);", &peng, Vec::new());
+        let c = f
+            .iter()
+            .find(|f| f.rule == "require-concurrent-index-creation")
+            .unwrap();
+        assert!(
+            c.help
+                .as_deref()
+                .unwrap()
+                .starts_with("peng runs every migration"),
+            "{c:?}"
+        );
+        assert!(c.fix.is_none());
+        let f = lint(
+            "CREATE INDEX i ON users (email);",
+            &Settings::default(),
+            Vec::new(),
+        );
+        let c = f
+            .iter()
+            .find(|f| f.rule == "require-concurrent-index-creation")
+            .unwrap();
+        assert_eq!(
+            c.help.as_deref(),
+            Some("Use `concurrently` to avoid blocking writes.")
+        );
+    }
+
+    #[test]
+    fn ignore_comments_may_name_own_rules() {
+        let peng = Settings {
+            peng: true,
+            assume_in_transaction: true,
+            ..Settings::default()
+        };
+        let sql = "-- peng-lint-ignore peng-concurrently-in-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON users (email);";
+        let r = rules(sql, &peng);
+        assert!(
+            !r.contains(&"peng-concurrently-in-transaction".to_owned()),
+            "{r:?}"
+        );
+        assert!(!r.contains(&"unused-ignore".to_owned()), "{r:?}");
+    }
+
+    #[test]
     fn positions_are_one_based() {
         let sql = "SELECT 1;\n  CREATE INDEX i ON users (email);";
-        let f = lint(sql, &Settings::default());
+        let f = lint(sql, &Settings::default(), Vec::new());
         let c = f
             .iter()
             .find(|f| f.rule == "require-concurrent-index-creation")

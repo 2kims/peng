@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use serde_json::{Value, json};
 
 use crate::model::{Finding, Level, Run};
-use crate::postgres::SQUAWK_LINTER_VERSION;
+use crate::postgres::squawk_linter_version;
 
 /// Bumped when a field changes meaning or is removed; adding a field is
 /// not a breaking change.
@@ -54,7 +54,7 @@ pub fn json(out: &mut dyn Write, run: &Run) -> io::Result<()> {
         "tool": {
             "name": "peng-lint",
             "version": crate::version(),
-            "squawk_linter": SQUAWK_LINTER_VERSION,
+            "squawk_linter": squawk_linter_version(),
         },
         "summary": {
             "files_checked": run.files.len(),
@@ -219,7 +219,7 @@ mod tests {
     fn json_document() {
         let v = parse(json);
         assert_eq!(v["version"], 1);
-        assert_eq!(v["tool"]["squawk_linter"], SQUAWK_LINTER_VERSION);
+        assert_eq!(v["tool"]["squawk_linter"], squawk_linter_version());
         assert_eq!(v["summary"]["violations"], 1);
         let f = &v["violations"][0];
         assert_eq!(f["rule"], "require-concurrent-index-creation");

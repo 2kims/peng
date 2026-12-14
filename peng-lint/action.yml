@@ -1,0 +1,119 @@
+name: peng-lint
+description: Lint Postgres and SQLite migrations (squawk's Postgres rules, peng-lint's SQLite rules) and annotate the pull request.
+author: 2kims
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  version:
+    description: >
+      The peng release to download peng-lint from (a tag such as vX.Y.Z).
+      Default: the tag this action is used at (uses: 2kims/peng/peng-lint@vX.Y.Z),
+      else the latest release.
+    default: ''
+  binary:
+    description: A peng-lint already on the runner; skips the download.
+    default: ''
+  paths:
+    description: >
+      Files, directories or globs to lint, separated by whitespace. Default:
+      the peng project's migrations directory (peng projects only).
+    default: ''
+  since:
+    description: >
+      Lint only files changed since this git ref. Default on pull requests:
+      the base commit. Pass "none" to lint every file. Needs the history:
+      actions/checkout with fetch-depth: 0.
+    default: ''
+  reporter:
+    description: tty, gcc, json, github, gitlab or sarif.
+    default: github
+  args:
+    description: Other peng-lint arguments, separated by whitespace (for example --dialect sqlite --exclude ban-drop-column).
+    default: ''
+  working-directory:
+    description: Where to run peng-lint (where its config file and the peng project are found).
+    default: '.'
+
+runs:
+  using: composite
+  steps:
+    - name: Install peng-lint
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_BINARY: ${{ inputs.binary }}
+        ACTION_REF: ${{ github.action_ref }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+        if [ -n "$INPUT_BINARY" ]; then
+          echo "PENG_LINT_BIN=$INPUT_BINARY" >> "$GITHUB_ENV"
+          exit 0
+        fi
+        case "$RUNNER_OS_NAME" in
+          Linux) os=linux ;;
+          macOS) os=darwin ;;
+          *) echo "::error::peng-lint release binaries are built for Linux and macOS runners, not $RUNNER_OS_NAME"; exit 2 ;;
+        esac
+        case "$RUNNER_ARCH_NAME" in
+          X64) arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "::error::no peng-lint release binary for $RUNNER_ARCH_NAME"; exit 2 ;;
+        esac
+        tag="$INPUT_VERSION"
+        if [ -z "$tag" ]; then
+          case "$ACTION_REF" in
+            v[0-9]*) tag="$ACTION_REF" ;;
+          esac
+        fi
+        if [ -z "$tag" ]; then
+          tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/2kims/peng/releases/latest | sed 's#.*/tag/##')
+        fi
+        case "$tag" in
+          v[0-9]*) ;;
+          *) echo "::error::cannot tell which peng release to use (got '$tag'); set the version input"; exit 2 ;;
+        esac
+        asset="peng_${tag#v}_${os}_${arch}.tar.gz"
+        base="https://github.com/2kims/peng/releases/download/$tag"
+        dir="$RUNNER_TEMP/peng-lint-$tag"
+        mkdir -p "$dir"
+        curl -fsSL -o "$dir/$asset" "$base/$asset"
+        curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt"
+        (cd "$dir" && grep "  $asset\$" checksums.txt | shasum -a 256 -c -)
+        tar -xzf "$dir/$asset" -C "$dir" peng-lint || {
+          echo "::error::$asset has no peng-lint (it ships from the release that introduced it)"; exit 2; }
+        chmod +x "$dir/peng-lint"
+        echo "PENG_LINT_BIN=$dir/peng-lint" >> "$GITHUB_ENV"
+
+    - name: Run peng-lint
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_SINCE: ${{ inputs.since }}
+        INPUT_REPORTER: ${{ inputs.reporter }}
+        INPUT_ARGS: ${{ inputs.args }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        set -euo pipefail
+        # Inputs are split on whitespace and never globbed or evaluated.
+        set -f
+        cmd=("$PENG_LINT_BIN" --reporter "$INPUT_REPORTER")
+        since="$INPUT_SINCE"
+        if [ -z "$since" ] && [ -n "$PR_BASE_SHA" ]; then
+          since="$PR_BASE_SHA"
+        fi
+        if [ -n "$since" ] && [ "$since" != none ]; then
+          cmd+=(--since "$since")
+        fi
+        # shellcheck disable=SC2206
+        extra=($INPUT_ARGS)
+        # shellcheck disable=SC2206
+        paths=($INPUT_PATHS)
+        # ${a[@]+"${a[@]}"}: empty arrays under set -u on bash 3.2 (macOS).
+        cmd+=(${extra[@]+"${extra[@]}"} ${paths[@]+"${paths[@]}"})
+        "$PENG_LINT_BIN" --version
+        "${cmd[@]}"

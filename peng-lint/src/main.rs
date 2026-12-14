@@ -1,15 +1,20 @@
 //! peng-lint: a migration linter for Postgres and SQLite.
 //!
-//! Postgres findings come from squawk's linter, unchanged (see
-//! postgres.rs). Exit codes: 0 no findings, 1 findings, 2 usage,
-//! configuration or I/O errors.
+//! Postgres findings come from squawk's linter, unchanged (postgres.rs);
+//! SQLite rules are peng-lint's own (sqlite/); in a peng project the
+//! peng-* rules apply too (peng.rs). Exit codes: 0 no findings, 1
+//! findings, 2 usage, configuration or I/O errors.
 
 mod config;
 mod files;
+mod ignore;
 mod lines;
 mod model;
+mod peng;
 mod postgres;
 mod report;
+mod rules;
+mod sqlite;
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,11 +22,12 @@ use std::process::ExitCode;
 use std::sync::OnceLock;
 
 use clap::{CommandFactory, FromArgMatches, Parser};
-use squawk_linter::{Rule, Version};
+use squawk_linter::Version;
 
 use config::Dialect;
-use model::{FileReport, Run};
+use model::{FileReport, Finding, Run};
 use report::Reporter;
+use rules::Selection;
 
 /// peng-lint's version: PENG_LINT_VERSION when the release build sets it
 /// (peng's tag), else the crate version.
@@ -33,9 +39,9 @@ fn long_version() -> &'static str {
     static V: OnceLock<String> = OnceLock::new();
     V.get_or_init(|| {
         format!(
-            "{} (squawk-linter {})",
+            "{} (squawk-linter {}, SQLite 3.54.1)",
             version(),
-            postgres::SQUAWK_LINTER_VERSION
+            postgres::squawk_linter_version()
         )
     })
 }
@@ -43,22 +49,27 @@ fn long_version() -> &'static str {
 /// Lint SQL migrations for Postgres and SQLite.
 ///
 /// Postgres rules are squawk's (https://squawkhq.com/docs/rules), and
-/// `.squawk.toml` and `-- squawk-ignore` comments work unchanged.
+/// `.squawk.toml` and `-- squawk-ignore` comments work unchanged. SQLite
+/// rules are peng-lint's own. In a peng project (.peng/peng.yaml), the
+/// dialect and migrations directory come from peng.yaml and the peng-*
+/// rules apply.
 #[derive(Parser, Debug)]
 #[command(name = "peng-lint")]
 struct Opts {
     /// Files, directories (every *.sql under them) or glob patterns. `-`
-    /// reads one file from stdin.
+    /// reads one file from stdin. Default in a peng project: its
+    /// migrations directory.
     #[arg(value_name = "PATH")]
     paths: Vec<String>,
 
-    /// The SQL dialect. Required unless the config file sets it; a
+    /// The SQL dialect. Default: peng.yaml's, else the config file's; a
     /// .squawk.toml means postgres.
     #[arg(long, value_enum, ignore_case = true)]
     dialect: Option<Dialect>,
 
     /// Lint only files added or changed since the merge base with GIT_REF
-    /// (committed, staged, unstaged or untracked).
+    /// (committed, staged, unstaged or untracked). SQLite replays the
+    /// other files as context.
     #[arg(long, value_name = "GIT_REF")]
     since: Option<String>,
 
@@ -67,12 +78,12 @@ struct Opts {
     reporter: Reporter,
 
     /// Rules to turn off, comma-separated. Replaces the config file's list.
-    #[arg(short = 'e', long = "exclude", value_name = "RULE", value_delimiter = ',', value_parser = parse_rule)]
-    excluded_rules: Option<Vec<Rule>>,
+    #[arg(short = 'e', long = "exclude", value_name = "RULE", value_delimiter = ',', value_parser = rules::validate)]
+    excluded_rules: Option<Vec<String>>,
 
     /// Opt-in rules to turn on, comma-separated. Replaces the config file's list.
-    #[arg(short = 'i', long = "include", value_name = "RULE", value_delimiter = ',', value_parser = parse_rule)]
-    included_rules: Option<Vec<Rule>>,
+    #[arg(short = 'i', long = "include", value_name = "RULE", value_delimiter = ',', value_parser = rules::validate)]
+    included_rules: Option<Vec<String>>,
 
     /// Glob of paths to skip; repeatable. Replaces the config file's list.
     #[arg(long = "exclude-path", value_name = "GLOB")]
@@ -82,13 +93,28 @@ struct Opts {
     #[arg(long, value_name = "VERSION", value_parser = parse_pg_version)]
     pg_version: Option<Version>,
 
-    /// The migration tool runs each file in a transaction.
+    /// The oldest SQLite version the migrations must run on, e.g. 3.31.
+    #[arg(long, value_name = "VERSION", value_parser = parse_sqlite_version)]
+    sqlite_version: Option<sqlite::Version>,
+
+    /// The migration tool runs each file in a transaction (always so in a
+    /// peng project).
     #[arg(long)]
     assume_in_transaction: bool,
 
-    /// Overrides assume_in_transaction = true in the config file.
+    /// Overrides assume_in_transaction from the config file or peng mode.
     #[arg(long, conflicts_with = "assume_in_transaction")]
     no_assume_in_transaction: bool,
+
+    /// SQLite: don't replay the migrations on a scratch database (only the
+    /// token rules run).
+    #[arg(long)]
+    no_replay: bool,
+
+    /// Don't use the peng project (.peng/peng.yaml) found at or above the
+    /// current directory.
+    #[arg(long)]
+    no_peng: bool,
 
     /// Config file. Default: the nearest .peng-lint.toml or .squawk.toml
     /// at or above the current directory.
@@ -113,15 +139,13 @@ struct Opts {
     explain: Option<String>,
 }
 
-fn parse_rule(s: &str) -> Result<Rule, String> {
-    s.trim()
-        .parse::<Rule>()
-        .map_err(|_| format!("unknown rule {s:?} (see --list-rules)"))
-}
-
 fn parse_pg_version(s: &str) -> Result<Version, String> {
     s.parse::<Version>()
         .map_err(|e| format!("bad Postgres version {s:?}: {e}"))
+}
+
+fn parse_sqlite_version(s: &str) -> Result<sqlite::Version, String> {
+    s.parse()
 }
 
 struct Failure(String);
@@ -147,6 +171,15 @@ fn main() -> ExitCode {
     }
 }
 
+/// A file to lint, or to replay as context.
+struct Source {
+    path: Option<PathBuf>,
+    label: String,
+    text: String,
+    bom_len: usize,
+    lint: bool,
+}
+
 fn run(opts: Opts) -> Result<ExitCode, Failure> {
     if opts.list_rules {
         list_rules()?;
@@ -158,33 +191,34 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
     }
 
     let cwd = std::env::current_dir().map_err(|e| format!("current directory: {e}"))?;
-    let loaded = match &opts.config {
-        Some(p) => Some(config::load(p)?),
+    let fc = match &opts.config {
+        Some(p) => config::load(p)?,
         None => config::discover(&cwd)
             .map(|p| config::load(&p))
-            .transpose()?,
+            .transpose()?
+            .unwrap_or_default(),
     };
-    let fc = loaded.unwrap_or_default();
+    let project = if opts.no_peng {
+        None
+    } else {
+        peng::discover(&cwd)?
+    };
 
     let dialect = opts
         .dialect
+        .or(project.as_ref().map(|p| p.dialect))
         .or(fc.dialect)
         .ok_or("set --dialect postgres|sqlite (or `dialect` in .peng-lint.toml)")?;
-    if dialect == Dialect::Sqlite {
-        return Err("SQLite support is not available yet; it comes in the next release".into());
-    }
-
-    let settings = postgres::Settings {
-        included_rules: opts.included_rules.unwrap_or(fc.included_rules),
-        excluded_rules: opts.excluded_rules.unwrap_or(fc.excluded_rules),
-        pg_version: opts.pg_version.or(fc.pg_version),
-        assume_in_transaction: if opts.assume_in_transaction {
-            true
-        } else if opts.no_assume_in_transaction {
-            false
-        } else {
-            fc.assume_in_transaction.unwrap_or(false)
-        },
+    let selection = Selection::new(
+        &opts.included_rules.unwrap_or(fc.included_rules),
+        &opts.excluded_rules.unwrap_or(fc.excluded_rules),
+    );
+    let assume_in_transaction = if opts.assume_in_transaction {
+        true
+    } else if opts.no_assume_in_transaction {
+        false
+    } else {
+        project.is_some() || fc.assume_in_transaction.unwrap_or(false)
     };
     let excluded_paths = opts.excluded_paths.unwrap_or(fc.excluded_paths);
     let excluded: Vec<glob::Pattern> = excluded_paths
@@ -192,61 +226,84 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
         .map(|p| glob::Pattern::new(p).map_err(|e| format!("bad exclude path {p:?}: {e}")))
         .collect::<Result<_, _>>()?;
 
-    let stdin_only =
-        opts.paths == ["-"] || (opts.paths.is_empty() && opts.stdin_filepath.is_some());
-    let mut inputs: Vec<(String, String)> = Vec::new();
-    if stdin_only {
-        if opts.since.is_some() {
-            return Err("--since cannot be used with stdin input".into());
-        }
-        let mut sql = String::new();
-        io::stdin()
-            .read_to_string(&mut sql)
-            .map_err(|e| format!("stdin: {e}"))?;
-        let name = opts.stdin_filepath.unwrap_or_else(|| "stdin".to_owned());
-        inputs.push((name, sql));
-    } else {
-        if opts.paths.is_empty() {
-            return Err(
-                "no paths given (pass files, directories or globs; `-` reads stdin)".into(),
-            );
-        }
-        if opts.paths.iter().any(|p| p == "-") {
-            return Err("`-` (stdin) cannot be combined with other paths".into());
-        }
-        let mut paths =
-            files::discover(&opts.paths, &excluded, opts.no_error_on_unmatched_pattern)?;
-        if let Some(base) = &opts.since
-            && let Some(first) = paths.first()
-        {
-            // Ask git from where the files are, not from the current
-            // directory, which may be outside the repository.
-            let anchor = match first.parent() {
-                Some(d) if !d.as_os_str().is_empty() => d.to_owned(),
-                _ => PathBuf::from("."),
+    let sources = read_inputs(
+        &opts.paths,
+        opts.stdin_filepath,
+        opts.since.as_deref(),
+        &excluded,
+        opts.no_error_on_unmatched_pattern,
+        project.as_ref(),
+        &cwd,
+    )?;
+
+    // peng mode's file rules, for linted files in the migrations directory.
+    let peng_findings: Vec<Vec<Finding>> = sources
+        .iter()
+        .map(|s| match (&project, &s.path) {
+            (Some(p), Some(path)) if s.lint && p.owns(path) => {
+                peng::lint_file(p, dialect, path, &s.label, &s.text, &selection)
+            }
+            _ => Vec::new(),
+        })
+        .collect();
+
+    let mut findings: Vec<Vec<Finding>> = match dialect {
+        Dialect::Postgres => {
+            let settings = postgres::Settings {
+                selection: selection.clone(),
+                pg_version: opts.pg_version.or(fc.pg_version),
+                assume_in_transaction,
+                peng: project.is_some(),
             };
-            let changed = files::changed_since(base, &anchor)?;
-            paths.retain(|p| p.canonicalize().is_ok_and(|c| changed.contains(&c)));
+            sources
+                .iter()
+                .zip(peng_findings)
+                .map(|(s, own)| {
+                    if s.lint {
+                        postgres::lint(&s.text, &settings, own)
+                    } else {
+                        Vec::new()
+                    }
+                })
+                .collect()
         }
-        for p in paths {
-            let sql = read_sql(&p)?;
-            inputs.push((display(&p), sql));
+        Dialect::Sqlite => {
+            let settings = sqlite::Settings {
+                selection: selection.clone(),
+                assume_in_transaction,
+                sqlite_version: opts.sqlite_version.or(fc.sqlite_version),
+                replay: !opts.no_replay,
+                peng: project.is_some(),
+            };
+            let inputs: Vec<sqlite::Input<'_>> = sources
+                .iter()
+                .map(|s| sqlite::Input {
+                    name: &s.label,
+                    source: &s.text,
+                    lint: s.lint,
+                })
+                .collect();
+            let mut out = sqlite::lint(&inputs, &settings, &mut |w| eprintln!("peng-lint: {w}"));
+            for ((f, own), s) in out.iter_mut().zip(peng_findings).zip(&sources) {
+                if !own.is_empty() {
+                    f.extend(ignore::filter_sqlite(&s.text, own));
+                    f.sort_by_key(|f| (f.start, f.end));
+                }
+            }
+            out
         }
-    }
+    };
 
     let mut run = Run { files: Vec::new() };
-    for (path, sql) in inputs {
-        let (bom_len, source) = match sql.strip_prefix('\u{feff}') {
-            Some(rest) => ('\u{feff}'.len_utf8(), rest.to_owned()),
-            None => (0, sql),
-        };
-        let findings = postgres::lint(&source, &settings);
-        run.files.push(FileReport {
-            path,
-            source,
-            bom_len,
-            findings,
-        });
+    for (s, f) in sources.into_iter().zip(findings.drain(..)) {
+        if s.lint {
+            run.files.push(FileReport {
+                path: s.label,
+                source: s.text,
+                bom_len: s.bom_len,
+                findings: f,
+            });
+        }
     }
 
     let stdout = io::stdout();
@@ -281,9 +338,103 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
     })
 }
 
-fn read_sql(p: &Path) -> Result<String, Failure> {
-    let bytes = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
-    String::from_utf8(bytes).map_err(|_| format!("{}: not UTF-8", p.display()).into())
+/// Reads stdin or the files the paths name. With `since`, files not
+/// changed are kept as context (`lint: false`), for SQLite replay.
+fn read_inputs(
+    paths: &[String],
+    stdin_filepath: Option<String>,
+    since: Option<&str>,
+    excluded: &[glob::Pattern],
+    allow_unmatched: bool,
+    project: Option<&peng::Project>,
+    cwd: &Path,
+) -> Result<Vec<Source>, Failure> {
+    let stdin_only = paths == ["-"] || (paths.is_empty() && stdin_filepath.is_some());
+    if stdin_only {
+        if since.is_some() {
+            return Err("--since cannot be used with stdin input".into());
+        }
+        let mut sql = String::new();
+        io::stdin()
+            .read_to_string(&mut sql)
+            .map_err(|e| format!("stdin: {e}"))?;
+        let (bom_len, text) = strip_bom(sql);
+        return Ok(vec![Source {
+            path: None,
+            label: stdin_filepath.unwrap_or_else(|| "stdin".to_owned()),
+            text,
+            bom_len,
+            lint: true,
+        }]);
+    }
+    if paths.iter().any(|p| p == "-") {
+        return Err("`-` (stdin) cannot be combined with other paths".into());
+    }
+    let defaulted;
+    let paths = if paths.is_empty() {
+        let Some(p) = project else {
+            return Err(
+                "no paths given (pass files, directories or globs; `-` reads stdin)".into(),
+            );
+        };
+        let dir = p
+            .migrations_dir
+            .strip_prefix(cwd)
+            .map_or(p.migrations_dir.clone(), Path::to_path_buf);
+        let dir = if dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            dir
+        };
+        if !dir.is_dir() {
+            return Err(format!(
+                "the peng project's migrations directory {} does not exist",
+                dir.display()
+            )
+            .into());
+        }
+        defaulted = vec![dir.to_string_lossy().into_owned()];
+        &defaulted
+    } else {
+        paths
+    };
+    let found = files::discover(paths, excluded, allow_unmatched)?;
+    let changed = match (since, found.first()) {
+        (Some(base), Some(first)) => {
+            // Ask git from where the files are, not from the current
+            // directory, which may be outside the repository.
+            let anchor = match first.parent() {
+                Some(d) if !d.as_os_str().is_empty() => d.to_owned(),
+                _ => PathBuf::from("."),
+            };
+            Some(files::changed_since(base, &anchor)?)
+        }
+        _ => None,
+    };
+    let mut out = Vec::with_capacity(found.len());
+    for p in found {
+        let lint = changed
+            .as_ref()
+            .is_none_or(|c| p.canonicalize().is_ok_and(|abs| c.contains(&abs)));
+        let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let sql = String::from_utf8(bytes).map_err(|_| format!("{}: not UTF-8", p.display()))?;
+        let (bom_len, text) = strip_bom(sql);
+        out.push(Source {
+            label: display(&p),
+            path: Some(p),
+            text,
+            bom_len,
+            lint,
+        });
+    }
+    Ok(out)
+}
+
+fn strip_bom(sql: String) -> (usize, String) {
+    match sql.strip_prefix('\u{feff}') {
+        Some(rest) => ('\u{feff}'.len_utf8(), rest.to_owned()),
+        None => (0, sql),
+    }
 }
 
 /// Paths print with forward slashes on every platform, so reports and
@@ -297,43 +448,57 @@ fn display(p: &Path) -> String {
     }
 }
 
-/// The rules a user can name: squawk's internal `unused-ignore` (reported
-/// for an ignore comment that names an unknown rule) has no name squawk
-/// parses, so it cannot be included, excluded or explained.
-fn all_rules() -> Vec<Rule> {
-    let mut v: Vec<Rule> = enum_iterator::all::<Rule>()
-        .filter(|r| r.to_string().parse::<Rule>().is_ok())
-        .collect();
-    v.sort_by_key(|r| r.to_string());
-    v
-}
-
 fn list_rules() -> Result<(), Failure> {
     let mut out = io::stdout().lock();
-    for r in all_rules() {
-        let note = if r.is_opt_in() { "  (opt-in)" } else { "" };
-        writeln!(out, "{r}{note}").map_err(|e| e.to_string())?;
+    for r in rules::list() {
+        let mut notes = vec![r.dialects.to_owned()];
+        if r.peng_only {
+            notes.push("peng projects".to_owned());
+        }
+        if r.opt_in {
+            notes.push("opt-in".to_owned());
+        }
+        writeln!(out, "{}  ({})", r.name, notes.join("; ")).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 fn explain(name: &str) -> Result<(), Failure> {
-    if name.trim() == "unused-ignore" {
+    let name = name.trim();
+    if name == "unused-ignore" {
         println!(
-            "unused-ignore\n  reported for a squawk-ignore or peng-lint-ignore comment that names an unknown rule\n  always on: fix or remove the rule name in the comment"
+            "unused-ignore\n  reported for an ignore comment that names an unknown rule\n  always on: fix or remove the rule name in the comment"
         );
         return Ok(());
     }
-    let rule = parse_rule(name)?;
-    let state = if rule.is_opt_in() {
+    let name = rules::validate(name)?;
+    let row = rules::list()
+        .into_iter()
+        .find(|r| r.name == name)
+        .ok_or("unknown rule")?;
+    let state = if row.opt_in {
         "opt-in: turn it on with --include or included_rules"
     } else {
         "on by default: turn it off with --exclude or excluded_rules"
     };
+    let summary = rules::own(&name).map_or_else(
+        || {
+            format!(
+                "squawk's rule (squawk-linter {})",
+                postgres::squawk_linter_version()
+            )
+        },
+        |r| r.summary.to_owned(),
+    );
+    let scope = if row.peng_only {
+        "\n  applies in peng projects only"
+    } else {
+        ""
+    };
     println!(
-        "{rule}\n  dialect: postgres (from squawk-linter {})\n  {state}\n  docs: {}",
-        postgres::SQUAWK_LINTER_VERSION,
-        postgres::docs_url(&rule.to_string())
+        "{name}\n  {summary}\n  dialect: {}{scope}\n  {state}\n  docs: {}",
+        row.dialects,
+        rules::docs_url(&name)
     );
     Ok(())
 }

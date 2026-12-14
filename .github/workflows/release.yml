@@ -134,9 +134,47 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # peng-lint, the migration linter (peng-lint/): its own Cargo project,
+  # toolchain pinned by peng-lint/rust-toolchain.toml, built on the same
+  # native runners as peng-tui. PENG_LINT_VERSION makes `peng-lint
+  # --version` print the release tag.
+  build-lint:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest,    arch: linux_amd64,  target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, arch: linux_arm64,  target: aarch64-unknown-linux-gnu }
+          - { runner: macos-14,         arch: darwin_amd64, target: x86_64-apple-darwin }
+          - { runner: macos-14,         arch: darwin_arm64, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (pinned by peng-lint/rust-toolchain.toml)
+        working-directory: peng-lint
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: peng-lint
+          key: ${{ matrix.target }}
+      - name: Build peng-lint
+        run: |
+          cd peng-lint
+          PENG_LINT_VERSION="${GITHUB_REF_NAME#v}" cargo build --release --locked --target ${{ matrix.target }}
+          mkdir -p "../dist-lint/${{ matrix.arch }}"
+          cp "target/${{ matrix.target }}/release/peng-lint" "../dist-lint/${{ matrix.arch }}/peng-lint"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: lint-${{ matrix.arch }}
+          path: dist-lint/${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 1
+
   release:
     runs-on: ubuntu-latest
-    needs: [verify, build-dot, build-tui]
+    needs: [verify, build-dot, build-tui, build-lint]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -198,6 +236,23 @@ jobs:
           done
           echo "Reassembled:"
           ls -la dist-tui/*/
+
+      # And for peng-lint.
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: lint-*
+          path: build/lint-staging
+      - name: Reassemble dist-lint/
+        run: |
+          mkdir -p dist-lint
+          for d in build/lint-staging/lint-*; do
+            arch=$(basename "$d" | sed 's/^lint-//')
+            mkdir -p "dist-lint/$arch"
+            cp -r "$d"/. "dist-lint/$arch/"
+            chmod +x "dist-lint/$arch/peng-lint"
+          done
+          echo "Reassembled:"
+          ls -la dist-lint/*/
 
       # Every release note names the bundled SQLite (issue #16), so apps
       # that read the same file with another SQLite can line up. Both

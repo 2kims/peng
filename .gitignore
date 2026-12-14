@@ -20,6 +20,7 @@ bin/
 # Release pipelines re-produce these from scratch.
 /build/
 /dist-tui/
+/dist-lint/
 /dist-dot/
 
 # Test coverage

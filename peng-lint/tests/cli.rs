@@ -139,14 +139,17 @@ fn bad_config_and_sqlite_exit_2() {
     let o = run(t.path(), &["m.sql"]);
     assert_eq!(code(&o), 2);
     assert!(stderr(&o).contains("not_a_key"), "{}", stderr(&o));
-    write(t.path(), ".peng-lint.toml", "dialect = \"sqlite\"\n");
+    write(
+        t.path(),
+        ".peng-lint.toml",
+        "dialect = \"sqlite\"\nsqlite_version = \"three\"\n",
+    );
     let o = run(t.path(), &["m.sql"]);
     assert_eq!(code(&o), 2);
-    assert!(
-        stderr(&o).contains("SQLite support is not available yet"),
-        "{}",
-        stderr(&o)
-    );
+    assert!(stderr(&o).contains("sqlite_version"), "{}", stderr(&o));
+    write(t.path(), ".peng-lint.toml", "dialect = \"sqlite\"\n");
+    let o = run(t.path(), &["m.sql"]);
+    assert_eq!(code(&o), 0, "{}{}", stdout(&o), stderr(&o));
 }
 
 #[test]
@@ -385,14 +388,24 @@ fn list_rules_and_explain() {
     let o = run(t.path(), &["--list-rules"]);
     assert_eq!(code(&o), 0);
     let s = stdout(&o);
-    assert!(
-        s.lines().any(|l| l == "require-concurrent-index-creation"),
-        "{s}"
-    );
-    assert!(s.lines().any(|l| l.ends_with("(opt-in)")), "{s}");
+    for line in [
+        "require-concurrent-index-creation  (postgres)",
+        "ban-drop-table  (postgres, sqlite)",
+        "prefer-strict-tables  (sqlite; opt-in)",
+        "peng-down-not-a-marker  (postgres, sqlite; peng projects)",
+    ] {
+        assert!(s.lines().any(|l| l == line), "{line}: {s}");
+    }
     let o = run(t.path(), &["--explain", "ban-drop-column"]);
     assert_eq!(code(&o), 0);
     assert!(stdout(&o).contains("https://squawkhq.com/docs/ban-drop-column"));
+    let o = run(t.path(), &["--explain", "sqlite-bound-parameter"]);
+    assert_eq!(code(&o), 0);
+    assert!(
+        stdout(&o).contains("docs/lint/rules/sqlite-bound-parameter.md"),
+        "{}",
+        stdout(&o)
+    );
     let o = run(t.path(), &["--explain", "nope"]);
     assert_eq!(code(&o), 2);
 }
@@ -548,4 +561,215 @@ fn unused_ignore_is_explained_not_listed() {
         );
         assert_eq!(code(&o), 0, "--exclude {rule}: {}", stderr(&o));
     }
+}
+
+// ── SQLite ──────────────────────────────────────────────────────────
+
+const SQLITE_SCHEMA: &str = "CREATE TABLE authors (id INTEGER PRIMARY KEY);\nCREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER REFERENCES authors (id) ON DELETE CASCADE);\n";
+const SQLITE_REBUILD: &str = "CREATE TABLE authors_new (id INTEGER PRIMARY KEY, name TEXT);\nINSERT INTO authors_new (id) SELECT id FROM authors;\nDROP TABLE authors;\nALTER TABLE authors_new RENAME TO authors;\n";
+
+#[test]
+fn sqlite_replays_the_directory() {
+    let t = tempfile::tempdir().unwrap();
+    write(t.path(), "m/001_schema.sql", SQLITE_SCHEMA);
+    write(t.path(), "m/002_rebuild.sql", SQLITE_REBUILD);
+    let o = run(
+        t.path(),
+        &["--dialect", "sqlite", "--reporter", "json", "m"],
+    );
+    assert_eq!(code(&o), 1, "{}", stderr(&o));
+    let v = json(&o);
+    assert_eq!(rules(&v), ["sqlite-table-rebuild-with-foreign-keys-on"]);
+    assert_eq!(v["violations"][0]["file"], "m/002_rebuild.sql");
+    // Without replay the rebuild is still recognized from tokens (no
+    // ban-drop-table), but the foreign-key hazard is not visible.
+    let o = run(t.path(), &["--dialect", "sqlite", "--no-replay", "m"]);
+    assert_eq!(code(&o), 0, "{}", stdout(&o));
+}
+
+#[test]
+fn sqlite_since_replays_unchanged_files_as_context() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    write(
+        d,
+        "m/001_schema.sql",
+        &format!("{SQLITE_SCHEMA}DROP TABLE IF EXISTS legacy;\n"),
+    );
+    git(d, &["add", "."]);
+    git(d, &["commit", "-q", "-m", "base"]);
+    write(d, "m/002_rebuild.sql", SQLITE_REBUILD);
+    let o = run(
+        d,
+        &[
+            "--dialect",
+            "sqlite",
+            "--reporter",
+            "json",
+            "--since",
+            "main",
+            "m",
+        ],
+    );
+    let v = json(&o);
+    // 001 is context: its DROP TABLE is not reported, but its schema is used.
+    assert_eq!(v["summary"]["files_checked"], 1);
+    assert_eq!(rules(&v), ["sqlite-table-rebuild-with-foreign-keys-on"]);
+}
+
+#[test]
+fn sqlite_context_failure_warns() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    write(d, "m/001.sql", "INSERT INTO missing VALUES (1);\n");
+    git(d, &["add", "."]);
+    git(d, &["commit", "-q", "-m", "base"]);
+    write(d, "m/002.sql", "SELECT 1;\n");
+    let o = run(d, &["--dialect", "sqlite", "--since", "main", "m"]);
+    assert_eq!(code(&o), 0, "{}", stdout(&o));
+    assert!(
+        stderr(&o).contains("m/001.sql:1: replay failed"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+// ── peng projects ───────────────────────────────────────────────────
+
+fn peng_project(dir: &Path, yaml: &str) {
+    write(dir, ".peng/peng.yaml", yaml);
+    std::fs::create_dir_all(dir.join(".peng/migrations")).unwrap();
+}
+
+fn file_rules(v: &serde_json::Value) -> Vec<(String, String)> {
+    let mut got: Vec<(String, String)> = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let file = f["file"].as_str().unwrap();
+            let base = file.rsplit('/').next().unwrap().to_owned();
+            (base, f["rule"].as_str().unwrap().to_owned())
+        })
+        .collect();
+    got.sort();
+    got
+}
+
+#[test]
+fn peng_sqlite_project_defaults_and_rules() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    peng_project(d, "dialect: sqlite\ndatabase_url: app.db\n");
+    let m = ".peng/migrations";
+    write(
+        d,
+        &format!("{m}/20260101000000_schema.up.sql"),
+        SQLITE_SCHEMA,
+    );
+    write(
+        d,
+        &format!("{m}/20260101000000_schema.down.sql"),
+        "DROP TABLE books;\nDROP TABLE authors;\n",
+    );
+    write(
+        d,
+        &format!("{m}/20260102000000_rebuild.up.sql"),
+        &format!("-- peng:foreign_keys off\n{SQLITE_REBUILD}"),
+    );
+    write(
+        d,
+        &format!("{m}/20260102000000_rebuild.down.sql"),
+        "-- forward only\n",
+    );
+    write(
+        d,
+        &format!("{m}/20260103000000_bad.up.sql"),
+        "-- peng:foreign_keys off strict\nBEGIN;\nCREATE TABLE x (id INTEGER);\nCOMMIT;\n",
+    );
+    write(
+        d,
+        &format!("{m}/20260103000000_bad.down.sql"),
+        "SELECT 'irreversible';\n",
+    );
+    // From a subdirectory, with no PATH: the project's migrations dir.
+    let sub = d.join("src");
+    std::fs::create_dir_all(&sub).unwrap();
+    let o = run(&sub, &["--reporter", "json"]);
+    assert_eq!(code(&o), 1, "{}", stderr(&o));
+    let v = json(&o);
+    let want: Vec<(String, String)> = [
+        ("20260101000000_schema.down.sql", "ban-drop-table"),
+        ("20260101000000_schema.down.sql", "ban-drop-table"),
+        ("20260103000000_bad.down.sql", "peng-down-not-a-marker"),
+        ("20260103000000_bad.up.sql", "peng-directive-typo"),
+        (
+            "20260103000000_bad.up.sql",
+            "sqlite-not-allowed-in-transaction",
+        ),
+        (
+            "20260103000000_bad.up.sql",
+            "sqlite-not-allowed-in-transaction",
+        ),
+    ]
+    .iter()
+    .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+    .collect();
+    assert_eq!(file_rules(&v), want, "{}", stdout(&o));
+    assert_eq!(v["summary"]["files_checked"], 6);
+
+    // --no-peng: a plain lint, which needs a dialect.
+    let o = run(d, &["--no-peng", m]);
+    assert_eq!(code(&o), 2, "{}", stderr(&o));
+}
+
+#[test]
+fn peng_postgres_project() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    peng_project(
+        d,
+        "database_url: postgres://localhost/app\nmigrations_dir: db/migrations\n",
+    );
+    write(
+        d,
+        "db/migrations/20260101000000_idx.up.sql",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS users_email ON users (email);\n",
+    );
+    write(
+        d,
+        "db/migrations/20260101000000_idx.down.sql",
+        "-- peng:foreign_keys off\nDROP INDEX IF EXISTS users_email;\n",
+    );
+    write(d, "db/migrations/20260102000000_empty.up.sql", "-- todo\n");
+    let o = run(d, &["--reporter", "json"]);
+    let v = json(&o);
+    let r = rules(&v);
+    for want in [
+        "peng-concurrently-in-transaction",
+        "peng-directive-wrong-dialect",
+        "peng-empty-migration",
+        "peng-migration-files",
+        "require-concurrent-index-deletion",
+    ] {
+        assert!(r.contains(&want.to_owned()), "{want}: {r:?}");
+    }
+    let help = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == "require-concurrent-index-deletion")
+        .unwrap()["help"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        help.starts_with("peng runs every migration in a transaction"),
+        "{help}"
+    );
+    // --dialect overrides peng.yaml's.
+    let o = run(d, &["--dialect", "sqlite", "--reporter", "json"]);
+    assert!(!rules(&json(&o)).contains(&"peng-concurrently-in-transaction".to_owned()));
 }

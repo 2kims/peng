@@ -1,0 +1,176 @@
+//! Replaying migrations on a scratch in-memory SQLite database, so rules
+//! see the schema each statement runs against and statements that fail
+//! are caught before `peng up` (or any other tool) runs them.
+//!
+//! Replay runs SQL from the files being linted, which may come from
+//! anywhere, so it is fenced in:
+//! - the database is `:memory:`, and the statements that could touch files
+//!   (ATTACH, DETACH, VACUUM, PRAGMA) are never executed (the caller skips
+//!   them; the authorizer refuses ATTACH as a second line of defence);
+//! - `load_extension` is compiled out (SQLITE_OMIT_LOAD_EXTENSION);
+//! - a progress handler interrupts a statement after a fixed number of
+//!   VM steps, so a runaway recursive CTE cannot hang a CI job.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rusqlite::Connection;
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+/// Progress-handler callbacks per statement before it is interrupted.
+/// The handler runs every 1000 VM instructions, so this is about 200
+/// million instructions: far more than any schema migration needs.
+const STEP_BUDGET: u64 = 200_000;
+
+pub struct Replay {
+    conn: Connection,
+    ticks: Arc<AtomicU64>,
+}
+
+impl std::fmt::Debug for Replay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Replay")
+    }
+}
+
+/// Why a statement did not run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// SQLite's error message, and the byte offset in the statement it
+    /// points at, when SQLite gives one.
+    Sql {
+        message: String,
+        offset: Option<usize>,
+    },
+    /// The step budget ran out.
+    TooSlow,
+}
+
+impl Replay {
+    pub fn new() -> Result<Self, String> {
+        let mut conn = Connection::open_in_memory().map_err(|e| format!("replay: {e}"))?;
+        conn.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+            AuthAction::Attach { .. } | AuthAction::Detach { .. } => Authorization::Deny,
+            _ => Authorization::Allow,
+        }))
+        .map_err(|e| format!("replay: {e}"))?;
+        let ticks = Arc::new(AtomicU64::new(0));
+        let t = Arc::clone(&ticks);
+        conn.progress_handler(
+            1000,
+            Some(move || t.fetch_add(1, Ordering::Relaxed) >= STEP_BUDGET),
+        )
+        .map_err(|e| format!("replay: {e}"))?;
+        Ok(Self { conn, ticks })
+    }
+
+    /// Runs one statement.
+    pub fn exec(&self, sql: &str) -> Result<(), Failure> {
+        self.ticks.store(0, Ordering::Relaxed);
+        // Prepare first: a syntax or name error then carries an offset.
+        if let Err(e) = self.conn.prepare(sql) {
+            return Err(self.failure(e));
+        }
+        self.conn.execute_batch(sql).map_err(|e| self.failure(e))
+    }
+
+    fn failure(&self, e: rusqlite::Error) -> Failure {
+        if self.ticks.load(Ordering::Relaxed) >= STEP_BUDGET {
+            return Failure::TooSlow;
+        }
+        match e {
+            rusqlite::Error::SqlInputError { msg, offset, .. } => Failure::Sql {
+                message: msg,
+                offset: usize::try_from(offset).ok(),
+            },
+            rusqlite::Error::SqliteFailure(err, msg) => Failure::Sql {
+                message: msg.unwrap_or_else(|| err.to_string()),
+                offset: None,
+            },
+            other => Failure::Sql {
+                message: other.to_string(),
+                offset: None,
+            },
+        }
+    }
+
+    pub fn savepoint(&self) -> bool {
+        self.conn.execute_batch("SAVEPOINT peng_lint_down").is_ok()
+    }
+
+    pub fn rollback_savepoint(&self) {
+        let _ = self
+            .conn
+            .execute_batch("ROLLBACK TO peng_lint_down; RELEASE peng_lint_down");
+    }
+
+    /// Tables, other than `table` itself, with a foreign key that
+    /// references `table` (case-insensitively, as SQLite compares names).
+    pub fn referencing_tables(&self, table: &str) -> Vec<String> {
+        let sql = "SELECT DISTINCT m.name FROM sqlite_schema AS m, pragma_foreign_key_list(m.name) AS f \
+                   WHERE m.type = 'table' AND f.\"table\" = ?1 COLLATE NOCASE AND m.name <> ?1 COLLATE NOCASE \
+                   ORDER BY 1";
+        self.ticks.store(0, Ordering::Relaxed);
+        let Ok(mut st) = self.conn.prepare(sql) else {
+            return Vec::new();
+        };
+        st.query_map([table], |r| r.get::<_, String>(0))
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_and_reports() {
+        let r = Replay::new().unwrap();
+        r.exec("CREATE TABLE a (id INTEGER PRIMARY KEY)").unwrap();
+        r.exec("CREATE TABLE b (a_id INTEGER REFERENCES a(id))")
+            .unwrap();
+        r.exec("CREATE TABLE c (x INTEGER REFERENCES \"A\"(id)) STRICT")
+            .unwrap();
+        assert_eq!(r.referencing_tables("a"), ["b", "c"]);
+        match r.exec("ALTER TABLE a ADD COLUMN n TEXT UNIQUE") {
+            Err(Failure::Sql { message, .. }) => {
+                assert!(message.contains("Cannot add a UNIQUE column"), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+        match r.exec("SELECT nope FROM a") {
+            Err(Failure::Sql { message, offset }) => {
+                assert!(message.contains("no such column"), "{message}");
+                assert_eq!(offset, Some(7));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn attach_is_refused_and_creates_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.db");
+        let r = Replay::new().unwrap();
+        let sql = format!("ATTACH '{}' AS x", path.display());
+        assert!(r.exec(&sql).is_err());
+        assert!(!path.exists());
+        // The caller never executes VACUUM; the authorizer refuses it
+        // anyway, because VACUUM INTO attaches its target.
+        let sql = format!("VACUUM INTO '{}'", path.display());
+        assert!(r.exec(&sql).is_err());
+        assert!(!path.exists(), "VACUUM INTO wrote a file");
+    }
+
+    #[test]
+    fn runaway_statement_is_interrupted() {
+        let r = Replay::new().unwrap();
+        let e = r
+            .exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n")
+            .unwrap_err();
+        assert_eq!(e, Failure::TooSlow);
+        // The connection still works afterwards.
+        r.exec("CREATE TABLE ok (x)").unwrap();
+    }
+}

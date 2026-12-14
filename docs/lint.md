@@ -1,0 +1,295 @@
+# Linting migrations: peng-lint
+
+`peng-lint` checks SQL migrations before they run, for Postgres and SQLite.
+It flags statements that lock busy tables, break code that is already
+deployed, or fail when they reach the database. Run it in CI on every pull
+request, or before you commit a migration.
+
+- **Postgres:** the rules are [squawk](https://squawkhq.com/docs/rules)'s.
+  peng-lint runs squawk's own linter library, so findings, messages,
+  `.squawk.toml` files and `-- squawk-ignore` comments are the same as
+  squawk's.
+- **SQLite:** the rules are peng-lint's own. peng-lint replays the
+  migrations, in order, on a scratch in-memory database built like peng's
+  engine (SQLite 3.54.1), so it knows the schema each statement runs
+  against and catches statements SQLite rejects.
+- **peng projects:** with a `.peng/peng.yaml`, peng-lint also knows how
+  peng runs migrations (one transaction per file, the `-- peng:` directive,
+  up/down pairs) and uses the engine's own validator, so the lint refuses
+  what `peng up` refuses.
+
+It works on any project's SQL files: peng, golang-migrate, dbmate, goose,
+Flyway, Rails `structure.sql`, or plain files.
+
+## Install
+
+`peng-lint` ships next to `peng` in the release archives, the install
+script and the Homebrew cask (see the [README](../README.md#install)).
+`peng lint …` runs it with the same arguments. To build it from source:
+
+```sh
+cd peng-lint && cargo build --release   # target/release/peng-lint
+```
+
+## Usage
+
+```sh
+peng lint                                   # in a peng project: its migrations
+peng-lint --dialect postgres db/migrations  # any project: a directory, files or globs
+peng-lint --dialect sqlite --since origin/main migrations
+cat m.sql | peng-lint --dialect postgres -
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | no findings |
+| 1 | findings |
+| 2 | usage, configuration or I/O error (nothing was linted) |
+
+A path that matches no file is an error, and so is a run whose exclusions
+remove every file, so a typo cannot turn into a passing CI job. Use
+`--no-error-on-unmatched-pattern` when an empty match is expected.
+
+### Lint only what a pull request changes
+
+`--since <git ref>` lints only the files added or changed since the merge
+base with that ref: committed, staged, unstaged and untracked (not
+ignored). Migrations that are already applied in production then never
+fail a build. For SQLite, the unchanged files are still replayed as
+context, so a new migration is checked against the schema the old ones
+built.
+
+In CI, check out enough history to find the merge base
+(`actions/checkout` with `fetch-depth: 0`).
+
+### The dialect
+
+peng-lint uses the first of:
+
+1. `--dialect postgres|sqlite`
+2. the peng project's `dialect` (peng.yaml)
+3. `dialect` in `.peng-lint.toml`
+4. `postgres`, when the config file is a `.squawk.toml`
+
+Otherwise it stops with exit code 2. It never guesses, because linting
+SQLite with Postgres rules gives misleading results.
+
+### Reporters
+
+`--reporter` selects the output: `tty` (the default, with source
+snippets), `gcc` (one line per finding), `json`, `github` (workflow
+commands, which show as annotations on the pull request), `gitlab` (a
+Code Quality report) or `sarif` (SARIF 2.1.0, for GitHub code scanning).
+Lines and columns are 1-based; columns count characters. Like squawk, the
+tty reporter also prints GitHub annotations when it runs in GitHub
+Actions (turn that off with `PENG_LINT_DISABLE_GITHUB_ANNOTATIONS=1`).
+
+The JSON document is versioned:
+
+```json
+{
+  "version": 1,
+  "tool": { "name": "peng-lint", "version": "X.Y.Z", "squawk_linter": "2.68.0" },
+  "summary": { "files_checked": 3, "files_with_violations": 1, "violations": 2 },
+  "violations": [
+    {
+      "file": "db/m/002.sql", "rule": "ban-drop-table", "level": "warning",
+      "message": "…", "help": "…", "docs_url": "…",
+      "line": 4, "column": 1, "line_end": 4, "column_end": 21,
+      "offset": 57, "offset_end": 77, "fix": null
+    }
+  ]
+}
+```
+
+`offset` values are bytes into the file as it is on disk (a UTF-8 BOM
+counts); `fix`, when squawk offers one, lists edits at the same offsets.
+Adding a field is not a breaking change; `version` goes up if a field
+changes meaning or is removed. `level` is `error` for a file that does
+not parse (no rules ran on it) and `warning` for everything else.
+
+## Configuration
+
+peng-lint reads the nearest `.peng-lint.toml` at or above the current
+directory, or `--config FILE`. At each directory a `.peng-lint.toml` wins
+over a `.squawk.toml`, which is read with squawk's keys, so a squawk
+project switches with no setup.
+
+```toml
+dialect = "sqlite"                  # postgres | sqlite
+excluded_rules = ["prefer-robust-stmts"]
+included_rules = ["prefer-strict-tables"]   # opt-in rules
+excluded_paths = ["db/migrations/legacy/*"]
+pg_version = "14"                   # Postgres: the oldest version to support
+sqlite_version = "3.37"             # SQLite: flag newer syntax
+assume_in_transaction = true        # the tool runs each file in a transaction
+```
+
+Unknown keys and unknown rule names are errors in `.peng-lint.toml`.
+Command-line flags replace the file's lists (`--exclude`, `--include`,
+`--exclude-path`), as in squawk. Rule names from both dialects are
+accepted everywhere, so one config can serve a repository with both.
+
+`--list-rules` lists every rule with its dialect; `--explain RULE` says
+what it checks and links its documentation.
+
+## Ignoring a finding
+
+squawk's comments work in both dialects, and so do `peng-lint-` spellings:
+
+```sql
+-- squawk-ignore ban-drop-column -- the column was never read
+ALTER TABLE users DROP COLUMN legacy;
+
+-- peng-lint-ignore-file sqlite-type-affinity-surprise
+```
+
+- `-- squawk-ignore rule, rule` (or `peng-lint-ignore`) covers findings
+  that start on the comment's line or the next one. It must name rules.
+- `-- squawk-ignore-file [rule, …]` (or `peng-lint-ignore-file`) covers
+  the whole file; with no names, every rule.
+- `-- squawk-disable-assume-in-transaction` (or
+  `peng-lint-disable-assume-in-transaction`) turns assume_in_transaction
+  off for one file. In a peng project, peng still runs the file in a
+  transaction, so `peng-concurrently-in-transaction` still applies.
+
+An unknown rule name in one of these comments is reported as
+`unused-ignore`.
+
+## Transactions and indexes (Postgres)
+
+Most tools run each migration file in a transaction. Set
+`assume_in_transaction = true` (or `--assume-in-transaction`) when yours
+does, and squawk's rules account for it; peng projects do this
+automatically.
+
+squawk asks for `CREATE INDEX CONCURRENTLY`, which cannot run inside a
+transaction. In a peng project, where every migration runs in one:
+
+- `require-concurrent-index-creation` and `-deletion` still flag a plain
+  `CREATE INDEX` or `DROP INDEX` on an existing table, but their advice is
+  a short `lock_timeout`, or building the index outside peng first (with
+  `CONCURRENTLY IF NOT EXISTS`) so the migration is a no-op;
+- `peng-concurrently-in-transaction` flags every `CONCURRENTLY`, including
+  in a file with a single statement, which squawk assumes runs outside a
+  transaction.
+
+## SQLite: replay
+
+Each statement is run on the scratch database after the earlier ones, in
+path order. A `X.down.sql` runs right after its `X.up.sql` and is rolled
+back, and dbmate (`-- migrate:down`) and goose (`-- +goose Down`) down
+sections are rolled back the same way, so down migrations are checked
+against the schema their up migration built.
+
+- Only the first failing statement in a file is reported
+  (`sqlite-statement-fails`, or a more specific rule); later failures are
+  usually knock-on effects.
+- If a file that is only context (unchanged since `--since`) fails, replay
+  is turned off for later files, with a note on stderr, and their findings
+  come from the token rules alone.
+- Replay never touches files: ATTACH, DETACH, VACUUM and PRAGMA statements
+  are not executed, ATTACH is refused, `load_extension` is compiled out,
+  and a statement that runs too long is stopped.
+- The scratch tables are empty, so failures that depend on existing rows
+  (adding a `NOT NULL` column without a default, a non-constant default)
+  have their own token rules.
+- Extensions that peng's SQLite does not include (spatialite, for example)
+  fail in replay; exclude `sqlite-statement-fails` or use `--no-replay`.
+
+## CI
+
+### GitHub Actions
+
+```yaml
+name: lint migrations
+on: pull_request
+jobs:
+  peng-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0          # --since needs the merge base
+      - uses: 2kims/peng/peng-lint@vX.Y.Z   # a peng release tag
+        with:
+          paths: db/migrations    # omit in a peng project
+          args: --dialect postgres
+```
+
+On a pull request the action lints the files changed since the base
+commit and reports findings as annotations. Inputs: `version`, `paths`,
+`since` (`none` lints everything), `reporter` (default `github`), `args`,
+`working-directory`, and `binary` (a peng-lint already on the runner).
+
+### GitLab CI
+
+```yaml
+peng-lint:
+  script:
+    - peng-lint --reporter gitlab --since "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" db/migrations > gl-code-quality.json
+  artifacts:
+    reports:
+      codequality: gl-code-quality.json
+    when: always
+```
+
+### pre-commit
+
+```yaml
+- repo: local
+  hooks:
+    - id: peng-lint
+      name: peng-lint
+      entry: peng-lint --dialect postgres
+      language: system
+      files: ^db/migrations/.*\.sql$
+```
+
+## Rules
+
+squawk's Postgres rules are documented at
+[squawkhq.com/docs/rules](https://squawkhq.com/docs/rules). peng-lint
+also implements `ban-drop-table`, `ban-drop-column`, `renaming-table` and
+`renaming-column` for SQLite, under squawk's names, so one exclusion
+covers both dialects. In SQLite, the drop and rename of a table rebuild
+(create the new table, copy, drop the old one, rename the new one) are not
+reported.
+
+### SQLite
+
+| Rule | Flags |
+|---|---|
+| [sqlite-statement-fails](lint/rules/sqlite-statement-fails.md) | a statement that fails on replay |
+| [sqlite-add-column-not-null-without-default](lint/rules/sqlite-add-column-not-null-without-default.md) | `ADD COLUMN … NOT NULL` without a default |
+| [sqlite-add-column-unsupported-constraint](lint/rules/sqlite-add-column-unsupported-constraint.md) | `ADD COLUMN` with `PRIMARY KEY` or `UNIQUE` |
+| [sqlite-add-column-non-constant-default](lint/rules/sqlite-add-column-non-constant-default.md) | `ADD COLUMN` with a `CURRENT_*` or parenthesized default |
+| [sqlite-drop-column-unsupported](lint/rules/sqlite-drop-column-unsupported.md) | `DROP COLUMN` that SQLite refuses |
+| [sqlite-table-rebuild-with-foreign-keys-on](lint/rules/sqlite-table-rebuild-with-foreign-keys-on.md) | dropping a referenced table with foreign keys on |
+| [sqlite-not-allowed-in-transaction](lint/rules/sqlite-not-allowed-in-transaction.md) | transaction control, VACUUM, ATTACH, PRAGMAs that fail in a transaction |
+| [sqlite-vacuum-in-migration](lint/rules/sqlite-vacuum-in-migration.md) | VACUUM |
+| [sqlite-type-affinity-surprise](lint/rules/sqlite-type-affinity-surprise.md) | `STRING`, `POINT` and other misleading type names |
+| [sqlite-bound-parameter](lint/rules/sqlite-bound-parameter.md) | `?`, `:name`, `@name`, `$name` |
+| [sqlite-requires-version](lint/rules/sqlite-requires-version.md) | syntax newer than `sqlite_version` |
+| [prefer-strict-tables](lint/rules/prefer-strict-tables.md) (opt-in) | `CREATE TABLE` without `STRICT` |
+| [prefer-without-autoincrement](lint/rules/prefer-without-autoincrement.md) (opt-in) | `AUTOINCREMENT` |
+
+### peng projects
+
+| Rule | Dialect | Flags |
+|---|---|---|
+| [peng-concurrently-in-transaction](lint/rules/peng-concurrently-in-transaction.md) | Postgres | `CONCURRENTLY` |
+| [peng-down-not-a-marker](lint/rules/peng-down-not-a-marker.md) | both | a forward-only down file that `peng down` would run |
+| [peng-empty-migration](lint/rules/peng-empty-migration.md) | both | an up file with no SQL |
+| [peng-migration-files](lint/rules/peng-migration-files.md) | both | file names peng ignores, missing halves, duplicate versions |
+| [peng-directive-invalid](lint/rules/peng-directive-invalid.md) | SQLite | a `-- peng:foreign_keys` directive peng refuses |
+| [peng-directive-typo](lint/rules/peng-directive-typo.md) | SQLite | a comment that looks like a directive but is not one |
+| [peng-directive-wrong-dialect](lint/rules/peng-directive-wrong-dialect.md) | Postgres | a `-- peng:` directive, which only SQLite reads |
+| [peng-migration-rejected](lint/rules/peng-migration-rejected.md) | SQLite | anything else peng's validator refuses |
+
+## Versions
+
+peng-lint ships with peng's version. `peng-lint --version` names the
+squawk-linter version it embeds; squawk upgrades arrive through Renovate
+and are tested against the squawk CLI of the same version, finding by
+finding, before they merge.

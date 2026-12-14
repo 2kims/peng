@@ -13,7 +13,9 @@
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use squawk_linter::{Rule, Version};
+use squawk_linter::Version;
+
+use crate::sqlite;
 
 pub const PENG_LINT_FILE: &str = ".peng-lint.toml";
 pub const SQUAWK_FILE: &str = ".squawk.toml";
@@ -35,9 +37,11 @@ pub enum Kind {
 pub struct FileConfig {
     pub dialect: Option<Dialect>,
     pub excluded_paths: Vec<String>,
-    pub excluded_rules: Vec<Rule>,
-    pub included_rules: Vec<Rule>,
+    /// Rule names, checked against every dialect's rules.
+    pub excluded_rules: Vec<String>,
+    pub included_rules: Vec<String>,
     pub pg_version: Option<Version>,
+    pub sqlite_version: Option<sqlite::Version>,
     pub assume_in_transaction: Option<bool>,
 }
 
@@ -48,13 +52,14 @@ struct PengLintToml {
     #[serde(default)]
     excluded_paths: Vec<String>,
     #[serde(default)]
-    excluded_rules: Vec<Rule>,
+    excluded_rules: Vec<String>,
     #[serde(default)]
-    included_rules: Vec<Rule>,
+    included_rules: Vec<String>,
     // A string, parsed below: Version deserializes only from borrowed
     // strings, which toml does not provide.
     pg_version: Option<String>,
     assume_in_transaction: Option<bool>,
+    sqlite_version: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -62,9 +67,9 @@ struct SquawkToml {
     #[serde(default)]
     excluded_paths: Vec<String>,
     #[serde(default)]
-    excluded_rules: Vec<Rule>,
+    excluded_rules: Vec<String>,
     #[serde(default)]
-    included_rules: Vec<Rule>,
+    included_rules: Vec<String>,
     pg_version: Option<String>,
     assume_in_transaction: Option<bool>,
 }
@@ -100,6 +105,15 @@ fn pg_version(path: &Path, v: Option<String>) -> Result<Option<Version>, String>
     .transpose()
 }
 
+fn rule_names(path: &Path, key: &str, names: Vec<String>) -> Result<Vec<String>, String> {
+    names
+        .iter()
+        .map(|n| {
+            crate::rules::validate(n).map_err(|e| format!("config {}: {key}: {e}", path.display()))
+        })
+        .collect()
+}
+
 pub fn load(path: &Path) -> Result<FileConfig, String> {
     let text =
         std::fs::read_to_string(path).map_err(|e| format!("config {}: {e}", path.display()))?;
@@ -111,10 +125,17 @@ pub fn load(path: &Path) -> Result<FileConfig, String> {
             FileConfig {
                 dialect: t.dialect,
                 excluded_paths: t.excluded_paths,
-                excluded_rules: t.excluded_rules,
-                included_rules: t.included_rules,
+                excluded_rules: rule_names(path, "excluded_rules", t.excluded_rules)?,
+                included_rules: rule_names(path, "included_rules", t.included_rules)?,
                 pg_version: pg_version(path, t.pg_version)?,
                 assume_in_transaction: t.assume_in_transaction,
+                sqlite_version: t
+                    .sqlite_version
+                    .map(|v| {
+                        v.parse()
+                            .map_err(|e| format!("config {}: sqlite_version: {e}", path.display()))
+                    })
+                    .transpose()?,
             }
         }
         Kind::Squawk => {
@@ -122,10 +143,11 @@ pub fn load(path: &Path) -> Result<FileConfig, String> {
             FileConfig {
                 dialect: Some(Dialect::Postgres),
                 excluded_paths: t.excluded_paths,
-                excluded_rules: t.excluded_rules,
-                included_rules: t.included_rules,
+                excluded_rules: rule_names(path, "excluded_rules", t.excluded_rules)?,
+                included_rules: rule_names(path, "included_rules", t.included_rules)?,
                 pg_version: pg_version(path, t.pg_version)?,
                 assume_in_transaction: t.assume_in_transaction,
+                sqlite_version: None,
             }
         }
     })
@@ -173,7 +195,7 @@ assume_in_transaction = true
         assert_eq!(kind_of(&p), Kind::PengLint);
         let l = load(&p).unwrap();
         assert_eq!(l.dialect, Some(Dialect::Postgres));
-        assert_eq!(l.excluded_rules, vec![Rule::PreferRobustStmts]);
+        assert_eq!(l.excluded_rules, vec!["prefer-robust-stmts"]);
         assert_eq!(l.included_rules.len(), 1);
         assert_eq!(l.excluded_paths, vec!["old/*.sql"]);
         assert_eq!(l.assume_in_transaction, Some(true));
@@ -208,6 +230,6 @@ assume_in_transaction = true
         assert_eq!(kind_of(&p), Kind::Squawk);
         let l = load(&p).unwrap();
         assert_eq!(l.dialect, Some(Dialect::Postgres));
-        assert_eq!(l.excluded_rules, vec![Rule::BanDropColumn]);
+        assert_eq!(l.excluded_rules, vec!["ban-drop-column"]);
     }
 }

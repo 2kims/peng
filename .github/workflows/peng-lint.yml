@@ -1,17 +1,29 @@
 name: peng-lint
 
 # peng-lint is its own Cargo project (peng-lint/), with its own toolchain
-# pin; see docs/peng-lint-plan-WIP.md section 2.
+# pin; see docs/lint-design.md.
 on:
   push:
     branches: [main]
     paths:
       - 'peng-lint/**'
       - '.github/workflows/peng-lint.yml'
+      # peng-lint uses the engine's validator (rs/peng-core), is tested
+      # against its corpus, and must build SQLite as the engine does.
+      - 'rs/peng-core/**'
+      - 'rs/.cargo/config.toml'
+      - 'rs/Cargo.lock'
+      - 'corpus/vectors/validator/**'
   pull_request:
     paths:
       - 'peng-lint/**'
       - '.github/workflows/peng-lint.yml'
+      # peng-lint uses the engine's validator (rs/peng-core), is tested
+      # against its corpus, and must build SQLite as the engine does.
+      - 'rs/peng-core/**'
+      - 'rs/.cargo/config.toml'
+      - 'rs/Cargo.lock'
+      - 'corpus/vectors/validator/**'
 
 permissions:
   contents: read
@@ -83,3 +95,44 @@ jobs:
           [ -f "$bin.exe" ] && bin=$bin.exe
           size=$(wc -c < "$bin" | tr -d ' ')
           echo "peng-lint ${{ matrix.target }}: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The GitHub Action (peng-lint/action.yml), run from this checkout with a
+  # freshly built binary: findings fail the step, a clean run passes.
+  action:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (pinned by peng-lint/rust-toolchain.toml)
+        working-directory: peng-lint
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: peng-lint
+      - run: cargo build --locked
+        working-directory: peng-lint
+      - name: Fixtures
+        run: |
+          mkdir -p "$RUNNER_TEMP/clean" "$RUNNER_TEMP/dirty"
+          printf 'CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY) STRICT;\n' > "$RUNNER_TEMP/clean/1.sql"
+          printf 'CREATE TABLE a (id INTEGER PRIMARY KEY);\nDROP TABLE a;\n' > "$RUNNER_TEMP/dirty/1.sql"
+      - name: Clean SQLite migrations pass
+        uses: ./peng-lint
+        with:
+          binary: ${{ github.workspace }}/peng-lint/target/debug/peng-lint
+          paths: ${{ runner.temp }}/clean
+          since: none
+          args: --dialect sqlite
+      - name: Findings fail the step
+        id: dirty
+        continue-on-error: true
+        uses: ./peng-lint
+        with:
+          binary: ${{ github.workspace }}/peng-lint/target/debug/peng-lint
+          paths: ${{ runner.temp }}/dirty
+          since: none
+          args: --dialect sqlite
+      - name: Check the failing step failed
+        run: test "${{ steps.dirty.outcome }}" = failure

@@ -1,0 +1,126 @@
+# peng-lint: design
+
+How `peng-lint` (`peng-lint/`) is built, and why. The user guide is
+[lint.md](lint.md).
+
+## Decisions
+
+Made with the maintainer, December 2026.
+
+- **A product for anyone's migrations**, not a check for peng's own
+  repository. It lints any project's SQL files. In a peng project it also
+  knows peng's rules ("peng mode").
+- **A standalone binary, `peng-lint`, in Rust**, plus `peng lint`, a thin
+  Go wrapper that runs the sibling binary (`cli/lint.go`), as `peng tui`
+  runs `peng-tui`.
+- **Not part of the Electron engine.** `peng-lint/` is its own Cargo
+  project, with its own `rust-toolchain.toml` and `Cargo.lock`, like
+  `peng-tui/`, and not a member of the `rs/` workspace. squawk raises its
+  minimum Rust version often (2.68 needs 1.94, 2.75 needs 1.100), while
+  `rs/` is pinned behind the engine's verifier and size budgets. Keeping
+  the projects apart means a squawk upgrade never moves the engine's
+  toolchain, and nothing of the linter can reach peng-node or
+  peng-migrate.
+- **Postgres behaves exactly like squawk.** No engine change: Postgres
+  migrations still run in one transaction each, and there is no
+  `-- peng:transaction off` directive. Outside peng mode the output is
+  squawk's. In peng mode the index rules keep their names and triggers,
+  but their advice no longer suggests `CONCURRENTLY`.
+- **Configuration** lives in `.peng-lint.toml`, which takes squawk's keys
+  plus `dialect` and `sqlite_version`. A `.squawk.toml` is read as a
+  fallback and means Postgres.
+- **The dialect is never guessed.** Without `--dialect`, a peng project, a
+  `dialect` key or a `.squawk.toml`, peng-lint exits 2.
+- **Versioning:** peng-lint ships with peng's tag (`PENG_LINT_VERSION` in
+  the release build).
+- **squawk upgrades** arrive through Renovate (`renovate.json`, squawk's
+  crates only) and are gated by the differential test below.
+
+## Postgres: squawk's linter
+
+squawk publishes its parser and linter as crates (`squawk-syntax`,
+`squawk-linter`; Apache-2.0 OR MIT). `postgres.rs` calls
+`Linter::with_rules(include, exclude)` with squawk's settings
+(`pg_version`, `assume_in_transaction`), and converts its violations.
+Everything else squawk does, including ignore comments, happens inside
+squawk.
+
+Additions, none of which changes squawk's findings:
+
+- `peng-lint-ignore`, `-ignore-file` and `-disable-assume-in-transaction`
+  are rewritten to squawk's keywords before parsing. Each alias is three
+  bytes longer than its keyword, and the padding goes before the keyword,
+  so every offset is unchanged and squawk parses the comment as it would
+  its own.
+- An ignore comment may name peng-lint's own rules. squawk reports those
+  as `unused-ignore`, and peng-lint drops exactly those reports.
+- Peng mode: `peng-concurrently-in-transaction`, and the index advice.
+
+`tests/squawk_differential.rs` runs the squawk CLI of the pinned version
+and peng-lint on every fixture, with and without
+`--assume-in-transaction` and with `--pg-version 10`, and requires the
+same rule, position, message and help for every finding. CI installs that
+CLI from npm at the version in `Cargo.toml`, so a Renovate bump brings
+the matching CLI with it.
+
+## SQLite: peng-lint's own engine
+
+squawk has no SQLite support. `sqlite/` has:
+
+- **`lex.rs`**, a tokenizer and statement splitter that is the engine
+  validator's, ported exactly (`splitStatements` in `sqlite/validate.go`).
+  That includes trigger bodies, `CASE … END` inside them, and columns
+  named `begin` or `end`.
+- **`replay.rs`**, an in-memory database on the engine's pinned rusqlite
+  (`=0.43.0`, SQLite 3.54.1), with the engine's compile options
+  (`peng-lint/.cargo/config.toml`; a test keeps them identical to
+  `rs/.cargo/config.toml`). An authorizer refuses ATTACH and DETACH,
+  which also stops VACUUM INTO. A progress handler stops a statement
+  after a fixed budget. `load_extension` is compiled out.
+- **`mod.rs`**, the rules. Each statement is checked from its tokens,
+  then replayed. Replay errors map to specific rules by SQLite's message.
+  Rules about existing rows are token rules, because the scratch tables
+  are empty: SQLite 3.54 adds a `NOT NULL` column without a default to an
+  empty table, and fails only when the table has rows.
+
+Files replay in path order, with `X.down.sql` right after `X.up.sql`.
+dbmate and goose files are split at their down markers. Down parts run in
+a savepoint that is rolled back. With `--since`, unchanged files replay
+as context and get no findings. If a context file fails, replay stops for
+the rest of the run, with a note on stderr, rather than reporting
+knock-on failures in files the change did not touch.
+
+## Peng mode
+
+`peng.rs` finds `.peng/peng.yaml` above the current directory. It reads
+the top-level `dialect` and `migrations_dir` as peng does: an empty
+dialect means Postgres, and the migrations directory is relative to the
+project root. The peng-* rules use the engine's own code from
+`rs/peng-core` (a path dependency) wherever the engine has a rule:
+
+- `parse_filename` for file names and pairs;
+- `is_effectively_empty` for empty up files and forward-only down files;
+- `foreign_keys_directive_mode` for the directive;
+- `validate_migration_sql`, run per statement, for
+  `peng-migration-rejected`.
+
+A test runs every case in the engine's validator corpus
+(`corpus/vectors/validator`). In peng mode the lint must flag each
+statement the engine refuses, at the same place, and nothing in files the
+engine accepts. One case is listed as a known difference: the engine does
+not count newlines inside a blob literal, so it reports a different line
+number for the same statement.
+
+## Testing and CI
+
+`.github/workflows/peng-lint.yml` runs:
+
+- fmt, clippy, and the tests with the squawk differential required;
+- builds and tests on Linux, macOS and Windows, x64 and arm64, reporting
+  binary sizes;
+- the GitHub Action from the checkout, against a clean and a failing
+  fixture.
+
+The release workflow builds `peng-lint` on the same four targets as
+`peng-tui`, and goreleaser puts it in the archive and the Homebrew cask
+next to `peng`.
