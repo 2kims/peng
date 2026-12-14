@@ -145,6 +145,27 @@ impl Replay {
             .unwrap_or_default()
     }
 
+    /// Whether `name` is one of SQLite's own tables: `sqlite_…` (which no
+    /// one may create), or `pragma_X` for a pragma X that SQLite offers as a
+    /// table-valued function. sqlc schemas declare these to type queries
+    /// that read them; replay must not create them.
+    pub fn is_builtin_table(&self, name: &str) -> bool {
+        let lower = name.to_lowercase();
+        if lower.starts_with("sqlite_") {
+            return true;
+        }
+        let Some(pragma) = lower.strip_prefix("pragma_") else {
+            return false;
+        };
+        self.conn
+            .query_row(
+                "SELECT count(*) FROM pragma_pragma_list WHERE name = ?1",
+                [pragma],
+                |r| r.get::<_, i64>(0),
+            )
+            .is_ok_and(|n| n > 0)
+    }
+
     /// SQLite's query plan for `sql` (the detail column of EXPLAIN QUERY
     /// PLAN), with its parameters unbound; `None` if it does not prepare.
     pub fn query_plan(&self, sql: &str) -> Option<Vec<String>> {
@@ -342,6 +363,23 @@ mod tests {
             .unwrap();
         assert!(r.unindexed_foreign_keys("j").is_empty());
         assert!(r.unindexed_foreign_keys("p").is_empty());
+    }
+
+    #[test]
+    fn builtin_tables() {
+        let r = Replay::new().unwrap();
+        for n in [
+            "sqlite_master",
+            "SQLITE_TEMP_MASTER",
+            "pragma_table_info",
+            "pragma_foreign_key_list",
+            "pragma_user_version",
+        ] {
+            assert!(r.is_builtin_table(n), "{n}");
+        }
+        for n in ["pragma_notes", "users", "sqlitex"] {
+            assert!(!r.is_builtin_table(n), "{n}");
+        }
     }
 
     #[test]

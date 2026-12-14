@@ -1016,6 +1016,15 @@ impl<'a, 's> FileLint<'a, 's> {
         if kw == "DROP" && s.kw(src, 1, "TABLE") {
             self.check_drop_references(s, r);
         }
+        // A declaration of one of SQLite's own tables (an sqlc schema
+        // describing sqlite_master or pragma_table_info for its queries):
+        // the table already exists, and creating it would fail or hide it.
+        if kw == "CREATE"
+            && let Some(name) = created_table(src, s)
+            && r.is_builtin_table(&name)
+        {
+            return;
+        }
         let text = &src[s.start..s.end];
         match r.exec(text) {
             Ok(()) => {}
@@ -1213,6 +1222,22 @@ fn fk_findings(
                 .map(move |f| (i, f))
         })
         .collect()
+}
+
+/// The table a `CREATE [TEMP] TABLE [IF NOT EXISTS]` statement creates.
+fn created_table(src: &str, s: &Statement) -> Option<String> {
+    let mut i = 1;
+    if s.kw(src, i, "TEMP") || s.kw(src, i, "TEMPORARY") {
+        i += 1;
+    }
+    if !s.kw(src, i, "TABLE") {
+        return None;
+    }
+    i += 1;
+    if s.kw(src, i, "IF") && s.kw(src, i + 1, "NOT") && s.kw(src, i + 2, "EXISTS") {
+        i += 3;
+    }
+    qualified_name(src, &s.toks, i).map(|(t, _)| t)
 }
 
 /// The table an `ALTER TABLE` or `DROP TABLE` statement changes.

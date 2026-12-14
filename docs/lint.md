@@ -247,9 +247,13 @@ peng-lint --sqlc sqlc.yaml --since origin/main   # changed migrations; every que
 - `--since` narrows the migrations that are linted. Queries are always all
   checked, because a changed migration can break a query that did not
   change.
+- A schema may declare SQLite's own tables for sqlc to type queries that
+  read them (`CREATE TABLE sqlite_master (…)`, `CREATE TABLE
+  pragma_table_info (…)` for a real pragma). Replay skips those
+  declarations, since the tables already exist, and checks the queries
+  against the real ones.
 - An entry whose schema files are all in `excluded_paths` is skipped with
-  its queries: for example a schema that only describes SQLite's own
-  tables for sqlc, which cannot run.
+  its queries.
 - `--dialect` keeps only the entries of that dialect.
 
 ## Your migration tool's foreign-key directive (SQLite)

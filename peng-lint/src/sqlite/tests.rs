@@ -1042,3 +1042,35 @@ fn a_rebuilt_table_is_not_new() {
         "{f:?}"
     );
 }
+
+#[test]
+fn sqlc_schemas_that_describe_builtin_tables() {
+    // sqlc schemas declare SQLite's own tables to type queries that read
+    // them; replay skips those declarations and keeps the rest.
+    let schema = "CREATE TABLE sqlite_master (type TEXT, name TEXT, tbl_name TEXT, sql TEXT);\nCREATE TABLE pragma_table_info (cid INTEGER, name TEXT, type TEXT);\nCREATE TABLE changed_rows (tbl TEXT NOT NULL, id TEXT);\n";
+    let q = [queries::QueryInput {
+        source: "-- name: Tables :many\nSELECT name FROM sqlite_master WHERE type = 'table';\n-- name: Columns :many\nSELECT name FROM pragma_table_info(sqlc.arg(t));\n-- name: Changed :many\nSELECT tbl, id FROM changed_rows;\n-- name: Bad :many\nSELECT nope FROM sqlite_master;\n",
+    }];
+    let (f, qf) = lint_with_queries(
+        &[input("catalog.sql", schema, true)],
+        &q,
+        &settings().engine(),
+        &mut |w| panic!("{w}"),
+    );
+    assert!(f[0].is_empty(), "{:?}", f[0]);
+    assert_eq!(qf[0].len(), 1, "{:?}", qf[0]);
+    assert!(
+        qf[0][0].message.starts_with("query Bad"),
+        "{}",
+        qf[0][0].message
+    );
+    // A table that only looks like a pragma's is created as usual.
+    let f = run(
+        &[(
+            "1.sql",
+            "CREATE TABLE pragma_notes (x);\nINSERT INTO pragma_notes VALUES (1);",
+        )],
+        &settings(),
+    );
+    assert!(f[0].is_empty(), "{:?}", f[0]);
+}

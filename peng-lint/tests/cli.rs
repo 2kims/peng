@@ -1002,6 +1002,24 @@ fn sqlc_lints_migrations_and_queries() {
     )));
     assert_eq!(r, ["sqlite-table-rebuild-with-foreign-keys-on"]);
 
+    // The catalog entry declares sqlite_master for sqlc: replay skips the
+    // declaration, so the entry can be linted, and its query is checked.
+    write(
+        d,
+        ".peng-lint.toml",
+        "sqlc = \"sqlc.yaml\"\nassume_in_transaction = true\nforeign_keys_off_directive = \"-- migrate: foreign keys off\"\n",
+    );
+    let v = json(&run(d, &["--reporter", "json", "--dialect", "sqlite"]));
+    assert_eq!(v["summary"]["violations"], 0, "{v}");
+    assert_eq!(v["summary"]["files_checked"], 6, "{v}"); // + catalog schema and query
+    write(
+        d,
+        "db/catalog/queries/catalog.sql",
+        "-- name: Tables :many\nSELECT name, nope FROM sqlite_master;\n",
+    );
+    let v = json(&run(d, &["--reporter", "json", "--dialect", "sqlite"]));
+    assert_eq!(rules(&v), ["sqlite-query-fails"], "{v}");
+
     // Explicit paths win over the config's sqlc.
     let o = run(
         d,
