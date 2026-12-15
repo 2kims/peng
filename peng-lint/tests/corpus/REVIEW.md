@@ -81,9 +81,10 @@ No double-quoted strings were found in the corpus. The rule is covered by unit t
 - `DROP TABLE IF EXISTS` of tables that may hold data (uptime-kuma
   `patch-maintenance-table2`) is still a drop.
 - A unique index over a column that an `UPDATE` in the same file fills in
-  depends on the value written. owncast's `provider = type` copies a column
-  whose values can repeat, so it stays reported. A value computed per row
-  (row numbers from a subquery), or a copy of a unique column, is not
-  reported (unit tests in `unique_index_on_existing_table`).
+  is checked by a probe on rows built to collide (see the rule's page).
+  owncast's `provider = type` copies a column whose values can repeat, and
+  its partial index is probed whole, so it stays reported. Row numbers
+  from a subquery, or a copy of a unique column, are not reported (unit
+  tests in `unique_index_on_existing_table`).
 - Old migrations are reported like new ones, as squawk does. A project lints
   only what changed with `--since`.

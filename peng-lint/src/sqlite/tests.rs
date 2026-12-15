@@ -1540,9 +1540,34 @@ fn unique_index_on_existing_table() {
     assert!(filled("n = 7"));
     assert!(filled("n = b"));
     assert!(filled("n = NULL"));
-    // Only some rows (the rest keep the shared default), or another column.
-    assert!(filled("n = id WHERE a IS NOT NULL"));
+    // Another column.
     assert!(filled("b = id"));
+    // Rows a WHERE skips keep the shared default; with the index on (a, n),
+    // rows whose a is NULL never conflict, so skipping only them is safe.
+    assert!(!filled("n = id WHERE a IS NOT NULL"));
+    assert!(filled("n = id WHERE b IS NOT NULL"));
+    assert!(filled("n = id WHERE a = 'x'"));
+    // Computed, yet repeating on old rows that share values: the probe rows
+    // are built to collide, so these are reported.
+    assert!(filled("n = length(b)"));
+    assert!(filled("n = id % 2"));
+    assert!(filled("n = coalesce(b, 0)"));
+    assert!(filled("n = (SELECT max(id) FROM t)"));
+    // Computed and distinct per row.
+    assert!(!filled("n = id * 10 + 1"));
+    assert!(!filled(
+        "n = (SELECT count(*) FROM t AS e WHERE e.rowid < t.rowid)"
+    ));
+    // A partial index is probed whole: its condition may hold on old rows.
+    assert!(has_r(
+        "ALTER TABLE t ADD COLUMN n TEXT NOT NULL DEFAULT '';\nUPDATE t SET n = a;\nCREATE UNIQUE INDEX t_n ON t (n, b) WHERE a = 'plugin';"
+    ));
+    // The table's CHECKs hold on the probe rows: defaults are kept.
+    assert!(!has(
+        "CREATE TABLE k (id INTEGER PRIMARY KEY, status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'done')));\n-- @next-file\nALTER TABLE k ADD COLUMN n INTEGER NOT NULL DEFAULT 0;\nUPDATE k SET n = (SELECT count(*) FROM k AS e WHERE e.id <= k.id);\nCREATE UNIQUE INDEX k_status_n ON k (status, n);",
+        &settings(),
+        R
+    ));
     // A copy of a column made unique by an index counts as unique.
     assert!(!has(
         "CREATE TABLE t (id INTEGER PRIMARY KEY, b TEXT);\nCREATE UNIQUE INDEX t_b ON t (b);\n-- @next-file\nALTER TABLE t ADD COLUMN n TEXT NOT NULL DEFAULT '';\nUPDATE t SET n = b;\nCREATE UNIQUE INDEX t_n ON t (n);",

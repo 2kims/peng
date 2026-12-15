@@ -385,9 +385,9 @@ struct FileLint<'a, 's> {
     /// For a DROP TABLE, whether replay has the table: dropping a table
     /// that does not exist (`IF EXISTS`) changes nothing.
     drop_target_exists: Option<bool>,
-    /// For a CREATE UNIQUE INDEX, the columns of its table whose values
-    /// cannot repeat, as replay has them.
-    unique_columns: Option<Vec<String>>,
+    /// For a CREATE UNIQUE INDEX over columns this file added, whether it
+    /// fails on rows the migration filled in itself (replay's probe).
+    unique_collides: Option<bool>,
 }
 
 /// Rules about changes that break running code or existing rows: none
@@ -486,7 +486,7 @@ impl<'a, 's> FileLint<'a, 's> {
             rename_targets,
             renamed_away,
             drop_target_exists: None,
-            unique_columns: None,
+            unique_collides: None,
             dropped: HashSet::new(),
             fk_off_by_directive,
             fk_off_by_pragma: false,
@@ -599,8 +599,8 @@ impl<'a, 's> FileLint<'a, 's> {
                 (Some(r), true) => statement_table(self.src, s).map(|t| r.table_exists(&t)),
                 _ => None,
             };
-            self.unique_columns = match (replay.as_ref(), created_index(self.src, s)) {
-                (Some(r), Some((table, true))) => Some(r.unique_columns(&table)),
+            self.unique_collides = match (replay.as_ref(), created_index(self.src, s)) {
+                (Some(r), Some((table, true))) => self.probe_unique_index(r, s, &table),
                 _ => None,
             };
             self.check_tokens(s);
@@ -1232,6 +1232,71 @@ impl<'a, 's> FileLint<'a, 's> {
         }
     }
 
+    /// The columns this file adds to `table` before statement `s`: each
+    /// name and its definition.
+    fn added_columns(&self, s: &Statement, table: &str) -> Vec<(String, Vec<Token>)> {
+        let src = self.src;
+        self.lexed
+            .statements
+            .iter()
+            .filter(|l| l.start < s.start)
+            .filter_map(|l| {
+                let a = alter_table(src, l)?;
+                let AlterOp::AddColumn { def_at } = a.op else {
+                    return None;
+                };
+                if !a.table.eq_ignore_ascii_case(table) {
+                    return None;
+                }
+                let name = l.toks.get(def_at)?.name(src)?;
+                Some((name, l.toks[def_at..].to_vec()))
+            })
+            .collect()
+    }
+
+    /// Replay's probe for a CREATE UNIQUE INDEX over columns this file
+    /// added: the file's UPDATEs of the table before it, run on rows built
+    /// to collide. `None` when no indexed column was added here.
+    fn probe_unique_index(&self, r: &Replay, s: &Statement, table: &str) -> Option<bool> {
+        let src = self.src;
+        let added: Vec<String> = self
+            .added_columns(s, table)
+            .into_iter()
+            .map(|(n, _)| n.to_lowercase())
+            .collect();
+        if added.is_empty() {
+            return None;
+        }
+        let updates: Vec<&str> = self
+            .lexed
+            .statements
+            .iter()
+            .filter(|l| l.start < s.start)
+            .filter(|l| {
+                queries::write_target(src, &l.toks)
+                    .is_some_and(|(verb, t, _)| verb == "updates" && t.eq_ignore_ascii_case(table))
+            })
+            .map(|l| &src[l.start..l.end])
+            .collect();
+        // A partial index is probed whole: its condition may hold on old
+        // rows the probe's made-up values never match, and if the whole
+        // index cannot fail, neither can a part of it.
+        let on = s.toks.iter().position(|t| t.is_kw(src, "ON"))?;
+        let mut depth = 0usize;
+        let mut end = s.end;
+        for t in &s.toks[on..] {
+            if t.is_punct(src, "(") {
+                depth += 1;
+            } else if t.is_punct(src, ")") {
+                depth = depth.saturating_sub(1);
+            } else if depth == 0 && t.is_kw(src, "WHERE") {
+                end = t.start;
+                break;
+            }
+        }
+        r.unique_index_collides(table, &added, &updates, &src[s.start..end])
+    }
+
     /// Whether `table` (lower-cased) is one this file rebuilds: dropped and
     /// replaced by a renamed copy, or renamed away and created again.
     fn rebuilt(&self, table: &str) -> bool {
@@ -1254,59 +1319,18 @@ impl<'a, 's> FileLint<'a, 's> {
             return;
         };
         let head = &s.toks[..(on + 2).min(s.toks.len())];
-        // A column added earlier in this file holds, in every existing row,
-        // what the migration wrote: NULL with no default (NULLs never
-        // conflict in a unique index), or what an UPDATE of every row set
-        // before the index. That UPDATE's value decides: a constant or a
-        // copy of a column whose values can repeat is reported; a copy of a
-        // unique column, or a value computed per row (a subquery, a
-        // function, arithmetic), is the migration making the values.
-        let filled_here = |col: &str| {
-            let added = self.lexed.statements.iter().find_map(|l| {
-                if l.start >= s.start {
-                    return None;
-                }
-                let a = alter_table(src, l)?;
-                let AlterOp::AddColumn { def_at } = a.op else {
-                    return None;
-                };
-                let named = l
-                    .toks
-                    .get(def_at)
-                    .and_then(|t| t.name(src))
-                    .is_some_and(|n| n.eq_ignore_ascii_case(col));
-                (a.table.eq_ignore_ascii_case(&table) && named).then(|| (l, &l.toks[def_at..]))
-            });
-            let Some((added, def)) = added else {
-                return false;
-            };
-            let no_default = def
-                .iter()
-                .position(|t| t.is_kw(src, "DEFAULT"))
-                .is_none_or(|d| def.get(d + 1).is_some_and(|t| t.is_kw(src, "NULL")));
-            if no_default {
-                return true;
-            }
-            // The last UPDATE of every row that sets the column.
-            let value = self
-                .lexed
-                .statements
-                .iter()
-                .filter(|l| l.start > added.start && l.start < s.start)
-                .filter(|l| {
-                    queries::write_target(src, &l.toks).is_some_and(|(verb, t, has_where)| {
-                        verb == "updates" && !has_where && t.eq_ignore_ascii_case(&table)
-                    })
-                })
-                .filter_map(|l| assigned_value(src, &l.toks, col))
-                .next_back();
-            value.is_some_and(|v| match value_kind(src, v) {
-                ValueKind::Constant => false,
-                ValueKind::Copy(c) => self
-                    .unique_columns
-                    .as_ref()
-                    .is_some_and(|u| u.contains(&c.to_lowercase())),
-                ValueKind::Computed => true,
+        // A column added earlier in this file holds what the migration wrote
+        // in every existing row. Replay's probe runs the migration's own
+        // UPDATEs and the index on rows built to collide: if the index still
+        // builds, old data cannot make it fail. Without replay: a column added
+        // with no default is NULL in every row, and NULLs never conflict.
+        let null_in_old_rows = |col: &str| {
+            self.added_columns(s, &table).iter().any(|(name, def)| {
+                name.eq_ignore_ascii_case(col)
+                    && def
+                        .iter()
+                        .position(|t| t.is_kw(src, "DEFAULT"))
+                        .is_none_or(|d| def.get(d + 1).is_some_and(|t| t.is_kw(src, "NULL")))
             })
         };
         let indexed: Vec<String> = match s.toks.get(on + 2) {
@@ -1323,7 +1347,16 @@ impl<'a, 's> FileLint<'a, 's> {
                 .collect(),
             _ => Vec::new(),
         };
-        if unique && !indexed.iter().any(|c| filled_here(c)) {
+        let added = self.added_columns(s, &table);
+        let any_added = indexed
+            .iter()
+            .any(|c| added.iter().any(|(n, _)| n.eq_ignore_ascii_case(c)));
+        let filled_safely = any_added
+            && match self.unique_collides {
+                Some(collides) => !collides,
+                None => indexed.iter().any(|c| null_in_old_rows(c)),
+            };
+        if unique && !filled_safely {
             self.warn_at(
                 "sqlite-unique-index-on-existing-table",
                 head,
@@ -1949,83 +1982,6 @@ fn created_table(src: &str, s: &Statement) -> Option<String> {
         i += 3;
     }
     qualified_name(src, &s.toks, i).map(|(t, _)| t)
-}
-
-/// The value an UPDATE's SET clause assigns to `col` (`col = value`; a
-/// row-value assignment `(a, b) = …` is not read).
-fn assigned_value<'t>(src: &str, toks: &'t [Token], col: &str) -> Option<&'t [Token]> {
-    let set = toks.iter().position(|t| t.is_kw(src, "SET"))?;
-    let mut depth = 0usize;
-    let mut start: Option<usize> = None;
-    for (i, t) in toks.iter().enumerate().skip(set + 1) {
-        if t.is_punct(src, "(") {
-            depth += 1;
-        } else if t.is_punct(src, ")") {
-            depth = depth.saturating_sub(1);
-        } else if depth == 0 {
-            let end_of_value = t.is_punct(src, ",")
-                || ["WHERE", "FROM", "RETURNING"]
-                    .iter()
-                    .any(|k| t.is_kw(src, k));
-            if end_of_value {
-                if let Some(a) = start {
-                    return Some(&toks[a..i]);
-                }
-                if !t.is_punct(src, ",") {
-                    return None;
-                }
-            } else if start.is_none()
-                && t.name(src).is_some_and(|n| n.eq_ignore_ascii_case(col))
-                && toks.get(i + 1).is_some_and(|n| n.is_punct(src, "="))
-                && toks
-                    .get(i.wrapping_sub(1))
-                    .is_some_and(|p| p.is_kw(src, "SET") || p.is_punct(src, ","))
-            {
-                start = Some(i + 2);
-            }
-        }
-    }
-    start.map(|a| &toks[a..])
-}
-
-enum ValueKind {
-    /// The same in every row: literals, NULL, CURRENT_TIMESTAMP, ….
-    Constant,
-    /// A copy of one column (`col`, `t.col`).
-    Copy(String),
-    /// Anything else: computed per row.
-    Computed,
-}
-
-fn value_kind(src: &str, v: &[Token]) -> ValueKind {
-    let constant_word = |t: &Token| {
-        [
-            "NULL",
-            "TRUE",
-            "FALSE",
-            "CURRENT_DATE",
-            "CURRENT_TIME",
-            "CURRENT_TIMESTAMP",
-        ]
-        .iter()
-        .any(|k| t.is_kw(src, k))
-    };
-    match v {
-        [c] if matches!(c.kind, Kind::Word | Kind::QuotedIdent) && !constant_word(c) => {
-            ValueKind::Copy(c.name(src).unwrap_or_default())
-        }
-        [_, dot, c] if dot.is_punct(src, ".") => ValueKind::Copy(c.name(src).unwrap_or_default()),
-        _ if v.iter().all(|t| match t.kind {
-            Kind::String | Kind::Number | Kind::Blob => true,
-            Kind::Punct => !t.is_punct(src, "("),
-            Kind::Word => constant_word(t),
-            _ => false,
-        }) =>
-        {
-            ValueKind::Constant
-        }
-        _ => ValueKind::Computed,
-    }
 }
 
 /// The table a `CREATE [UNIQUE] INDEX` builds an index on, and whether

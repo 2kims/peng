@@ -461,38 +461,191 @@ impl Replay {
         out
     }
 
-    /// The lower-cased columns of `table` whose values cannot repeat: the
-    /// rowid's names, a single-column primary key, and the column of each
-    /// single-column unique index that is not partial.
-    pub fn unique_columns(&self, table: &str) -> Vec<String> {
+    /// Whether `index_sql`, a CREATE UNIQUE INDEX on `table`, can fail on
+    /// rows the migration filled in itself. Inside a savepoint that is rolled
+    /// back, it inserts pairs of rows built to collide: equal in every column
+    /// but the ones a unique key forces apart, with no NULLs, with each
+    /// nullable column NULL on its own, and with all of them NULL, so a WHERE
+    /// that skips NULLs leaves a pair behind. Columns in
+    /// `added` (the migration added them) are left to their defaults. Then it
+    /// runs the migration's `updates` and the index: `Some(true)` if the index
+    /// fails on duplicates, `Some(false)` if it builds, `None` if the rows or
+    /// the updates could not run.
+    pub fn unique_index_collides(
+        &self,
+        table: &str,
+        added: &[String],
+        updates: &[&str],
+        index_sql: &str,
+    ) -> Option<bool> {
         self.ticks.store(0, Ordering::Relaxed);
-        let list = |sql: &str, arg: &str| -> Vec<String> {
-            let Ok(mut st) = self.conn.prepare(sql) else {
-                return Vec::new();
-            };
-            st.query_map([arg], |r| r.get::<_, Option<String>>(0))
-                .map(|rows| {
-                    rows.filter_map(Result::ok)
-                        .flatten()
-                        .map(|s| s.to_lowercase())
-                        .collect()
-                })
-                .unwrap_or_default()
+        // name, declared type, NOT NULL, primary-key position, has a default.
+        type Col = (String, String, bool, i64, bool);
+        let cols: Vec<Col> = {
+            let mut st = self
+                .conn
+                .prepare(
+                    "SELECT name, type, \"notnull\", pk, dflt_value IS NOT NULL FROM pragma_table_xinfo(?1) WHERE hidden = 0 ORDER BY cid",
+                )
+                .ok()?;
+            st.query_map([table], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, i64>(2)? != 0,
+                    r.get(3)?,
+                    r.get::<_, i64>(4)? != 0,
+                ))
+            })
+            .ok()?
+            .collect::<Result<_, _>>()
+            .ok()?
         };
-        let mut out: Vec<String> = ["rowid", "oid", "_rowid_"].map(String::from).to_vec();
-        let pk = list("SELECT name FROM pragma_table_info(?1) WHERE pk > 0", table);
-        if let [one] = pk.as_slice() {
-            out.push(one.clone());
-        }
-        for index in list(
-            "SELECT name FROM pragma_index_list(?1) WHERE \"unique\" = 1 AND partial = 0",
-            table,
-        ) {
-            if let [one] = list("SELECT name FROM pragma_index_info(?1)", &index).as_slice() {
-                out.push(one.clone());
+        let lower = |s: &str| s.to_lowercase();
+        let given: Vec<&Col> = cols
+            .iter()
+            .filter(|c| !added.contains(&lower(&c.0)))
+            .collect();
+        // The columns each unique key (the primary key, unique indexes) is
+        // kept apart by: one per key, preferring one the updates do not name,
+        // so that copying it does not make the probe rows unique.
+        let mentioned = |c: &str| {
+            updates.iter().any(|u| {
+                super::lex::tokens(u)
+                    .iter()
+                    .any(|t| t.name(u).is_some_and(|n| n.eq_ignore_ascii_case(c)))
+            })
+        };
+        let mut keys: Vec<Vec<String>> = Vec::new();
+        let mut pk: Vec<(i64, String)> = cols
+            .iter()
+            .filter(|c| c.3 > 0)
+            .map(|c| (c.3, c.0.clone()))
+            .collect();
+        pk.sort();
+        keys.push(pk.into_iter().map(|(_, n)| n).collect());
+        {
+            let mut st = self
+                .conn
+                .prepare("SELECT name FROM pragma_index_list(?1) WHERE \"unique\" = 1")
+                .ok()?;
+            let names: Vec<String> = st
+                .query_map([table], |r| r.get(0))
+                .ok()?
+                .collect::<Result<_, _>>()
+                .ok()?;
+            for name in names {
+                let mut st = self
+                    .conn
+                    .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
+                    .ok()?;
+                let key: Vec<Option<String>> = st
+                    .query_map([&name], |r| r.get(0))
+                    .ok()?
+                    .collect::<Result<_, _>>()
+                    .ok()?;
+                keys.push(key.into_iter().flatten().collect());
             }
         }
-        out
+        let mut apart: Vec<String> = Vec::new();
+        for key in keys.iter().filter(|k| !k.is_empty()) {
+            if key.iter().any(|k| apart.contains(&lower(k))) {
+                continue;
+            }
+            let pick = key
+                .iter()
+                .rev()
+                .find(|k| !mentioned(k))
+                .unwrap_or(&key[key.len() - 1]);
+            apart.push(lower(pick));
+        }
+        let value = |ty: &str, row: usize, distinct: bool| -> String {
+            let n = if distinct { row + 1 } else { 1 };
+            let ty = ty.to_ascii_uppercase();
+            if ty.contains("INT") {
+                n.to_string()
+            } else if ty.contains("CHAR")
+                || ty.contains("CLOB")
+                || ty.contains("TEXT")
+                || ty.is_empty()
+                || ty == "ANY"
+            {
+                format!("'v{n}'")
+            } else if ty.contains("BLOB") {
+                format!("x'{n:02x}'")
+            } else if ty.contains("REAL") || ty.contains("FLOA") || ty.contains("DOUB") {
+                format!("{n}.5")
+            } else {
+                n.to_string()
+            }
+        };
+        // Pairs of equal rows: nothing NULL, then each nullable column NULL on
+        // its own, then all of them NULL. A WHERE that skips NULLs in any
+        // column leaves a pair at the shared default.
+        let nullable: Vec<&str> = given
+            .iter()
+            .filter(|c| !c.2 && c.3 == 0 && !apart.contains(&lower(&c.0)))
+            .map(|c| c.0.as_str())
+            .take(16)
+            .collect();
+        let mut variants: Vec<Vec<&str>> = vec![Vec::new()];
+        variants.extend(nullable.iter().map(|c| vec![*c]));
+        if nullable.len() > 1 {
+            variants.push(nullable.clone());
+        }
+        let mut sql = String::from("SAVEPOINT peng_lint_probe;");
+        for (row, nulls) in variants.iter().flat_map(|v| [v, v]).enumerate() {
+            // A column with a default keeps it (it meets the table's own
+            // CHECKs); the others get a made-up value, equal across the pair.
+            let mut names = Vec::new();
+            let mut values = Vec::new();
+            for c in &given {
+                let distinct = apart.contains(&lower(&c.0));
+                let v = if nulls.contains(&c.0.as_str()) {
+                    "NULL".to_owned()
+                } else if c.4 && !distinct {
+                    continue;
+                } else {
+                    value(&c.1, row, distinct)
+                };
+                names.push(quote(&c.0));
+                values.push(v);
+            }
+            if names.is_empty() {
+                sql.push_str(&format!("INSERT INTO {} DEFAULT VALUES;", quote(table)));
+            } else {
+                sql.push_str(&format!(
+                    "INSERT INTO {} ({}) VALUES ({});",
+                    quote(table),
+                    names.join(", "),
+                    values.join(", ")
+                ));
+            }
+        }
+        let rollback = || {
+            let _ = self
+                .conn
+                .execute_batch("ROLLBACK TO peng_lint_probe; RELEASE peng_lint_probe");
+        };
+        if self.conn.execute_batch(&sql).is_err() {
+            rollback();
+            return None;
+        }
+        for u in updates {
+            self.ticks.store(0, Ordering::Relaxed);
+            if self.conn.execute_batch(u).is_err() {
+                rollback();
+                return None;
+            }
+        }
+        self.ticks.store(0, Ordering::Relaxed);
+        let result = match self.conn.execute_batch(index_sql) {
+            Ok(()) => Some(false),
+            Err(e) if e.to_string().contains("UNIQUE constraint failed") => Some(true),
+            Err(_) => None,
+        };
+        rollback();
+        result
     }
 
     /// Whether a foreign key to `parent(to)` can be checked: SQLite's own

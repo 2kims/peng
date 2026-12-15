@@ -143,6 +143,12 @@ cannot see them. Two checks ask SQLite directly:
   error points at the word. It is rewritten as a string, and the statement
   is prepared again until it passes. Nothing runs.
 
+- **Unique indexes over columns the migration fills in**: inside a
+  savepoint, replay inserts pairs of rows built to collide (equal except
+  where a unique key forces them apart, with NULL variants per nullable
+  column). It runs the file's UPDATEs of the table, then the index without
+  its WHERE. If the index builds, old rows cannot make it fail.
+
 Rules that depend on the data in production (`sqlite-unique-index-on-existing-table`,
 `sqlite-add-column-not-null-without-default`) are token rules, because replay's tables
 are empty.

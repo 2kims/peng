@@ -10,11 +10,9 @@ It is not reported:
 
 - on a table that has never shipped: created earlier in the same file, or, with `--since`, in a migration new in the change (see [Tables and columns that have never shipped](../../lint.md#tables-and-columns-that-have-never-shipped));
 - in a table rebuild, which recreates the old table's indexes;
-- when an indexed column was added earlier in the same file, and the migration itself decides what every existing row holds there:
-  - with no default, every row is NULL, and NULLs never conflict in a unique index;
-  - an `UPDATE` of every row (no `WHERE`) before the index sets it to a value computed per row (a subquery, a function, arithmetic), or to a copy of a column whose values cannot repeat (the rowid, a single-column primary key, or a column with its own unique index).
+- when an indexed column was added earlier in the same file, and the migration's own values cannot collide, whatever the old rows hold. peng-lint tests this on the replayed schema, inside a savepoint it rolls back. It inserts pairs of rows built to collide: equal in every column except the ones a unique key forces apart. One pair has no NULLs, one pair per nullable column has only that column NULL, and one pair has all of them NULL. Columns with a default keep it, so the table's CHECKs hold. Then it runs the file's `UPDATE`s of the table, and the index without its `WHERE`. If the index builds, the old data cannot make it fail.
 
-  It is still reported when the column keeps its default, which every existing row shares. It is also reported when the `UPDATE` writes a constant or copies a column whose values can repeat, or when it has a `WHERE`, which leaves the other rows at the default. A computed value can still repeat (`lower(name)`, say); peng-lint trusts that the migration computed it for this index.
+  So a column added with no default (NULL in every row) passes. So do row numbers from a subquery, `random()`, and a copy of a unique column. A constant, a copy of a column that can repeat, `length(name)` or `id % 2` fail and are reported, and so does an `UPDATE … WHERE` that leaves rows at the shared default. Without replay (`--no-replay`), only the no-default case is recognized. If the probe rows cannot be inserted (a CHECK that a made-up value breaks, say), the index is reported.
 
 ## Example
 
