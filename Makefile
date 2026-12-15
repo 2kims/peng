@@ -1,5 +1,5 @@
-.PHONY: build build-peng build-tui build-dot install install-peng install-tui install-dot \
-        test test-integration test-viz lint lint-viz fmt fmt-viz \
+.PHONY: build build-peng build-tui build-lint build-dot install install-peng install-tui install-lint install-dot \
+        test test-integration test-viz test-peng-lint lint lint-viz lint-peng-lint fmt fmt-viz \
         release-check tidy generate clean
 
 # Auto-detect install dir: check known locations for an existing `peng`
@@ -12,13 +12,18 @@ _LIVE_DIR   := $(firstword $(foreach d,$(_CANDIDATES),$(if $(wildcard $(d)/peng)
 BINDIR      ?= $(if $(_LIVE_DIR),$(_LIVE_DIR),/usr/local/bin)
 CARGO       ?= cargo
 
-build: build-peng build-tui
+build: build-peng build-tui build-lint
 
 build-peng:
 	go build -o bin/peng ./cmd/peng
 
 build-tui:
 	cd peng-tui && $(CARGO) build --release
+
+# peng-lint, the migration linter (peng-lint/, its own toolchain pin).
+# `peng lint` finds it next to peng, like peng-tui.
+build-lint:
+	cd peng-lint && $(CARGO) build --release
 
 # Static graphviz `dot` for Diagram mode. Slow (2-5 min) — only run
 # when you actually want the bundle. Output: dist-dot/<host>/dot.
@@ -29,7 +34,7 @@ build-dot:
 # `make install` ships both binaries — they're a bundle. peng's
 # sibling-binary lookup expects peng-tui next to peng, so they
 # MUST land in the same directory.
-install: install-peng install-tui
+install: install-peng install-tui install-lint
 
 install-peng: build-peng
 	install -d $(BINDIR)
@@ -38,6 +43,10 @@ install-peng: build-peng
 install-tui: build-tui
 	install -d $(BINDIR)
 	install peng-tui/target/release/peng-tui $(BINDIR)/peng-tui
+
+install-lint: build-lint
+	install -d $(BINDIR)
+	install peng-lint/target/release/peng-lint $(BINDIR)/peng-lint
 
 # Drops the bundled dot next to peng-tui; sibling-binary lookup will
 # pick it up over anything on PATH. Run `make build-dot` first.
@@ -57,11 +66,17 @@ test-integration:
 test-viz:
 	cd peng-tui && $(CARGO) test
 
+test-peng-lint:
+	cd peng-lint && $(CARGO) test
+
 lint:
 	golangci-lint run
 
 lint-viz:
 	cd peng-tui && $(CARGO) fmt --check && $(CARGO) clippy --all-targets -- -D warnings
+
+lint-peng-lint:
+	cd peng-lint && $(CARGO) fmt --check && $(CARGO) clippy --all-targets -- -D warnings
 
 release-check:
 	docker run --rm -v $(CURDIR):/work -w /work goreleaser/goreleaser:v2.16.0 check
@@ -79,5 +94,6 @@ generate:
 	sqlc generate
 
 clean:
-	rm -rf bin/ coverage.* dist-tui/ dist-dot/ build/
+	rm -rf bin/ coverage.* dist-tui/ dist-lint/ dist-dot/ build/
 	cd peng-tui && $(CARGO) clean
+	cd peng-lint && $(CARGO) clean

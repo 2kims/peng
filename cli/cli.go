@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"runtime/debug"
@@ -43,6 +44,10 @@ func Run() {
 	args, env := extractEnvFlag(os.Args[1:], os.Getenv(EnvVar))
 	loadDotenvFiles(env)
 	if err := Dispatch(context.Background(), args); err != nil {
+		var exit *ExitCodeError
+		if errors.As(err, &exit) {
+			os.Exit(exit.Code)
+		}
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
 	}
@@ -95,6 +100,8 @@ func Dispatch(ctx context.Context, args []string) error {
 		return runWatch(ctx, rest)
 	case "validate":
 		return runValidate(ctx, rest)
+	case "lint":
+		return runLint(ctx, rest)
 	case "query":
 		return runQuery(ctx, rest)
 	case "tui":
@@ -133,6 +140,7 @@ Commands:
   query list           List available named queries in .peng/queries/
   query <name>         Run a named query (pass @params as --param=value flags)
   tui                  Launch the interactive TUI (peng-tui if installed, else ASCII)
+  lint [paths]         Lint migrations before they run (peng-lint; see docs/lint.md)
   seed create <name>   Scaffold a new seed (--go for a Go seed; default SQL)
   seed apply <name>    Run a discovered seed (use --force to re-run)
   seed apply --all     Run every discovered seed

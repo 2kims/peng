@@ -1,0 +1,116 @@
+# Real-world corpus: public projects with SQLite migrations or sqlc
+# queries, pinned to a commit. tests/corpus.rs clones each one (nothing is
+# vendored), runs peng-lint as configured, and compares the findings with
+# expected/<name>.txt. Every finding there has been reviewed by hand; see
+# REVIEW.md. Each run describes how the project's migration tool runs its
+# files (transactions, foreign keys), as the project's own .peng-lint.toml
+# would.
+#
+#   PENG_LINT_CORPUS=<cache dir> cargo test --test corpus
+#   PENG_LINT_CORPUS_BLESS=1 …   rewrites expected/ after a reviewed change
+#
+# `oracle` lists the SQLite files (directories or globs) the grammar oracle
+# also reads (src/sqlite/oracle_tests.rs, through PENG_LINT_ORACLE_SQL), with
+# the directory of every sqlc config the corpus runs.
+
+[[project]]
+name = "sqlc"
+repo = "https://github.com/sqlc-dev/sqlc"
+rev = "2f3020603c46f727de05b307e148e4b2e40e7d1a"
+license = "MIT"
+# Every SQLite sqlc config in sqlc's own end-to-end tests and examples,
+# except the ones that expect sqlc to fail (they have a stderr file).
+sqlc_configs = ["internal/endtoend/testdata", "examples"]
+
+[[project]]
+name = "atuin"
+repo = "https://github.com/atuinsh/atuin"
+rev = "95ef5b3072731a4da210f8b6d96ae249f715f6ac"
+license = "MIT"
+# sqlx: each file in a transaction (unless -- no-transaction), foreign keys on.
+runs = [
+  ["--dialect", "sqlite", "--assume-in-transaction", "crates/atuin-client/migrations"],
+  ["--dialect", "sqlite", "--assume-in-transaction", "crates/atuin-server/src/db/sqlite/migrations"],
+  ["--dialect", "sqlite", "--assume-in-transaction", "crates/atuin-client/src/ai_session/migrations"],
+  ["--dialect", "sqlite", "--assume-in-transaction", "crates/atuin-scripts/migrations"],
+  ["--dialect", "sqlite", "--assume-in-transaction", "crates/atuin-octavo/migrations"],
+]
+oracle = [
+  "crates/atuin-client/migrations",
+  "crates/atuin-server/src/db/sqlite/migrations",
+  "crates/atuin-client/src/ai_session/migrations",
+  "crates/atuin-scripts/migrations",
+  "crates/atuin-octavo/migrations",
+]
+
+[[project]]
+name = "vaultwarden"
+repo = "https://github.com/dani-garcia/vaultwarden"
+rev = "d181d2a2c5dcf0cb705194266463c32cd6fd56ee"
+license = "AGPL-3.0"
+# Diesel: each migration in a transaction; src/db/mod.rs turns foreign keys
+# off on the connection before running them.
+config = '''
+dialect = "sqlite"
+assume_in_transaction = true
+foreign_keys = "off"
+'''
+runs = [["migrations/sqlite"]]
+oracle = ["migrations/sqlite"]
+
+[[project]]
+name = "memos"
+repo = "https://github.com/usememos/memos"
+rev = "e384871d9250f61ec061bf9369399d9b97b339b2"
+license = "MIT"
+# LATEST.sql is the schema of a new database; the versioned files upgrade an
+# existing one from an older release, so they are linted from their tokens.
+runs = [
+  ["--dialect", "sqlite", "store/migration/sqlite/LATEST.sql"],
+  ["--dialect", "sqlite", "--assume-in-transaction", "--no-replay", "--exclude-path", "store/migration/sqlite/LATEST.sql", "store/migration/sqlite"],
+]
+oracle = ["store/migration/sqlite"]
+
+[[project]]
+name = "shiori"
+repo = "https://github.com/go-shiori/shiori"
+rev = "aebb4021a56048eed4c8feb325399be5f46e5470"
+license = "MIT"
+# golang-migrate: each file in a transaction; internal/database/sqlite.go
+# turns foreign keys on.
+runs = [["--dialect", "sqlite", "--assume-in-transaction", "internal/database/migrations/sqlite"]]
+oracle = ["internal/database/migrations/sqlite"]
+
+[[project]]
+name = "owncast"
+repo = "https://github.com/owncast/owncast"
+rev = "c0c4689007dfe879712a1f39a335cc84cc0f388a"
+license = "MIT"
+# goose files (Up and Down sections), each in a transaction.
+runs = [["--dialect", "sqlite", "--assume-in-transaction", "persistence/migrations"]]
+oracle = ["persistence/migrations", "db"]
+
+[[project]]
+name = "soft-serve"
+repo = "https://github.com/charmbracelet/soft-serve"
+rev = "e87b6c01725c8f5fc3632dfc7e01c1d3f4573840"
+license = "MIT"
+runs = [["--dialect", "sqlite", "--assume-in-transaction", "--exclude-path", "*postgres*", "pkg/db/migrate"]]
+oracle = ["pkg/db/migrate/*_sqlite.*.sql"]
+
+[[project]]
+name = "pocket-id"
+repo = "https://github.com/pocket-id/pocket-id"
+rev = "10211186e9b22e9a1ef112e3f2bc43371ce48b20"
+license = "BSD-2-Clause"
+runs = [["--dialect", "sqlite", "--assume-in-transaction", "backend/resources/migrations/sqlite"]]
+oracle = ["backend/resources/migrations/sqlite"]
+
+[[project]]
+name = "uptime-kuma"
+repo = "https://github.com/louislam/uptime-kuma"
+rev = "43ee942d84296e34a64399821987b7abe77d9356"
+license = "MIT"
+# Patch files applied in an order set in code, not by name: tokens only.
+runs = [["--dialect", "sqlite", "--no-replay", "db/old_migrations"]]
+oracle = ["db/old_migrations"]

@@ -14,6 +14,40 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
 
 ### Added
 
+- **peng-lint**, a migration linter for Postgres and SQLite
+  ([docs/lint.md](docs/lint.md)), shipped next to `peng` and run as
+  `peng-lint` or `peng lint`. Run it in CI or before a commit.
+  - Postgres: squawk's rules, from squawk's own linter (squawk-linter
+    2.75.0, Apache-2.0 OR MIT), so findings, `.squawk.toml` and
+    `-- squawk-ignore` comments match squawk's.
+  - SQLite: peng-lint's own rules, checked against a replay of the
+    migrations on a scratch database built like peng's (SQLite 3.54.1):
+    statements that fail, `ADD COLUMN` that fails on tables with rows,
+    table rebuilds that cascade-delete with foreign keys on, statements
+    that fail inside a transaction, misleading type affinities, bound
+    parameters, and syntax newer than a configured SQLite version. Checked
+    against the final schema: foreign keys with no index on their child
+    columns, and foreign keys SQLite cannot enforce (a parent key that is
+    not unique, or a missing parent table). Also primary keys that accept
+    NULL, double-quoted strings, and unique indexes on tables that already
+    have rows. Opt-in: index builds and backfills on shipped tables.
+    Breaking-change rules skip tables and columns that never shipped. Safe
+    fixes are applied with `--fix`, only to migrations new in the change.
+  - peng projects: the dialect and migrations directory come from
+    peng.yaml, every file is linted as running in a transaction, and
+    peng-* rules check file names and pairs, empty up files, forward-only
+    down files that `peng down` would run, `-- peng:` directives, and
+    everything peng's validator refuses (with the engine's own code).
+    The index rules' advice no longer suggests `CONCURRENTLY`, which
+    cannot run in peng's transaction, and `CONCURRENTLY` itself is flagged.
+  - sqlc projects: `--sqlc sqlc.yaml` lints each entry's schema in its
+    dialect and prepares every SQLite query against the schema the
+    migrations build (`sqlite-query-fails`), so a migration that breaks a
+    query is caught before the app runs it. `foreign_keys_off_directive`
+    names a migration tool's own "foreign keys off" first line.
+  - `--since <ref>` lints only changed files; reporters for terminals,
+    gcc, JSON, GitHub annotations, GitLab Code Quality and SARIF; a GitHub
+    Action (`uses: 2kims/peng/peng-lint@<tag>`).
 - Docs: [running peng as an install or upgrade step](docs/install-time.md) (#14). Every release note now names the bundled SQLite version (#16).
 - **SQLite support** ([docs/sqlite.md](docs/sqlite.md)). Set
   `dialect: sqlite` (or run `peng init --dialect=sqlite`) and point

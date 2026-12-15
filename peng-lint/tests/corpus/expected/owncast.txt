@@ -1,0 +1,6 @@
+# peng-lint findings on owncast at c0c4689007df, reviewed in tests/corpus/REVIEW.md.
+persistence/migrations/00001_init.sql:138 sqlite-foreign-key-without-index
+persistence/migrations/00001_init.sql:60 sqlite-foreign-key-without-index
+persistence/migrations/00003_directory_follower.sql:9 renaming-column
+persistence/migrations/00004_linked_identities.sql:23 renaming-column
+persistence/migrations/00004_linked_identities.sql:46 sqlite-unique-index-on-existing-table

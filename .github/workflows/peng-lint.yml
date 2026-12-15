@@ -1,0 +1,176 @@
+name: peng-lint
+
+# peng-lint is its own Cargo project (peng-lint/), with its own toolchain
+# pin; see docs/lint-design.md.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'peng-lint/**'
+      - '.github/workflows/peng-lint.yml'
+      # peng-lint uses the engine's validator (rs/peng-core, which takes
+      # its package settings from rs/Cargo.toml), is tested against its
+      # corpus, must build SQLite as the engine does (the flags and the
+      # rusqlite version in rs/Cargo.lock), and checks its rule docs.
+      - 'rs/peng-core/**'
+      - 'rs/Cargo.toml'
+      - 'rs/.cargo/config.toml'
+      - 'rs/Cargo.lock'
+      - 'corpus/vectors/validator/**'
+      - 'docs/lint.md'
+      - 'docs/lint/rules/**'
+  pull_request:
+    paths:
+      - 'peng-lint/**'
+      - '.github/workflows/peng-lint.yml'
+      # peng-lint uses the engine's validator (rs/peng-core, which takes
+      # its package settings from rs/Cargo.toml), is tested against its
+      # corpus, must build SQLite as the engine does (the flags and the
+      # rusqlite version in rs/Cargo.lock), and checks its rule docs.
+      - 'rs/peng-core/**'
+      - 'rs/Cargo.toml'
+      - 'rs/.cargo/config.toml'
+      - 'rs/Cargo.lock'
+      - 'corpus/vectors/validator/**'
+      - 'docs/lint.md'
+      - 'docs/lint/rules/**'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: peng-lint
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (pinned by peng-lint/rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: peng-lint
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # The differential test compares every Postgres finding with the
+      # squawk CLI of the version pinned in Cargo.toml, so a Renovate bump
+      # of squawk-linter brings the matching CLI with it.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Install squawk at the pinned version
+        run: |
+          v=$(sed -n 's/^squawk-linter = "=\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$v"
+          npm install -g "squawk-cli@$v"
+          squawk --version | grep -F "$v"
+      - name: Test (squawk differential required)
+        env:
+          PENG_LINT_REQUIRE_SQUAWK: '1'
+        run: cargo test --locked
+
+  # Public projects pinned in tests/corpus/projects.toml: every finding was
+  # reviewed by hand (tests/corpus/REVIEW.md), so any change in what
+  # peng-lint reports there fails here until it is reviewed and blessed.
+  # The grammar oracle then reads the same SQLite files.
+  corpus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (pinned by peng-lint/rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: peng-lint
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/corpus
+          key: peng-lint-corpus-${{ hashFiles('peng-lint/tests/corpus/projects.toml') }}
+      - name: Real-world corpus
+        env:
+          PENG_LINT_CORPUS: ${{ runner.temp }}/corpus
+        run: cargo test --locked --test corpus -- --nocapture
+      - name: Grammar oracle over the corpus
+        run: |
+          PENG_LINT_ORACLE_SQL="$(cat "$RUNNER_TEMP/corpus/oracle-dirs")" \
+            cargo test --locked --bin peng-lint oracle -- --nocapture
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,    target: x86_64-unknown-linux-gnu,  test: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, test: true }
+          - { os: macos-latest,     target: aarch64-apple-darwin,      test: true }
+          - { os: macos-latest,     target: x86_64-apple-darwin,       test: false }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    test: true }
+          - { os: windows-11-arm,   target: aarch64-pc-windows-msvc,   test: true }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (pinned by peng-lint/rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: peng-lint
+          key: ${{ matrix.target }}
+      # Native targets run the whole suite (paths, --since and stdin behave
+      # differently on Windows); the differential test skips without squawk.
+      - if: matrix.test
+        run: cargo test --locked
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Size
+        run: |
+          bin=target/${{ matrix.target }}/release/peng-lint
+          [ -f "$bin.exe" ] && bin=$bin.exe
+          size=$(wc -c < "$bin" | tr -d ' ')
+          echo "peng-lint ${{ matrix.target }}: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The GitHub Action (peng-lint/action.yml), run from this checkout with a
+  # freshly built binary: findings fail the step, a clean run passes.
+  action:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (pinned by peng-lint/rust-toolchain.toml)
+        working-directory: peng-lint
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: peng-lint
+      - run: cargo build --locked
+        working-directory: peng-lint
+      - name: Fixtures
+        run: |
+          mkdir -p "$RUNNER_TEMP/clean" "$RUNNER_TEMP/dirty"
+          printf 'CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY) STRICT;\n' > "$RUNNER_TEMP/clean/1.sql"
+          # Two files: a table dropped in the file that creates it never shipped.
+          printf 'CREATE TABLE a (id INTEGER PRIMARY KEY);\n' > "$RUNNER_TEMP/dirty/1.sql"
+          printf 'DROP TABLE a;\n' > "$RUNNER_TEMP/dirty/2.sql"
+      - name: Clean SQLite migrations pass
+        uses: ./peng-lint
+        with:
+          binary: ${{ github.workspace }}/peng-lint/target/debug/peng-lint
+          paths: ${{ runner.temp }}/clean
+          since: none
+          args: --dialect sqlite
+      - name: Findings fail the step
+        id: dirty
+        continue-on-error: true
+        uses: ./peng-lint
+        with:
+          binary: ${{ github.workspace }}/peng-lint/target/debug/peng-lint
+          paths: ${{ runner.temp }}/dirty
+          since: none
+          args: --dialect sqlite
+      - name: Check the failing step failed
+        run: test "${{ steps.dirty.outcome }}" = failure

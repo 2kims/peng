@@ -1,0 +1,57 @@
+[package]
+name = "peng-lint"
+description = "Migration linter for Postgres and SQLite"
+version = "0.1.0"
+edition = "2024"
+# Follows squawk's MSRV, independent of rs/ (the engine's pinned toolchain).
+# squawk-linter 2.75.0 needs Rust 1.100 (2.68.0 needed 1.94).
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/2kims/peng"
+publish = false
+
+[dependencies]
+# Postgres rules come from squawk (Apache-2.0 OR MIT), pinned exactly.
+# Renovate bumps these three together; SQUAWK_LINTER_VERSION in
+# src/postgres.rs and the CI's squawk-cli version follow this pin.
+squawk-linter = "=2.75.0"
+squawk-syntax = "=2.75.0"
+# squawk-linter's own renderer and rule enumeration, same versions as its tree.
+annotate-snippets = "0.12.16"
+enum-iterator = "2.1"
+clap = { version = "4.5", default-features = false, features = ["std", "help", "usage", "error-context", "derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+glob = "0.3"
+# SQLite replay: the engine's pinned rusqlite, so peng-lint replays
+# migrations on the SQLite peng ships (3.54.1), built with the engine's
+# compile options (.cargo/config.toml). `hooks` for the authorizer and the
+# progress handler that keep replay from touching files or running forever.
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "hooks"] }
+# The engine's own validator, directive parser and file-name rules, so
+# peng mode reports exactly what `peng up` would refuse.
+peng-core = { path = "../rs/peng-core" }
+# sqlc.yaml, for --sqlc.
+yaml-rust2 = "0.13"
+
+[dev-dependencies]
+tempfile = "3"
+# SQLite's own grammar (a Rust port of its Lemon parser), as a test oracle
+# for the token-level statement shapes the SQLite rules use. Not shipped:
+# its tree has no source positions, which findings need.
+sqlite3-parser = "=0.17.0"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
