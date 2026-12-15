@@ -1226,3 +1226,52 @@ fn query_files_that_hold_schema() {
     // Unnamed DML in a plain query file is checked.
     assert_eq!(check("SELECT nope FROM t;").len(), 1);
 }
+
+#[test]
+fn columns_that_never_shipped() {
+    let base =
+        "CREATE TABLE monitor (id INTEGER PRIMARY KEY, ssl TEXT, name TEXT);\n-- @next-file\n";
+    // A column swap keeps the name: rename away, add back, copy, drop.
+    let swap = "ALTER TABLE monitor RENAME COLUMN ssl TO ssl_old;\n\
+        ALTER TABLE monitor ADD COLUMN ssl BOOLEAN;\n\
+        UPDATE monitor SET ssl = ssl_old = 'true';\n\
+        ALTER TABLE monitor DROP COLUMN ssl_old;\n";
+    assert!(exempt_rules_of(&format!("{base}{swap}")).is_empty());
+    // A goose file whose Down undoes its Up: only the Up's rename counts.
+    let goose = "-- +goose Up\n\
+        ALTER TABLE monitor RENAME COLUMN name TO label;\n\
+        ALTER TABLE monitor ADD COLUMN handle TEXT;\n\
+        -- +goose Down\n\
+        ALTER TABLE monitor DROP COLUMN handle;\n\
+        ALTER TABLE monitor RENAME COLUMN label TO name;\n";
+    assert_eq!(
+        exempt_rules_of(&format!("{base}{goose}")),
+        ["renaming-column"]
+    );
+    // A paired down file undoes its up the same way.
+    let files = [
+        (
+            "m/1_t.up.sql",
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT);",
+        ),
+        ("m/1_t.down.sql", "DROP TABLE t;"),
+        (
+            "m/2_c.up.sql",
+            "ALTER TABLE t ADD COLUMN c TEXT;\nALTER TABLE t RENAME COLUMN a TO b;",
+        ),
+        (
+            "m/2_c.down.sql",
+            "ALTER TABLE t DROP COLUMN c;\nALTER TABLE t RENAME COLUMN b TO a;",
+        ),
+    ];
+    let f = run(&files, &settings());
+    assert_eq!(exempt_rules(&f[2]), ["renaming-column"]);
+    assert!(exempt_rules(&f[3]).is_empty(), "{:?}", f[3]);
+    // A column that shipped: dropping or renaming it is reported.
+    let shipped =
+        "ALTER TABLE monitor DROP COLUMN ssl;\nALTER TABLE monitor RENAME COLUMN name TO label;\n";
+    assert_eq!(
+        exempt_rules_of(&format!("{base}{shipped}")),
+        ["ban-drop-column", "renaming-column"]
+    );
+}

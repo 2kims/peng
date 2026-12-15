@@ -376,6 +376,9 @@ struct FileLint<'a, 's> {
     on_new_table: bool,
     /// `new_tables` as the file started: what it created is the rest.
     inherited_new: HashSet<String>,
+    /// The current statement renames or drops a column that has never
+    /// shipped, or swaps one.
+    on_new_column: bool,
     /// Rebuilds that rename the table away first: (statement start,
     /// lower-cased table, lower-cased temporary name).
     renamed_away: Vec<(usize, String, String)>,
@@ -489,6 +492,7 @@ impl<'a, 's> FileLint<'a, 's> {
             new_tables: new_tables.clone(),
             on_new_table: false,
             inherited_new: new_tables.clone(),
+            on_new_column: false,
         }
     }
 
@@ -538,6 +542,9 @@ impl<'a, 's> FileLint<'a, 's> {
             return false;
         }
         if self.on_new_table && NEW_TABLE_EXEMPT.contains(&rule) {
+            return false;
+        }
+        if self.on_new_column && matches!(rule, "renaming-column" | "ban-drop-column") {
             return false;
         }
         let f = Finding {
@@ -672,6 +679,7 @@ impl<'a, 's> FileLint<'a, 's> {
         let kw = first.text(src).to_ascii_uppercase();
         self.on_new_table =
             statement_table(src, s).is_some_and(|t| self.new_tables.contains(&t.to_lowercase()));
+        self.on_new_column = self.column_never_shipped(s);
         match kw.as_str() {
             "BEGIN" | "COMMIT" | "END" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" if self.assume_tx => {
                 // BEGIN, COMMIT and END only open or close the transaction
@@ -732,6 +740,7 @@ impl<'a, 's> FileLint<'a, 's> {
             self.check_engine_validator(s);
         }
         self.on_new_table = false;
+        self.on_new_column = false;
         self.track_new_tables(s);
     }
 
@@ -768,12 +777,62 @@ impl<'a, 's> FileLint<'a, 's> {
             if let Some(t) = statement_table(src, s) {
                 self.new_tables.remove(&t.to_lowercase());
             }
-        } else if let Some(alter) = alter_table(src, s)
-            && let AlterOp::RenameTable { to } = &alter.op
-            && self.new_tables.remove(&alter.table.to_lowercase())
-            && !self.dropped.contains(&to.to_lowercase())
-        {
-            self.new_tables.insert(to.to_lowercase());
+        } else if let Some(alter) = alter_table(src, s) {
+            let table = alter.table.to_lowercase();
+            match (&alter.op, alter_columns(src, s, &alter)) {
+                (AlterOp::RenameTable { to }, _) => {
+                    if self.new_tables.remove(&table) && !self.dropped.contains(&to.to_lowercase())
+                    {
+                        self.new_tables.insert(to.to_lowercase());
+                    }
+                }
+                // A column added, or a name renamed into, in this change is
+                // new: dropping or renaming it again breaks nothing.
+                (AlterOp::AddColumn { .. }, (Some(c), _)) => {
+                    self.new_tables.insert(column_key(&table, &c));
+                }
+                (AlterOp::RenameColumn, (Some(from), Some(to))) => {
+                    self.new_tables.remove(&column_key(&table, &from));
+                    self.new_tables.insert(column_key(&table, &to));
+                }
+                (AlterOp::DropColumn, (Some(c), _)) => {
+                    self.new_tables.remove(&column_key(&table, &c));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The statement renames or drops a column that has never shipped (see
+    /// `track_new_tables`), or renames a column whose name a later
+    /// statement of the file adds back (a column swap: rename `c` to
+    /// `c_old`, add `c`, copy, drop `c_old`; the name stays).
+    fn column_never_shipped(&self, s: &Statement) -> bool {
+        let src = self.src;
+        let Some(alter) = alter_table(src, s) else {
+            return false;
+        };
+        let table = alter.table.to_lowercase();
+        let (Some(col), to) = alter_columns(src, s, &alter) else {
+            return false;
+        };
+        match alter.op {
+            AlterOp::DropColumn => self.new_tables.contains(&column_key(&table, &col)),
+            AlterOp::RenameColumn => {
+                let _ = to;
+                self.new_tables.contains(&column_key(&table, &col))
+                    || self.lexed.statements.iter().any(|l| {
+                        l.start > s.start
+                            && alter_table(src, l).is_some_and(|a| {
+                                a.table.eq_ignore_ascii_case(&table)
+                                    && matches!(a.op, AlterOp::AddColumn { .. })
+                                    && alter_columns(src, l, &a)
+                                        .0
+                                        .is_some_and(|c| c.eq_ignore_ascii_case(&col))
+                            })
+                    })
+            }
+            _ => false,
         }
     }
 
@@ -1417,6 +1476,48 @@ fn delete_statement(src: &str, s: &Statement) -> Edit {
         start,
         end,
         text: String::new(),
+    }
+}
+
+/// `new_tables` also holds columns that have never shipped, as
+/// `table\0column` (lower-cased), which no table name can be.
+fn column_key(table: &str, column: &str) -> String {
+    format!("{}\0{}", table.to_lowercase(), column.to_lowercase())
+}
+
+/// The columns an `ALTER TABLE` names: (the column added, renamed or
+/// dropped; the new name of a renamed one).
+fn alter_columns(src: &str, s: &Statement, alter: &Alter) -> (Option<String>, Option<String>) {
+    let t = &s.toks;
+    let at = alter.op_at;
+    let name = |i: usize| t.get(i).and_then(|t| t.name(src));
+    match alter.op {
+        AlterOp::AddColumn { def_at } => (name(def_at), None),
+        AlterOp::DropColumn => {
+            let i = if s.kw(src, at + 1, "COLUMN") {
+                at + 2
+            } else {
+                at + 1
+            };
+            (name(i), None)
+        }
+        AlterOp::RenameColumn => {
+            let i = if s.kw(src, at + 1, "COLUMN") {
+                at + 2
+            } else {
+                at + 1
+            };
+            // RENAME [COLUMN] old TO new
+            (
+                name(i),
+                if s.kw(src, i + 1, "TO") {
+                    name(i + 2)
+                } else {
+                    None
+                },
+            )
+        }
+        _ => (None, None),
     }
 }
 

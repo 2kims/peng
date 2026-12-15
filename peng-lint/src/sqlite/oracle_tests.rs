@@ -14,19 +14,41 @@ use sqlite3_parser::{Bump, FallibleIterator as _};
 
 use super::lex;
 use super::queries::{rewrite_macros, unbounded_write};
-use super::{AlterOp, alter_table, created_table, statement_table};
+use super::{AlterOp, alter_columns, alter_table, created_table, statement_table};
 
 /// What a statement does, as far as the rules care.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Shape {
-    RenameTable { table: String, to: String },
-    RenameColumn { table: String },
-    DropColumn { table: String },
-    AddColumn { table: String, column: String },
-    OtherAlter { table: String },
-    CreateTable { table: String },
-    DropTable { table: String },
-    Write { table: String, has_where: bool },
+    RenameTable {
+        table: String,
+        to: String,
+    },
+    RenameColumn {
+        table: String,
+        from: String,
+        to: String,
+    },
+    DropColumn {
+        table: String,
+        column: String,
+    },
+    AddColumn {
+        table: String,
+        column: String,
+    },
+    OtherAlter {
+        table: String,
+    },
+    CreateTable {
+        table: String,
+    },
+    DropTable {
+        table: String,
+    },
+    Write {
+        table: String,
+        has_where: bool,
+    },
     Other,
 }
 
@@ -65,8 +87,15 @@ fn by_grammar(sql: &str) -> Shape {
                     table,
                     to: name(&to),
                 },
-                AlterTableBody::RenameColumn { .. } => Shape::RenameColumn { table },
-                AlterTableBody::DropColumn(_) => Shape::DropColumn { table },
+                AlterTableBody::RenameColumn { old, new } => Shape::RenameColumn {
+                    table,
+                    from: name(&old),
+                    to: name(&new),
+                },
+                AlterTableBody::DropColumn(c) => Shape::DropColumn {
+                    table,
+                    column: name(&c),
+                },
                 AlterTableBody::AddColumn(def) => Shape::AddColumn {
                     table,
                     column: name(&def.col_name),
@@ -104,13 +133,20 @@ fn by_tokens(src: &str, s: &lex::Statement) -> Shape {
     let lower = |t: String| t.to_lowercase();
     if let Some(alter) = alter_table(src, s) {
         let table = lower(alter.table.clone());
+        let (col, to_col) = alter_columns(src, s, &alter);
+        let col = col.map(lower).unwrap_or_default();
+        let to_col = to_col.map(lower).unwrap_or_default();
         return match alter.op {
             AlterOp::RenameTable { to } => Shape::RenameTable {
                 table,
                 to: lower(to),
             },
-            AlterOp::RenameColumn => Shape::RenameColumn { table },
-            AlterOp::DropColumn => Shape::DropColumn { table },
+            AlterOp::RenameColumn => Shape::RenameColumn {
+                table,
+                from: col,
+                to: to_col,
+            },
+            AlterOp::DropColumn => Shape::DropColumn { table, column: col },
             AlterOp::AddColumn { def_at } => Shape::AddColumn {
                 table,
                 column: s
@@ -182,7 +218,19 @@ fn corpus() -> Vec<(String, String)> {
 #[test]
 fn token_shapes_agree_with_sqlite_grammar() {
     let mut checked = 0;
+    let mut rejected = 0;
     let mut disagreements = Vec::new();
+    // Real projects carry SQL that SQLite itself rejects (sqlc's test data
+    // has some on purpose); the grammar has nothing to say about those.
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let syntax_error = |sql: &str| {
+        db.prepare(sql).err().is_some_and(|e| {
+            let e = e.to_string();
+            ["syntax error", "incomplete input", "unrecognized token"]
+                .iter()
+                .any(|m| e.contains(m))
+        })
+    };
     for (path, text) in corpus() {
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
         let query = path.contains("/queries/");
@@ -199,6 +247,10 @@ fn token_shapes_agree_with_sqlite_grammar() {
             let Some(rs) = relexed.statements.first() else {
                 continue;
             };
+            if syntax_error(&sql) {
+                rejected += 1;
+                continue;
+            }
             let grammar = by_grammar(&sql);
             let tokens = by_tokens(&sql, rs);
             checked += 1;
@@ -223,5 +275,8 @@ fn token_shapes_agree_with_sqlite_grammar() {
         disagreements.len(),
         disagreements.join("\n")
     );
-    eprintln!("token shapes agree with SQLite's grammar on {checked} statements");
+    eprintln!(
+        "token shapes agree with SQLite's grammar on {checked} statements \
+         ({rejected} that SQLite itself rejects skipped)"
+    );
 }
