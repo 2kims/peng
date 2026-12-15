@@ -87,10 +87,10 @@ squawk has no SQLite support. `sqlite/` has:
 from tokens, which carry the source positions findings need. A parser was
 evaluated as a replacement (December 2026):
 
-| | Real app SQL (1,275 statements) | Modern SQLite syntax (27) | Positions | Binary |
+| | A production app's migrations and queries | Modern SQLite syntax (27 statements) | Positions | Binary |
 |---|---|---|---|---|
 | `sqlite3-parser` 0.17 (SQLite's Lemon grammar) | all parsed | all parsed | errors only | +134 KiB |
-| `sqlparser` 0.64 (DataFusion, SQLite dialect) | 233 rejected (18%) | 4 rejected | yes | +1.3 MiB |
+| `sqlparser` 0.64 (DataFusion, SQLite dialect) | 18% rejected | 4 rejected | yes | +1.3 MiB |
 
 `sqlparser` rejects ordinary SQLite (`NOT GLOB`, FTS5 options, `TEMP
 TRIGGER … WHEN NOT EXISTS`, `PRAGMA x = OFF`, `MATERIALIZED`).
@@ -101,8 +101,8 @@ code reads the same shape as SQLite's grammar (what an `ALTER TABLE` does
 and to which table, which table a `CREATE` or `DROP` names, whether an
 `UPDATE` or `DELETE` has a `WHERE` of its own), on
 `tests/fixtures/sqlite/shapes.sql` and on any directories in
-`PENG_LINT_ORACLE_SQL`. On a real app's 1,275 statements they agree on
-every one, and a planted bug (a subquery's `WHERE` taken for the
+`PENG_LINT_ORACLE_SQL`. On a production app's SQL they agree on every
+statement, and a planted bug (a subquery's `WHERE` taken for the
 statement's) fails the test.
 
 Files replay in the tools' order: peng migrations by version string, then name (peng's `collect`); other files by the number their name starts with, then name. `X.down.sql` comes right after `X.up.sql`.
