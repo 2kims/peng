@@ -10,6 +10,8 @@ SQLite can line up.
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-15
+
 Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusqlite 0.43 bundled).
 
 ### Added
@@ -689,7 +691,8 @@ docs under `docs/`.
 - No drift detection (no comparison between declared schema and
   live DB).
 
-[Unreleased]: https://github.com/2kims/peng/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/2kims/peng/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/2kims/peng/releases/tag/v0.3.0
 [0.2.1]: https://github.com/2kims/peng/releases/tag/v0.2.1
 [0.2.0]: https://github.com/2kims/peng/releases/tag/v0.2.0
 [0.1.0]: https://github.com/2kims/peng/releases/tag/v0.1.0
