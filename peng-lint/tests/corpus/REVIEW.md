@@ -81,8 +81,9 @@ No double-quoted strings were found in the corpus. The rule is covered by unit t
 - `DROP TABLE IF EXISTS` of tables that may hold data (uptime-kuma
   `patch-maintenance-table2`) is still a drop.
 - A unique index over a column that an `UPDATE` in the same file fills in
-  is still reported. The values may copy existing data, as owncast's
-  `provider = type` does, and then repeat, or number the rows and not
-  repeat. peng-lint cannot tell which.
+  depends on the value written. owncast's `provider = type` copies a column
+  whose values can repeat, so it stays reported. A value computed per row
+  (row numbers from a subquery), or a copy of a unique column, is not
+  reported (unit tests in `unique_index_on_existing_table`).
 - Old migrations are reported like new ones, as squawk does. A project lints
   only what changed with `--since`.

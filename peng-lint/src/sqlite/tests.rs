@@ -1523,11 +1523,31 @@ fn unique_index_on_existing_table() {
     assert!(has_r(
         "ALTER TABLE t ADD COLUMN c TEXT NOT NULL DEFAULT 'x';\nCREATE UNIQUE INDEX t_c ON t (c);"
     ));
-    // Values an UPDATE fills in may repeat (a copy of existing data) or not
-    // (row numbers): the linter cannot tell, so it reports, and the author
-    // who knows says so in an ignore comment.
-    assert!(has_r(
-        "ALTER TABLE t ADD COLUMN n INTEGER NOT NULL DEFAULT 0;\nUPDATE t SET n = id;\nCREATE UNIQUE INDEX t_n ON t (n);"
+    // A column an UPDATE of every row fills in: what it writes decides.
+    let filled = |set: &str| {
+        has_r(&format!(
+            "ALTER TABLE t ADD COLUMN n INTEGER NOT NULL DEFAULT 0;\nUPDATE t SET {set};\nCREATE UNIQUE INDEX t_a_n ON t (a, n);"
+        ))
+    };
+    // Computed per row, or a copy of a unique column: the migration made the values.
+    assert!(!filled(
+        "n = (SELECT count(*) FROM t AS e WHERE e.id <= t.id)"
+    ));
+    assert!(!filled("n = id"));
+    assert!(!filled("n = t.rowid"));
+    assert!(!filled("a = a, n = abs(random())"));
+    // A constant, or a copy of a column whose values can repeat: reported.
+    assert!(filled("n = 7"));
+    assert!(filled("n = b"));
+    assert!(filled("n = NULL"));
+    // Only some rows (the rest keep the shared default), or another column.
+    assert!(filled("n = id WHERE a IS NOT NULL"));
+    assert!(filled("b = id"));
+    // A copy of a column made unique by an index counts as unique.
+    assert!(!has(
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, b TEXT);\nCREATE UNIQUE INDEX t_b ON t (b);\n-- @next-file\nALTER TABLE t ADD COLUMN n TEXT NOT NULL DEFAULT '';\nUPDATE t SET n = b;\nCREATE UNIQUE INDEX t_n ON t (n);",
+        &settings(),
+        R
     ));
 }
 

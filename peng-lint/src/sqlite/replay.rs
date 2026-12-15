@@ -461,6 +461,40 @@ impl Replay {
         out
     }
 
+    /// The lower-cased columns of `table` whose values cannot repeat: the
+    /// rowid's names, a single-column primary key, and the column of each
+    /// single-column unique index that is not partial.
+    pub fn unique_columns(&self, table: &str) -> Vec<String> {
+        self.ticks.store(0, Ordering::Relaxed);
+        let list = |sql: &str, arg: &str| -> Vec<String> {
+            let Ok(mut st) = self.conn.prepare(sql) else {
+                return Vec::new();
+            };
+            st.query_map([arg], |r| r.get::<_, Option<String>>(0))
+                .map(|rows| {
+                    rows.filter_map(Result::ok)
+                        .flatten()
+                        .map(|s| s.to_lowercase())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let mut out: Vec<String> = ["rowid", "oid", "_rowid_"].map(String::from).to_vec();
+        let pk = list("SELECT name FROM pragma_table_info(?1) WHERE pk > 0", table);
+        if let [one] = pk.as_slice() {
+            out.push(one.clone());
+        }
+        for index in list(
+            "SELECT name FROM pragma_index_list(?1) WHERE \"unique\" = 1 AND partial = 0",
+            table,
+        ) {
+            if let [one] = list("SELECT name FROM pragma_index_info(?1)", &index).as_slice() {
+                out.push(one.clone());
+            }
+        }
+        out
+    }
+
     /// Whether a foreign key to `parent(to)` can be checked: SQLite's own
     /// verdict, on a throwaway child table holding only that key.
     fn key_matches(&self, parent: &str, to: &[Option<String>]) -> bool {

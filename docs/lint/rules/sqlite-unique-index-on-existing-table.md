@@ -10,7 +10,11 @@ It is not reported:
 
 - on a table that has never shipped: created earlier in the same file, or, with `--since`, in a migration new in the change (see [Tables and columns that have never shipped](../../lint.md#tables-and-columns-that-have-never-shipped));
 - in a table rebuild, which recreates the old table's indexes;
-- when an indexed column was added earlier in the same file with no default. Every existing row is NULL there, and NULLs never conflict in a unique index. A column added with a default is still reported, because all existing rows share that value. So is one filled in by an `UPDATE`: the values may copy existing data (and repeat) or number the rows (and not), and peng-lint cannot tell which.
+- when an indexed column was added earlier in the same file, and the migration itself decides what every existing row holds there:
+  - with no default, every row is NULL, and NULLs never conflict in a unique index;
+  - an `UPDATE` of every row (no `WHERE`) before the index sets it to a value computed per row (a subquery, a function, arithmetic), or to a copy of a column whose values cannot repeat (the rowid, a single-column primary key, or a column with its own unique index).
+
+  It is still reported when the column keeps its default, which every existing row shares. It is also reported when the `UPDATE` writes a constant or copies a column whose values can repeat, or when it has a `WHERE`, which leaves the other rows at the default. A computed value can still repeat (`lower(name)`, say); peng-lint trusts that the migration computed it for this index.
 
 ## Example
 
