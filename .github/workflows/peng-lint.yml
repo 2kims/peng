@@ -153,7 +153,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/clean" "$RUNNER_TEMP/dirty"
           printf 'CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY) STRICT;\n' > "$RUNNER_TEMP/clean/1.sql"
-          printf 'CREATE TABLE a (id INTEGER PRIMARY KEY);\nDROP TABLE a;\n' > "$RUNNER_TEMP/dirty/1.sql"
+          # Two files: a table dropped in the file that creates it never shipped.
+          printf 'CREATE TABLE a (id INTEGER PRIMARY KEY);\n' > "$RUNNER_TEMP/dirty/1.sql"
+          printf 'DROP TABLE a;\n' > "$RUNNER_TEMP/dirty/2.sql"
       - name: Clean SQLite migrations pass
         uses: ./peng-lint
         with:
