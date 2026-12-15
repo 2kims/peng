@@ -99,11 +99,16 @@ tokens stay, and `sqlite3-parser` is a dev-dependency used as an oracle:
 `sqlite/oracle_tests.rs` checks, statement by statement, that the token
 code reads the same shape as SQLite's grammar (what an `ALTER TABLE` does
 and to which table, which table a `CREATE` or `DROP` names, whether an
-`UPDATE` or `DELETE` has a `WHERE` of its own), on
+`UPDATE` or `DELETE` has a `WHERE` of its own, which table an `INSERT`
+writes to), on
 `tests/fixtures/sqlite/shapes.sql` and on any directories in
 `PENG_LINT_ORACLE_SQL`. On the real-world corpus (below) they agree on
 every statement SQLite accepts, and a planted bug (a subquery's `WHERE`
-taken for the statement's) fails the test.
+taken for the statement's) fails the test. A second oracle checks what
+`sqlite-query-unindexed-lookup` reads from each query: the names the plan
+may show for its tables (aliases, table-valued functions, `UPDATE OR …`)
+and the columns looked up by a parameter in a `WHERE` or `ON`, not the
+comparisons in result columns, `SET` values or `ORDER BY`.
 
 Files replay in the tools' order: peng migrations by version string, then name (peng's `collect`); other files by the number their name starts with, then name. `X.down.sql` comes right after `X.up.sql`.
 dbmate and goose files are split at their down markers. Down parts run in

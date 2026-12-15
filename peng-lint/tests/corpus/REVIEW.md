@@ -9,9 +9,12 @@ again whenever a change re-blesses `expected/`, and record what changed here.
     PENG_LINT_CORPUS=<cache dir> cargo test --test corpus -- --nocapture
     PENG_LINT_ORACLE_SQL="$(cat <cache dir>/oracle-dirs)" cargo test --bin peng-lint oracle -- --nocapture
 
-The second command runs the grammar oracle (`src/sqlite/oracle_tests.rs`)
-over the same SQLite files. On the current pins it compares 1446 statements
-and finds no disagreements. It skips 27 statements that SQLite itself rejects,
+The second command runs the grammar oracles (`src/sqlite/oracle_tests.rs`)
+over the same SQLite files. On the current pins the statement shapes agree
+on 1448 statements, and the query lookups (table aliases, and the columns a
+`WHERE` or `ON` looks up by a parameter) on 514 queries. Its first run found
+two gaps in the token code, since fixed: `UPDATE OR IGNORE t` lost the
+table, and a table-valued function's alias was dropped. It skips 27 statements that SQLite itself rejects,
 some of them on purpose in sqlc's test data.
 
 ## What the expected findings are

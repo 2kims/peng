@@ -63,3 +63,8 @@ UPDATE "order items" SET qty = (SELECT count(*) FROM t WHERE t.a = 1);
 WITH gone AS (SELECT id FROM t WHERE a > 1) DELETE FROM "order items";
 WITH src (k) AS (SELECT 'into') INSERT INTO "main"."w" (k) SELECT k FROM src;
 INSERT INTO main.[w2] DEFAULT VALUES;
+SELECT j.value, t.a = ? AS same FROM t, json_each(t.a) AS j WHERE t.id = ? AND j.key IN (?, ?);
+UPDATE OR IGNORE t AS x SET a = CASE WHEN a = ? THEN a ELSE ? END, b = (SELECT v FROM w WHERE k = :k) WHERE x.id = @id;
+SELECT u.a FROM t JOIN w AS u ON u.k = ?1 WHERE ? = t.id ORDER BY t.a = ? LIMIT ?;
+DELETE FROM w WHERE k NOT IN (?) AND v = $v RETURNING k = ?;
+INSERT INTO w (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v WHERE w.v = ?;

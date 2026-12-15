@@ -341,13 +341,28 @@ fn unindexed_lookups(
     toks: &[lex::Token],
     plan: &[String],
 ) -> Vec<(String, Vec<String>)> {
-    // Aliases: alias (or table) → table, from FROM, JOIN and UPDATE.
+    let aliases = query_aliases(src, toks);
+    let lookups = param_lookups(src, toks);
+    unindexed_in_plan(replay, &aliases, &lookups, plan)
+}
+
+/// The names a query's plan may show for its tables: each alias, and each
+/// table's own name (lower-cased), mapped to the table, from FROM, JOIN and
+/// UPDATE at any depth.
+pub(super) fn query_aliases(
+    src: &str,
+    toks: &[lex::Token],
+) -> std::collections::HashMap<String, String> {
     let mut aliases: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     for (i, t) in toks.iter().enumerate() {
         if !(t.is_kw(src, "FROM") || t.is_kw(src, "JOIN") || t.is_kw(src, "UPDATE")) {
             continue;
         }
         let mut j = i + 1;
+        // UPDATE OR IGNORE t
+        if t.is_kw(src, "UPDATE") && toks.get(j).is_some_and(|t| t.is_kw(src, "OR")) {
+            j += 2;
+        }
         while let Some(name) = toks.get(j).and_then(|t| t.name(src)) {
             if toks.get(j).is_some_and(|t| {
                 t.kind == lex::Kind::Word && NOT_ALIAS.iter().any(|k| t.is_kw(src, k))
@@ -364,6 +379,10 @@ fn unindexed_lookups(
                 k += 2;
             }
             aliases.insert(table.to_lowercase(), table.clone());
+            // A table-valued function: json_each(…) AS j.
+            if toks.get(k).is_some_and(|t| t.is_punct(src, "(")) {
+                k = super::split_parens(src, toks, k).1 + 1;
+            }
             if toks.get(k).is_some_and(|t| t.is_kw(src, "AS")) {
                 k += 1;
             }
@@ -383,7 +402,13 @@ fn unindexed_lookups(
             break;
         }
     }
-    // Lookups by a parameter: (qualifier, column).
+    aliases
+}
+
+/// The columns a query looks rows up by with a parameter (`col = ?`,
+/// `? = t.col`, `col IN (?, …)`), outside SET clauses: (qualifier,
+/// column), lower-cased.
+pub(super) fn param_lookups(src: &str, toks: &[lex::Token]) -> Vec<(Option<String>, String)> {
     let column_at = |i: usize| -> Option<(Option<String>, String)> {
         let t = toks.get(i)?;
         if !matches!(t.kind, lex::Kind::Word | lex::Kind::QuotedIdent) {
@@ -398,31 +423,46 @@ fn unindexed_lookups(
         Some((qual, col))
     };
     let is_param = |i: usize| toks.get(i).is_some_and(|t| t.kind == lex::Kind::Param);
-    // `SET col = ?` assigns; it does not look anything up. A SET clause
-    // runs to the WHERE, FROM or RETURNING at its own depth.
-    let mut in_set: Vec<bool> = vec![false; toks.len()];
-    let mut depth = 0usize;
-    let mut set_depth: Option<usize> = None;
+    // Only a filter looks rows up: a WHERE or a JOIN's ON, at any depth.
+    // `SET col = ?` assigns, and a comparison in a result column, a SET
+    // value or ORDER BY is worked out per row. Each parenthesis starts in
+    // its enclosing clause; a subquery's own keywords then move it on.
+    const CLAUSES: &[&str] = &[
+        "SELECT",
+        "FROM",
+        "WHERE",
+        "SET",
+        "GROUP",
+        "HAVING",
+        "ORDER",
+        "LIMIT",
+        "RETURNING",
+        "ON",
+        "VALUES",
+        "JOIN",
+        "USING",
+        "WINDOW",
+    ];
+    let mut filtering: Vec<bool> = vec![false; toks.len()];
+    let mut clause: Vec<&str> = vec![""];
     for (i, t) in toks.iter().enumerate() {
         if t.is_punct(src, "(") {
-            depth += 1;
+            let inherited = clause.last().copied().unwrap_or("");
+            clause.push(inherited);
         } else if t.is_punct(src, ")") {
-            depth = depth.saturating_sub(1);
-            if set_depth.is_some_and(|d| depth < d) {
-                set_depth = None;
+            if clause.len() > 1 {
+                clause.pop();
             }
-        } else if t.is_kw(src, "SET") {
-            set_depth = Some(depth);
-        } else if set_depth == Some(depth)
-            && (t.is_kw(src, "WHERE") || t.is_kw(src, "FROM") || t.is_kw(src, "RETURNING"))
+        } else if let Some(k) = CLAUSES.iter().find(|k| t.is_kw(src, k))
+            && let Some(top) = clause.last_mut()
         {
-            set_depth = None;
+            *top = k;
         }
-        in_set[i] = set_depth.is_some_and(|d| depth == d);
+        filtering[i] = clause.last().is_some_and(|c| *c == "WHERE" || *c == "ON");
     }
     let mut lookups: Vec<(Option<String>, String)> = Vec::new();
     for (i, t) in toks.iter().enumerate() {
-        if in_set[i] {
+        if !filtering[i] {
             continue;
         }
         let eq = t.is_punct(src, "=") || t.is_punct(src, "==");
@@ -453,6 +493,15 @@ fn unindexed_lookups(
             lookups.push(c);
         }
     }
+    lookups
+}
+
+fn unindexed_in_plan(
+    replay: &Replay,
+    aliases: &std::collections::HashMap<String, String>,
+    lookups: &[(Option<String>, String)],
+    plan: &[String],
+) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
     for detail in plan {
         let mut words = detail.split_whitespace();
