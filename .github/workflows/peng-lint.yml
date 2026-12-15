@@ -72,6 +72,32 @@ jobs:
           PENG_LINT_REQUIRE_SQUAWK: '1'
         run: cargo test --locked
 
+  # Public projects pinned in tests/corpus/projects.toml: every finding was
+  # reviewed by hand (tests/corpus/REVIEW.md), so any change in what
+  # peng-lint reports there fails here until it is reviewed and blessed.
+  # The grammar oracle then reads the same SQLite files.
+  corpus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain (pinned by peng-lint/rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: peng-lint
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/corpus
+          key: peng-lint-corpus-${{ hashFiles('peng-lint/tests/corpus/projects.toml') }}
+      - name: Real-world corpus
+        env:
+          PENG_LINT_CORPUS: ${{ runner.temp }}/corpus
+        run: cargo test --locked --test corpus -- --nocapture
+      - name: Grammar oracle over the corpus
+        run: |
+          PENG_LINT_ORACLE_SQL="$(cat "$RUNNER_TEMP/corpus/oracle-dirs")" \
+            cargo test --locked --bin peng-lint oracle -- --nocapture
+
   build:
     strategy:
       fail-fast: false

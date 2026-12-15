@@ -1,0 +1,4 @@
+# peng-lint findings on sqlc at 2f3020603c46, reviewed in tests/corpus/REVIEW.md.
+internal/endtoend/testdata/join_alias/sqlite/schema.sql:2 sqlite-foreign-key-without-index
+internal/endtoend/testdata/join_table_name/sqlite/schema.sql:2 sqlite-foreign-key-without-index
+internal/endtoend/testdata/select_nested_count/sqlite/schema.sql:7 sqlite-foreign-key-without-index

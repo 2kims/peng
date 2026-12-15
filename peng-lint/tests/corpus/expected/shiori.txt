@@ -1,0 +1,4 @@
+# peng-lint findings on shiori at aebb4021a560, reviewed in tests/corpus/REVIEW.md.
+internal/database/migrations/sqlite/0001_initial.up.sql:31 sqlite-foreign-key-without-index
+internal/database/migrations/sqlite/0003_uniq_id.up.sql:19 sqlite-table-rebuild-with-foreign-keys-on
+internal/database/migrations/sqlite/0004_created_time.up.sql:2 renaming-column

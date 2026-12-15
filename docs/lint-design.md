@@ -101,9 +101,9 @@ code reads the same shape as SQLite's grammar (what an `ALTER TABLE` does
 and to which table, which table a `CREATE` or `DROP` names, whether an
 `UPDATE` or `DELETE` has a `WHERE` of its own), on
 `tests/fixtures/sqlite/shapes.sql` and on any directories in
-`PENG_LINT_ORACLE_SQL`. On a production app's SQL they agree on every
-statement, and a planted bug (a subquery's `WHERE` taken for the
-statement's) fails the test.
+`PENG_LINT_ORACLE_SQL`. On the real-world corpus (below) they agree on
+every statement SQLite accepts, and a planted bug (a subquery's `WHERE`
+taken for the statement's) fails the test.
 
 Files replay in the tools' order: peng migrations by version string, then name (peng's `collect`); other files by the number their name starts with, then name. `X.down.sql` comes right after `X.up.sql`.
 dbmate and goose files are split at their down markers. Down parts run in
@@ -122,6 +122,11 @@ added, copied and untracked files are new; modified, renamed and retyped
 files existed before. Replay carries the set of new tables from file to
 file in replay order, and a rebuild (a rename onto a name dropped earlier
 in the file) does not make the table new.
+
+Columns are tracked the same way, as `table`/`column` pairs in the same
+set: `ADD COLUMN` and the target of `RENAME COLUMN` are new, and a rename
+whose old name is added again later in the file is a swap. A down
+migration starts from what its up made new.
 
 ## sqlc projects
 
@@ -166,7 +171,19 @@ number for the same statement.
 - builds and tests on Linux, macOS and Windows, x64 and arm64, reporting
   binary sizes;
 - the GitHub Action from the checkout, against a clean and a failing
-  fixture.
+  fixture;
+- the real-world corpus: public projects with SQLite migrations or sqlc
+  queries, pinned in `peng-lint/tests/corpus/projects.toml`, linted as their
+  tools run them. Every finding was reviewed by hand
+  (`tests/corpus/REVIEW.md`); any change in what is reported fails until it
+  is reviewed and the expected files are blessed. Each false positive found
+  there became a fix with a regression test. The grammar oracle then reads
+  the same files.
+
+`peng-lint/build.rs` fails the build when `LIBSQLITE3_FLAGS` is not the
+value in `peng-lint/.cargo/config.toml`, which cargo reads only when it runs
+in `peng-lint/`. Without it, a build from elsewhere (or `cargo install
+--git`) would link a stock SQLite and lint against it with no warning.
 
 The release workflow builds `peng-lint` on the same four targets as
 `peng-tui`, and goreleaser puts it in the archive and the Homebrew cask

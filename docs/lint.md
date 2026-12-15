@@ -31,6 +31,11 @@ script and the Homebrew cask (see the [README](../README.md#install)).
 cd peng-lint && cargo build --release   # target/release/peng-lint
 ```
 
+Build it from inside `peng-lint/`: cargo reads `peng-lint/.cargo/config.toml`,
+which builds SQLite with the engine's options, only from there. The build
+stops with an explanation otherwise, so `cargo install --git` does not
+work.
+
 ## Usage
 
 ```sh
@@ -62,7 +67,7 @@ built.
 In CI, check out enough history to find the merge base
 (`actions/checkout` with `fetch-depth: 0`).
 
-### Tables that have never shipped
+### Tables and columns that have never shipped
 
 Renaming or dropping a column, dropping a table, or adding a `NOT NULL`
 column only breaks something on a table that exists in production, with
@@ -73,14 +78,23 @@ report these changes on a table that has never shipped:
   Postgres);
 - with `--since`, a table created in a migration added in the change. A
   modified migration (it existed at the merge base) may have shipped, so
-  its tables are not new.
+  its tables are not new;
+- in a down migration, a table its up migration created (in the paired
+  `.up.sql`, or in the same file's up section).
+
+Columns are handled the same way. Dropping or renaming a column is not
+reported when that column was added, or renamed into, earlier in the same
+file, in a new migration, or in the down migration's up. A column swap
+keeps the column's name, so it is not reported either: rename `c` to
+`c_old`, add `c` back with a new type, copy, then drop `c_old`.
 
 The rules this covers are `renaming-table`, `renaming-column`,
 `ban-drop-column`, `ban-drop-table`,
 `sqlite-add-column-not-null-without-default` and
 `sqlite-add-column-non-constant-default`. A table rebuilt under its old
-name (create `x_new`, copy, drop `x`, rename `x_new` to `x`) holds the old
-rows, so it is not new. Rules about statements SQLite rejects, and
+name (create `x_new`, copy, drop `x`, rename `x_new` to `x`, or rename `x`
+to `x_old`, create `x`, copy, drop `x_old`) holds the old rows, so it is
+not new. Rules about statements SQLite rejects, and
 `sqlite-foreign-key-without-index`, still apply to new tables.
 
 ### The dialect
@@ -148,6 +162,7 @@ pg_version = "14"                   # Postgres: the oldest version to support
 sqlite_version = "3.37"             # SQLite: flag newer syntax
 assume_in_transaction = true        # the tool runs each file in a transaction
 foreign_keys_off_directive = "-- migrate: foreign keys off"  # SQLite, see below
+foreign_keys = "off"                # SQLite: the tool runs every migration with foreign keys off
 sqlc = "sqlc.yaml"                  # lint what sqlc.yaml lists when no PATH is given
 ```
 
@@ -244,7 +259,13 @@ golang-migrate, goose and dbmate do, so `10_b.sql` follows `2_a.sql`),
 then name. A `X.down.sql` runs right after its `X.up.sql` and is rolled
 back, and dbmate (`-- migrate:down`) and goose (`-- +goose Down`) down
 sections are rolled back the same way, so down migrations are checked
-against the schema their up migration built.
+against the schema their up migration built. Diesel's layout, a directory
+per migration with `up.sql` and `down.sql` in it, is read the same way.
+
+With `assume_in_transaction`, a file that tells its tool to run it outside
+a transaction is treated as running outside one: sqlx's `-- no-transaction`
+on the first line, goose's `-- +goose NO TRANSACTION`, or dbmate's
+`transaction:false` on its `-- migrate:up` line.
 
 - Only the first failing statement in a file is reported
   (`sqlite-statement-fails`, or a more specific rule); later failures are

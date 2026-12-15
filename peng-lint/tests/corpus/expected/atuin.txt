@@ -1,0 +1,15 @@
+# peng-lint findings on atuin at 95ef5b307273, reviewed in tests/corpus/REVIEW.md.
+crates/atuin-client/migrations/20230315220114_drop-events.sql:2 ban-drop-table
+crates/atuin-client/src/ai_session/migrations/0010_fast_search.sql:11 ban-drop-table
+crates/atuin-client/src/ai_session/migrations/0012_vacuum.sql:7 sqlite-vacuum-in-migration
+crates/atuin-octavo/migrations/0003_queue_owners.sql:1 ban-drop-table
+crates/atuin-octavo/migrations/0003_queue_owners.sql:9 ban-drop-table
+crates/atuin-octavo/migrations/0008_thread_org_closes.sql:9 ban-drop-column
+crates/atuin-octavo/migrations/0009_drop_history_uploads.sql:1 ban-drop-table
+crates/atuin-octavo/migrations/0009_drop_history_uploads.sql:2 ban-drop-table
+crates/atuin-octavo/migrations/0009_drop_history_uploads.sql:3 ban-drop-table
+crates/atuin-scripts/migrations/20250402170430_unique_names.down.sql:2 ban-drop-column
+crates/atuin-scripts/migrations/20250402170430_unique_names.down.sql:2 syntax-error
+crates/atuin-server/src/db/sqlite/migrations/20260127000000_remove-email-verification.sql:1 ban-drop-table
+crates/atuin-server/src/db/sqlite/migrations/20260127000000_remove-email-verification.sql:2 ban-drop-column
+crates/atuin-server/src/db/sqlite/migrations/20260827000000_drop-store-idx-cache.sql:1 ban-drop-table

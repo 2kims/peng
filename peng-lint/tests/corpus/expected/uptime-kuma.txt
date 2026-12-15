@@ -1,0 +1,6 @@
+# peng-lint findings on uptime-kuma at 43ee942d8429, reviewed in tests/corpus/REVIEW.md.
+db/old_migrations/patch-maintenance-cron.sql:4 ban-drop-table
+db/old_migrations/patch-maintenance-table2.sql:5 ban-drop-table
+db/old_migrations/patch-maintenance-table2.sql:6 ban-drop-table
+db/old_migrations/patch-maintenance-table2.sql:7 ban-drop-table
+db/old_migrations/patch-maintenance-table2.sql:8 ban-drop-table
