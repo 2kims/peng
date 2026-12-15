@@ -1,0 +1,227 @@
+//! SQLite's own grammar as an oracle for the token-level statement shapes
+//! the SQLite rules depend on: what an ALTER TABLE does and to which table,
+//! which table a CREATE or DROP names, and whether an UPDATE or DELETE has
+//! a WHERE of its own. Any statement where the tokens and the grammar
+//! disagree is a bug in the tokens.
+//!
+//! The corpus is tests/fixtures/sqlite/shapes.sql, plus every *.sql file
+//! under the directories in PENG_LINT_ORACLE_SQL (separated by the
+//! platform's path separator), for checking real projects locally.
+
+use sqlite3_parser::ast::{AlterTableBody, Cmd, Name, Stmt};
+use sqlite3_parser::lexer::sql::Parser;
+use sqlite3_parser::{Bump, FallibleIterator as _};
+
+use super::lex;
+use super::queries::{rewrite_macros, unbounded_write};
+use super::{AlterOp, alter_table, created_table, statement_table};
+
+/// What a statement does, as far as the rules care.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Shape {
+    RenameTable { table: String, to: String },
+    RenameColumn { table: String },
+    DropColumn { table: String },
+    AddColumn { table: String, column: String },
+    OtherAlter { table: String },
+    CreateTable { table: String },
+    DropTable { table: String },
+    Write { table: String, has_where: bool },
+    Other,
+}
+
+/// A name as written, unquoted the way SQLite does.
+fn unquote(s: &str) -> String {
+    let b = s.as_bytes();
+    match (b.first(), b.last()) {
+        (Some(b'"'), Some(b'"')) => s[1..s.len() - 1].replace("\"\"", "\""),
+        (Some(b'`'), Some(b'`')) => s[1..s.len() - 1].replace("``", "`"),
+        (Some(b'\''), Some(b'\'')) => s[1..s.len() - 1].replace("''", "'"),
+        (Some(b'['), Some(b']')) => s[1..s.len() - 1].to_owned(),
+        _ => s.to_owned(),
+    }
+    .to_lowercase()
+}
+
+fn name(n: &Name<'_>) -> String {
+    unquote(n.0)
+}
+
+fn by_grammar(sql: &str) -> Shape {
+    let bump = Bump::new();
+    let mut p = Parser::new(&bump, sql.as_bytes());
+    let cmd = match p.next() {
+        Ok(Some(c)) => c,
+        other => panic!("SQLite's grammar rejects {sql:?}: {other:?}"),
+    };
+    let Cmd::Stmt(stmt) = cmd else {
+        return Shape::Other;
+    };
+    match stmt {
+        Stmt::AlterTable(q, body) => {
+            let table = name(&q.name);
+            match body {
+                AlterTableBody::RenameTo(to) => Shape::RenameTable {
+                    table,
+                    to: name(&to),
+                },
+                AlterTableBody::RenameColumn { .. } => Shape::RenameColumn { table },
+                AlterTableBody::DropColumn(_) => Shape::DropColumn { table },
+                AlterTableBody::AddColumn(def) => Shape::AddColumn {
+                    table,
+                    column: name(&def.col_name),
+                },
+                _ => Shape::OtherAlter { table },
+            }
+        }
+        Stmt::CreateTable { tbl_name, .. } => Shape::CreateTable {
+            table: name(&tbl_name.name),
+        },
+        Stmt::DropTable { tbl_name, .. } => Shape::DropTable {
+            table: name(&tbl_name.name),
+        },
+        Stmt::Update {
+            tbl_name,
+            where_clause,
+            ..
+        } => Shape::Write {
+            table: name(&tbl_name.name),
+            has_where: where_clause.is_some(),
+        },
+        Stmt::Delete {
+            tbl_name,
+            where_clause,
+            ..
+        } => Shape::Write {
+            table: name(&tbl_name.name),
+            has_where: where_clause.is_some(),
+        },
+        _ => Shape::Other,
+    }
+}
+
+fn by_tokens(src: &str, s: &lex::Statement) -> Shape {
+    let lower = |t: String| t.to_lowercase();
+    if let Some(alter) = alter_table(src, s) {
+        let table = lower(alter.table.clone());
+        return match alter.op {
+            AlterOp::RenameTable { to } => Shape::RenameTable {
+                table,
+                to: lower(to),
+            },
+            AlterOp::RenameColumn => Shape::RenameColumn { table },
+            AlterOp::DropColumn => Shape::DropColumn { table },
+            AlterOp::AddColumn { def_at } => Shape::AddColumn {
+                table,
+                column: s
+                    .toks
+                    .get(def_at)
+                    .and_then(|t| t.name(src))
+                    .map(lower)
+                    .unwrap_or_default(),
+            },
+            AlterOp::Other => Shape::OtherAlter { table },
+        };
+    }
+    if s.kw(src, 0, "CREATE")
+        && let Some(t) = created_table(src, s)
+    {
+        return Shape::CreateTable { table: lower(t) };
+    }
+    if s.kw(src, 0, "DROP")
+        && let Some(t) = statement_table(src, s)
+    {
+        return Shape::DropTable { table: lower(t) };
+    }
+    let text = &src[s.start..s.end];
+    let toks = lex::tokens(text);
+    let writes = s.kw(src, 0, "UPDATE") || s.kw(src, 0, "DELETE") || s.kw(src, 0, "WITH");
+    if writes {
+        if let Some((_, table)) = unbounded_write(text, &toks) {
+            return Shape::Write {
+                table: lower(table),
+                has_where: false,
+            };
+        }
+        // Bounded: the grammar's table is the one after UPDATE / DELETE FROM.
+        if let Some(Shape::Write { table, .. }) =
+            Some(by_grammar(text)).filter(|g| matches!(g, Shape::Write { .. }))
+        {
+            return Shape::Write {
+                table,
+                has_where: true,
+            };
+        }
+    }
+    Shape::Other
+}
+
+fn corpus() -> Vec<(String, String)> {
+    let mut files: Vec<std::path::PathBuf> = vec![
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sqlite/shapes.sql"),
+    ];
+    if let Some(dirs) = std::env::var_os("PENG_LINT_ORACLE_SQL") {
+        for dir in std::env::split_paths(&dirs) {
+            let mut found = Vec::new();
+            crate::files::discover(&[dir.to_string_lossy().into_owned()], &[], false)
+                .unwrap_or_else(|e| panic!("PENG_LINT_ORACLE_SQL: {e}"))
+                .into_iter()
+                .for_each(|p| found.push(p));
+            files.extend(found);
+        }
+    }
+    files
+        .into_iter()
+        .map(|p| {
+            let text = std::fs::read_to_string(&p).unwrap();
+            (p.display().to_string(), text)
+        })
+        .collect()
+}
+
+#[test]
+fn token_shapes_agree_with_sqlite_grammar() {
+    let mut checked = 0;
+    let mut disagreements = Vec::new();
+    for (path, text) in corpus() {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
+        let query = path.contains("/queries/");
+        for s in lex::lex(&text).statements {
+            let stmt = &text[s.start..s.end];
+            let sql = if query {
+                rewrite_macros(stmt)
+            } else {
+                stmt.to_owned()
+            };
+            // Shapes are taken from the statement as written; for queries,
+            // re-lex the rewritten text so both sides see the same SQL.
+            let relexed = lex::lex(&sql);
+            let Some(rs) = relexed.statements.first() else {
+                continue;
+            };
+            let grammar = by_grammar(&sql);
+            let tokens = by_tokens(&sql, rs);
+            checked += 1;
+            if grammar != tokens {
+                let short: String = sql
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(140)
+                    .collect();
+                disagreements.push(format!(
+                    "{path}: {short}\n    grammar: {grammar:?}\n    tokens:  {tokens:?}"
+                ));
+            }
+        }
+    }
+    assert!(checked >= 40, "only {checked} statements");
+    assert!(
+        disagreements.is_empty(),
+        "{} of {checked} statements:\n{}",
+        disagreements.len(),
+        disagreements.join("\n")
+    );
+    eprintln!("token shapes agree with SQLite's grammar on {checked} statements");
+}

@@ -214,7 +214,7 @@ const NOT_ALIAS: &[&str] = &[
 /// `UPDATE` or `DELETE` with no WHERE at the statement's own level (a WHERE
 /// inside a subquery does not limit the rows written): the verb and the
 /// table.
-fn unbounded_write(src: &str, toks: &[lex::Token]) -> Option<(&'static str, String)> {
+pub(super) fn unbounded_write(src: &str, toks: &[lex::Token]) -> Option<(&'static str, String)> {
     let mut depth = 0usize;
     let mut verb: Option<(usize, &'static str)> = None;
     for (i, t) in toks.iter().enumerate() {

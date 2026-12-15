@@ -83,6 +83,28 @@ squawk has no SQLite support. `sqlite/` has:
   are empty: SQLite 3.54 adds a `NOT NULL` column without a default to an
   empty table, and fails only when the table has rows.
 
+**Tokens, checked against SQLite's grammar.** The rules read statements
+from tokens, which carry the source positions findings need. A parser was
+evaluated as a replacement (December 2026):
+
+| | Real app SQL (1,275 statements) | Modern SQLite syntax (27) | Positions | Binary |
+|---|---|---|---|---|
+| `sqlite3-parser` 0.17 (SQLite's Lemon grammar) | all parsed | all parsed | errors only | +134 KiB |
+| `sqlparser` 0.64 (DataFusion, SQLite dialect) | 233 rejected (18%) | 4 rejected | yes | +1.3 MiB |
+
+`sqlparser` rejects ordinary SQLite (`NOT GLOB`, FTS5 options, `TEMP
+TRIGGER … WHEN NOT EXISTS`, `PRAGMA x = OFF`, `MATERIALIZED`).
+`sqlite3-parser` accepts everything, but its tree has no positions. So the
+tokens stay, and `sqlite3-parser` is a dev-dependency used as an oracle:
+`sqlite/oracle_tests.rs` checks, statement by statement, that the token
+code reads the same shape as SQLite's grammar (what an `ALTER TABLE` does
+and to which table, which table a `CREATE` or `DROP` names, whether an
+`UPDATE` or `DELETE` has a `WHERE` of its own), on
+`tests/fixtures/sqlite/shapes.sql` and on any directories in
+`PENG_LINT_ORACLE_SQL`. On a real app's 1,275 statements they agree on
+every one, and a planted bug (a subquery's `WHERE` taken for the
+statement's) fails the test.
+
 Files replay in the tools' order: peng migrations by version string, then name (peng's `collect`); other files by the number their name starts with, then name. `X.down.sql` comes right after `X.up.sql`.
 dbmate and goose files are split at their down markers. Down parts run in
 a savepoint that is rolled back. With `--since`, unchanged files replay

@@ -1477,4 +1477,6 @@ fn affinity_surprise(ty: &str) -> Option<&'static str> {
 }
 
 #[cfg(test)]
+mod oracle_tests;
+#[cfg(test)]
 mod tests;
