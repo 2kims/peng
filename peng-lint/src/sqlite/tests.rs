@@ -10,6 +10,7 @@ struct TestSettings {
     assume_in_transaction: bool,
     peng: bool,
     foreign_keys_off_directive: Option<String>,
+    foreign_keys_off: bool,
 }
 
 impl TestSettings {
@@ -19,6 +20,7 @@ impl TestSettings {
             sqlite_version: self.sqlite_version,
             replay: self.replay,
             foreign_keys_off_directive: self.foreign_keys_off_directive.clone(),
+            foreign_keys_off: self.foreign_keys_off,
         }
     }
 }
@@ -172,9 +174,9 @@ fn down_files_replay_after_their_up_and_roll_back() {
     ];
     let f = run(&files, &settings());
     // The down replays after its up (no "no such table"), and is rolled
-    // back, so 2_b still finds table a. Its DROP is still a finding.
-    let r: Vec<&str> = f[0].iter().map(|f| f.rule.as_str()).collect();
-    assert_eq!(r, ["ban-drop-table"]);
+    // back, so 2_b still finds table a. It drops the table its own up
+    // created, which is what a down is for: not a finding.
+    assert!(f[0].is_empty(), "{f:?}");
     assert!(f[1].is_empty() && f[2].is_empty(), "{f:?}");
 }
 
@@ -1073,4 +1075,154 @@ fn sqlc_schemas_that_describe_builtin_tables() {
         &settings(),
     );
     assert!(f[0].is_empty(), "{:?}", f[0]);
+}
+
+// ── Regressions found by the real-world corpus (tests/corpus) ─────────
+
+#[test]
+fn diesel_up_and_down_directories() {
+    // Diesel: one directory per migration, up.sql and down.sql. down.sql
+    // sorts first, but replays after its up.sql, and undoes it.
+    let files = [
+        ("m/2018-01-14-171611_create/down.sql", "DROP TABLE users;"),
+        (
+            "m/2018-01-14-171611_create/up.sql",
+            "CREATE TABLE users (id INTEGER PRIMARY KEY);",
+        ),
+        ("m/2018-02-17-205753_more/down.sql", "DROP TABLE posts;"),
+        (
+            "m/2018-02-17-205753_more/up.sql",
+            "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER);\nALTER TABLE users ADD COLUMN n TEXT;",
+        ),
+    ];
+    let f = run(&files, &settings());
+    assert!(f.iter().all(Vec::is_empty), "{f:?}");
+}
+
+#[test]
+fn tool_no_transaction_markers() {
+    let tx = Settings {
+        assume_in_transaction: true,
+        ..settings()
+    };
+    for marked in [
+        "-- no-transaction\nVACUUM;",
+        "-- +goose Up\n-- +goose NO TRANSACTION\nVACUUM;",
+        "-- migrate:up transaction:false\nVACUUM;\n-- migrate:down\n",
+    ] {
+        assert!(
+            !has(marked, &tx, "sqlite-not-allowed-in-transaction"),
+            "{marked}"
+        );
+        assert!(has(marked, &tx, "sqlite-vacuum-in-migration"), "{marked}");
+    }
+    // Not on the first line (sqlx), or another comment: still in a transaction.
+    assert!(has(
+        "VACUUM;\n-- no-transaction\n",
+        &tx,
+        "sqlite-not-allowed-in-transaction"
+    ));
+    // peng runs every migration in a transaction, markers or not.
+    let peng = Settings {
+        peng: true,
+        ..tx.clone()
+    };
+    assert!(has(
+        "-- no-transaction\nVACUUM;",
+        &peng,
+        "sqlite-not-allowed-in-transaction"
+    ));
+}
+
+#[test]
+fn rename_away_rebuild() {
+    // RENAME x TO y, CREATE TABLE x, copy, DROP y: a rebuild.
+    let base = "CREATE TABLE ciphers (id INTEGER PRIMARY KEY, name TEXT);\n-- @next-file\n";
+    let rebuild = "ALTER TABLE ciphers RENAME TO old_ciphers;\nCREATE TABLE ciphers (id INTEGER PRIMARY KEY, name TEXT, notes TEXT);\nINSERT INTO ciphers (id, name) SELECT id, name FROM old_ciphers;\nDROP TABLE old_ciphers;\n";
+    assert!(exempt_rules_of(&format!("{base}{rebuild}")).is_empty());
+    // The recreated table holds the old rows: not new.
+    let after = format!("{base}{rebuild}ALTER TABLE ciphers RENAME COLUMN notes TO body;\n");
+    assert_eq!(exempt_rules_of(&after), ["renaming-column"]);
+    // A rename without the recreate is a rename.
+    assert_eq!(
+        exempt_rules_of(&format!("{base}ALTER TABLE ciphers RENAME TO c2;\n")),
+        ["renaming-table"]
+    );
+}
+
+fn exempt_rules_of(src: &str) -> Vec<String> {
+    let parts: Vec<&str> = src.split(NEXT_FILE).collect();
+    let names: Vec<String> = (0..parts.len()).map(|i| format!("m{i}.sql")).collect();
+    let files: Vec<(&str, &str)> = names
+        .iter()
+        .map(String::as_str)
+        .zip(parts.iter().copied())
+        .collect();
+    exempt_rules(&run(&files, &settings()).pop().unwrap())
+}
+
+#[test]
+fn dropping_a_table_that_does_not_exist() {
+    let s = settings();
+    assert!(!has(
+        "DROP TABLE IF EXISTS archives;\nCREATE TABLE archives (id INTEGER PRIMARY KEY);",
+        &s,
+        "ban-drop-table"
+    ));
+    // One that exists is a drop.
+    assert!(has(
+        "CREATE TABLE a (id INTEGER);\n-- @next-file\nDROP TABLE IF EXISTS a;",
+        &s,
+        "ban-drop-table"
+    ));
+}
+
+#[test]
+fn tool_runs_migrations_with_foreign_keys_off() {
+    let schema = "CREATE TABLE authors (id INTEGER PRIMARY KEY);\nCREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER REFERENCES authors (id) ON DELETE CASCADE);\nCREATE INDEX books_a ON books (author_id);\n";
+    let rebuild = "CREATE TABLE authors_new (id INTEGER PRIMARY KEY);\nINSERT INTO authors_new SELECT id FROM authors;\nDROP TABLE authors;\nALTER TABLE authors_new RENAME TO authors;\n";
+    let on = run(&[("1.sql", schema), ("2.sql", rebuild)], &settings());
+    assert!(
+        on[1]
+            .iter()
+            .any(|f| f.rule == "sqlite-table-rebuild-with-foreign-keys-on")
+    );
+    let off = Settings {
+        foreign_keys_off: true,
+        ..settings()
+    };
+    let f = run(&[("1.sql", schema), ("2.sql", rebuild)], &off);
+    assert!(f[1].is_empty(), "{:?}", f[1]);
+}
+
+#[test]
+fn attached_databases_replay_in_memory() {
+    let f = run(
+        &[(
+            "1.sql",
+            "CREATE TABLE baz.users (id INTEGER PRIMARY KEY);\nINSERT INTO baz.users VALUES (1);",
+        )],
+        &settings(),
+    );
+    assert!(f[0].is_empty(), "{:?}", f[0]);
+}
+
+#[test]
+fn query_files_that_hold_schema() {
+    let inputs = [input(
+        "s.sql",
+        "CREATE TABLE t (id INTEGER PRIMARY KEY);",
+        true,
+    )];
+    let check = |src: &'static str| {
+        let q = [queries::QueryInput { source: src }];
+        let (_, qf) = lint_with_queries(&inputs, &q, &settings().engine(), &mut |w| panic!("{w}"));
+        qf.into_iter().next().unwrap()
+    };
+    // Unnamed DDL in a query file is schema (sqlc reads such files for both).
+    assert!(check("CREATE TABLE t (id INTEGER PRIMARY KEY);").is_empty());
+    // Where the file names its queries, unnamed statements are not queries.
+    assert!(check("-- name: One :one\nSELECT id FROM t;\nSELECT nope FROM t;").is_empty());
+    // Unnamed DML in a plain query file is checked.
+    assert_eq!(check("SELECT nope FROM t;").len(), 1);
 }

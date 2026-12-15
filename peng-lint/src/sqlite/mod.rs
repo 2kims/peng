@@ -29,6 +29,9 @@ pub struct Settings {
     /// file with foreign keys off" (for example `-- migrate: foreign keys
     /// off`), as peng reads `-- peng:foreign_keys off`.
     pub foreign_keys_off_directive: Option<String>,
+    /// The tool runs every migration with foreign keys off (it turns them
+    /// off on the connection first): rebuilds cannot cascade.
+    pub foreign_keys_off: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -113,16 +116,30 @@ pub fn lint_with_queries(
     let mut renames: Vec<((usize, usize), String, String)> = Vec::new();
     // Tables created by files new in the change, as of the current file.
     let mut new_tables: HashSet<String> = HashSet::new();
+    // The up migration just replayed: its key and the tables it created.
+    type UpKey = (String, Vec<u8>, String);
+    let mut last_up: Option<(UpKey, HashSet<String>)> = None;
     for (k, i) in replay_order(inputs).into_iter().enumerate() {
         let input = &inputs[i];
-        let mut file = FileLint::new(input, settings, &new_tables);
+        // A down migration undoes its own up: the tables that up created
+        // are new to it (dropping them is the point).
+        let (dir, key, stem, down) = replay_key(input);
+        let mut visible = new_tables.clone();
+        if down == 1
+            && let Some((up_key, created)) = &last_up
+            && *up_key == (dir.clone(), key.clone(), stem.clone())
+        {
+            visible.extend(created.iter().cloned());
+        }
+        let mut file = FileLint::new(input, settings, &visible);
         for (range, down) in sections(input.name, input.source) {
             file.run_part(range, down, &mut replay, warn);
         }
-        let (findings, w, r, created) = file.finish();
+        let (findings, w, r, created, own) = file.finish();
         if let Some(created) = created {
             new_tables = created;
         }
+        last_up = (down == 0).then(|| ((dir, key, stem), own));
         out[i] = findings;
         watches.extend(w.into_iter().map(|w| ((k, w.start), i, w)));
         renames.extend(r.into_iter().map(|(at, from, to)| ((k, at), from, to)));
@@ -165,13 +182,26 @@ fn replay_order(inputs: &[Input<'_>]) -> Vec<usize> {
     order
 }
 
-fn replay_key(input: &Input<'_>) -> (String, Vec<u8>, String, u8) {
-    let (dir, file) = input.name.rsplit_once('/').unwrap_or(("", input.name));
-    let (stem, down) = if let Some(s) = file.strip_suffix(".down.sql") {
-        (s, 1)
+/// A migration file's directory, its stem (what an up and its down share)
+/// and whether it is the down half: `X.up.sql`/`X.down.sql`
+/// (golang-migrate, peng, sqlx), or `X/up.sql`/`X/down.sql` (Diesel), where
+/// the migration is the directory.
+fn migration_parts(name: &str) -> (&str, &str, u8) {
+    let (dir, file) = name.rsplit_once('/').unwrap_or(("", name));
+    if file == "up.sql" || file == "down.sql" {
+        let (parent, stem) = dir.rsplit_once('/').unwrap_or(("", dir));
+        return (parent, stem, u8::from(file == "down.sql"));
+    }
+    if let Some(s) = file.strip_suffix(".down.sql") {
+        (dir, s, 1)
     } else {
-        (file.strip_suffix(".up.sql").unwrap_or(file), 0)
-    };
+        (dir, file.strip_suffix(".up.sql").unwrap_or(file), 0)
+    }
+}
+
+fn replay_key(input: &Input<'_>) -> (String, Vec<u8>, String, u8) {
+    let file = input.name.rsplit_once('/').map_or(input.name, |(_, f)| f);
+    let (dir, stem, down) = migration_parts(input.name);
     if input.peng
         && let Some(m) = peng_core::parse_filename(file)
     {
@@ -215,8 +245,32 @@ fn sections(name: &str, src: &str) -> Vec<(std::ops::Range<usize>, bool)> {
     }
     match down_at {
         Some(d) => vec![(0..d, false), (d..src.len(), true)],
-        None => vec![(0..src.len(), name.ends_with(".down.sql"))],
+        None => vec![(0..src.len(), migration_parts(name).2 == 1)],
     }
+}
+
+/// Whether the file asks its migration tool to run it outside a
+/// transaction: sqlx's `-- no-transaction` (first line), goose's
+/// `-- +goose NO TRANSACTION`, or dbmate's `transaction:false` on its
+/// `-- migrate:up` line.
+fn no_transaction_marker(src: &str) -> bool {
+    let mut lines = src.lines().map(str::trim).filter(|l| !l.is_empty());
+    if lines
+        .clone()
+        .next()
+        .is_some_and(|l| l.eq_ignore_ascii_case("-- no-transaction"))
+    {
+        return true;
+    }
+    lines.any(|l| {
+        let lower = l.to_ascii_lowercase();
+        let Some(rest) = lower.strip_prefix("--").map(str::trim_start) else {
+            return false;
+        };
+        rest == "+goose no transaction"
+            || (rest.starts_with("migrate:up")
+                && rest.split_whitespace().any(|w| w == "transaction:false"))
+    })
 }
 
 /// Rules whose findings come from replay errors, by SQLite's message.
@@ -320,6 +374,14 @@ struct FileLint<'a, 's> {
     new_tables: HashSet<String>,
     /// The current statement alters or drops one of `new_tables`.
     on_new_table: bool,
+    /// `new_tables` as the file started: what it created is the rest.
+    inherited_new: HashSet<String>,
+    /// Rebuilds that rename the table away first: (statement start,
+    /// lower-cased table, lower-cased temporary name).
+    renamed_away: Vec<(usize, String, String)>,
+    /// For a DROP TABLE, whether replay has the table: dropping a table
+    /// that does not exist (`IF EXISTS`) changes nothing.
+    drop_target_exists: Option<bool>,
 }
 
 /// Rules about changes that break running code or existing rows: none
@@ -357,13 +419,42 @@ impl<'a, 's> FileLint<'a, 's> {
             .filter_map(|t| Comment::from_token(t.text(src), t.start))
             .collect();
         let ignores = Ignores::new(src, &index, &comments);
-        let assume_tx = input.assume_in_transaction && !ignores.disable_assume_in_transaction;
+        // A file the tool runs outside a transaction, by the tool's own
+        // marker. peng has none, and runs every file in one.
+        let tool_says_no_tx = !input.peng && no_transaction_marker(src);
+        let assume_tx = input.assume_in_transaction
+            && !ignores.disable_assume_in_transaction
+            && !tool_says_no_tx;
         let mut rename_targets = Vec::new();
         for s in &lexed.statements {
             if let Some(alter) = alter_table(src, s)
                 && let AlterOp::RenameTable { to, .. } = alter.op
             {
                 rename_targets.push((s.start, to.to_lowercase()));
+            }
+        }
+        // The other rebuild: RENAME x TO y, CREATE TABLE x, copy, DROP y.
+        // The rename and the drop are its steps; x keeps its name.
+        let mut renamed_away = Vec::new();
+        for (i, s) in lexed.statements.iter().enumerate() {
+            let Some(alter) = alter_table(src, s) else {
+                continue;
+            };
+            let AlterOp::RenameTable { to } = &alter.op else {
+                continue;
+            };
+            let (x, y) = (alter.table.to_lowercase(), to.to_lowercase());
+            let later = &lexed.statements[i + 1..];
+            let recreated = later.iter().any(|l| {
+                l.kw(src, 0, "CREATE")
+                    && created_table(src, l).is_some_and(|t| t.to_lowercase() == x)
+            });
+            let dropped = later.iter().any(|l| {
+                statement_table(src, l).is_some_and(|t| t.to_lowercase() == y)
+                    && l.kw(src, 0, "DROP")
+            });
+            if recreated && dropped {
+                renamed_away.push((s.start, x, y));
             }
         }
         let peng_directive = input.peng
@@ -387,6 +478,8 @@ impl<'a, 's> FileLint<'a, 's> {
             assume_tx,
             findings: Vec::new(),
             rename_targets,
+            renamed_away,
+            drop_target_exists: None,
             dropped: HashSet::new(),
             fk_off_by_directive,
             fk_off_by_pragma: false,
@@ -395,6 +488,7 @@ impl<'a, 's> FileLint<'a, 's> {
             renames: Vec::new(),
             new_tables: new_tables.clone(),
             on_new_table: false,
+            inherited_new: new_tables.clone(),
         }
     }
 
@@ -487,6 +581,13 @@ impl<'a, 's> FileLint<'a, 's> {
             .collect();
         let saved = down && replay.as_ref().is_some_and(Replay::savepoint);
         for s in &stmts {
+            self.drop_target_exists = match (
+                replay.as_ref(),
+                s.kw(self.src, 0, "DROP") && s.kw(self.src, 1, "TABLE"),
+            ) {
+                (Some(r), true) => statement_table(self.src, s).map(|t| r.table_exists(&t)),
+                _ => None,
+            };
             self.check_tokens(s);
             self.check_replay(s, replay, warn);
         }
@@ -501,7 +602,8 @@ impl<'a, 's> FileLint<'a, 's> {
     }
 
     /// The file's findings, the foreign keys it adds (none when it is
-    /// context, or its replay failed), and its table renames.
+    /// context, or its replay failed), its table renames, its new tables
+    /// when it is new in the change, and the tables it created.
     #[allow(clippy::type_complexity)]
     fn finish(
         mut self,
@@ -510,6 +612,7 @@ impl<'a, 's> FileLint<'a, 's> {
         Vec<FkWatch>,
         Vec<(usize, String, String)>,
         Option<HashSet<String>>,
+        HashSet<String>,
     ) {
         let watches = if self.input.lint && !self.replay_failed {
             std::mem::take(&mut self.fk_watch)
@@ -517,6 +620,11 @@ impl<'a, 's> FileLint<'a, 's> {
             Vec::new()
         };
         let renames = std::mem::take(&mut self.renames);
+        let own: HashSet<String> = self
+            .new_tables
+            .difference(&self.inherited_new)
+            .cloned()
+            .collect();
         let new_tables = self
             .input
             .new_in_change
@@ -531,7 +639,7 @@ impl<'a, 's> FileLint<'a, 's> {
             f.extend(ignores.unknown);
         }
         f.sort_by_key(|f| (f.start, f.end));
-        (f, watches, renames, new_tables)
+        (f, watches, renames, new_tables, own)
     }
 
     // ── token rules ─────────────────────────────────────────────────
@@ -646,7 +754,15 @@ impl<'a, 's> FileLint<'a, 's> {
                 i += 3;
             }
             if let Some((t, _)) = qualified_name(src, &s.toks, i) {
-                self.new_tables.insert(t.to_lowercase());
+                let lower = t.to_lowercase();
+                // Recreated by a rebuild: it gets the old rows.
+                if !self
+                    .renamed_away
+                    .iter()
+                    .any(|(at, x, _)| *at < s.start && *x == lower)
+                {
+                    self.new_tables.insert(lower);
+                }
             }
         } else if s.kw(src, 0, "DROP") && s.kw(src, 1, "TABLE") {
             if let Some(t) = statement_table(src, s) {
@@ -717,7 +833,8 @@ impl<'a, 's> FileLint<'a, 's> {
         let op_toks = &s.toks[alter.op_at..];
         match alter.op {
             AlterOp::RenameTable { to, .. } => {
-                if !self.dropped.contains(&to.to_lowercase()) {
+                let renamed_away = self.renamed_away.iter().any(|(at, _, _)| *at == s.start);
+                if !self.dropped.contains(&to.to_lowercase()) && !renamed_away {
                     self.warn_at(
                         "renaming-table",
                         op_toks,
@@ -808,8 +925,12 @@ impl<'a, 's> FileLint<'a, 's> {
         let rebuild = self
             .rename_targets
             .iter()
-            .any(|(at, to)| *at > s.start && *to == lower);
-        if !rebuild {
+            .any(|(at, to)| *at > s.start && *to == lower)
+            || self
+                .renamed_away
+                .iter()
+                .any(|(at, _, y)| *at < s.start && *y == lower);
+        if !rebuild && self.drop_target_exists != Some(false) {
             self.warn_at(
                 "ban-drop-table",
                 &s.toks,
@@ -1050,7 +1171,16 @@ impl<'a, 's> FileLint<'a, 's> {
             return;
         }
         let text = &src[s.start..s.end];
-        match r.exec(text) {
+        let mut result = r.exec(text);
+        // A table in a database the migrations attach at run time: attach
+        // an empty in-memory one under that name, and run it again.
+        if let Err(Failure::Sql { message, .. }) = &result
+            && let Some(schema) = message.strip_prefix("unknown database ")
+            && r.attach_memory(schema.trim())
+        {
+            result = r.exec(text);
+        }
+        match result {
             Ok(()) => {}
             Err(Failure::TooSlow) => {
                 warn(format!(
@@ -1113,6 +1243,7 @@ impl<'a, 's> FileLint<'a, 's> {
 
     fn check_drop_references(&mut self, s: &Statement, r: &Replay) {
         if !self.on("sqlite-table-rebuild-with-foreign-keys-on")
+            || self.settings.foreign_keys_off
             || self.fk_off_by_directive
             || self.fk_off_by_pragma
         {

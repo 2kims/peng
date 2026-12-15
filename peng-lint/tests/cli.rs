@@ -701,8 +701,8 @@ fn peng_sqlite_project_defaults_and_rules() {
     assert_eq!(code(&o), 1, "{}", stderr(&o));
     let v = json(&o);
     let want: Vec<(String, String)> = [
-        ("20260101000000_schema.down.sql", "ban-drop-table"),
-        ("20260101000000_schema.down.sql", "ban-drop-table"),
+        // 20260101000000_schema.down.sql drops what its own up created:
+        // not a finding.
         ("20260103000000_bad.down.sql", "peng-down-not-a-marker"),
         ("20260103000000_bad.up.sql", "peng-directive-typo"),
         (

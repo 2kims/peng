@@ -45,6 +45,9 @@ pub struct FileConfig {
     pub sqlite_version: Option<sqlite::Version>,
     /// SQLite: the project's own "foreign keys off" first line.
     pub foreign_keys_off_directive: Option<String>,
+    /// SQLite: `foreign_keys = "off"`, the tool runs migrations with
+    /// foreign keys off.
+    pub foreign_keys_off: bool,
     /// An sqlc config (sqlc.yaml or sqlc.json) to lint, resolved against
     /// the config file's directory.
     pub sqlc: Option<PathBuf>,
@@ -67,6 +70,7 @@ struct PengLintToml {
     assume_in_transaction: Option<bool>,
     sqlite_version: Option<String>,
     foreign_keys_off_directive: Option<String>,
+    foreign_keys: Option<String>,
     sqlc: Option<PathBuf>,
 }
 
@@ -145,6 +149,16 @@ pub fn load(path: &Path) -> Result<FileConfig, String> {
                     })
                     .transpose()?,
                 foreign_keys_off_directive: t.foreign_keys_off_directive,
+                foreign_keys_off: match t.foreign_keys.as_deref() {
+                    None | Some("on") => false,
+                    Some("off") => true,
+                    Some(other) => {
+                        return Err(format!(
+                            "config {}: foreign_keys must be \"on\" or \"off\", not {other:?}",
+                            path.display()
+                        ));
+                    }
+                },
                 sqlc: t
                     .sqlc
                     .map(|p| path.parent().unwrap_or(Path::new(".")).join(p)),
@@ -161,6 +175,7 @@ pub fn load(path: &Path) -> Result<FileConfig, String> {
                 assume_in_transaction: t.assume_in_transaction,
                 sqlite_version: None,
                 foreign_keys_off_directive: None,
+                foreign_keys_off: false,
                 sqlc: None,
             }
         }

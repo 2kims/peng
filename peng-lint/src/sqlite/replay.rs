@@ -60,6 +60,9 @@ impl Replay {
     pub fn new() -> Result<Self, String> {
         let mut conn = Connection::open_in_memory().map_err(|e| format!("replay: {e}"))?;
         conn.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+            // Only an in-memory database may be attached (attach_memory):
+            // a file name could create or read a file.
+            AuthAction::Attach { filename } if filename == ":memory:" => Authorization::Allow,
             AuthAction::Attach { .. } | AuthAction::Detach { .. } => Authorization::Deny,
             _ => Authorization::Allow,
         }))
@@ -143,6 +146,27 @@ impl Replay {
         st.query_map([table], |r| r.get::<_, String>(0))
             .map(|rows| rows.filter_map(Result::ok).collect())
             .unwrap_or_default()
+    }
+
+    /// Attaches an empty in-memory database as `schema`, for migrations
+    /// that create tables in an attached database (`CREATE TABLE
+    /// other.t …`). Nothing is written anywhere.
+    pub fn attach_memory(&self, schema: &str) -> bool {
+        let quoted = format!("\"{}\"", schema.replace('"', "\"\""));
+        self.conn
+            .execute_batch(&format!("ATTACH ':memory:' AS {quoted}"))
+            .is_ok()
+    }
+
+    /// Whether a table (or view) named `name` exists.
+    pub fn table_exists(&self, name: &str) -> bool {
+        self.conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type IN ('table', 'view') AND name = ?1 COLLATE NOCASE",
+                [name],
+                |r| r.get::<_, i64>(0),
+            )
+            .is_ok_and(|n| n > 0)
     }
 
     /// Whether `name` is one of SQLite's own tables: `sqlite_…` (which no
@@ -363,6 +387,22 @@ mod tests {
             .unwrap();
         assert!(r.unindexed_foreign_keys("j").is_empty());
         assert!(r.unindexed_foreign_keys("p").is_empty());
+    }
+
+    #[test]
+    fn attaches_only_in_memory_databases() {
+        let r = Replay::new().unwrap();
+        assert!(r.attach_memory("baz"));
+        r.exec("CREATE TABLE baz.users (id INTEGER PRIMARY KEY)")
+            .unwrap();
+        r.exec("SELECT id FROM baz.users").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.db");
+        assert!(
+            r.exec(&format!("ATTACH '{}' AS x", path.display()))
+                .is_err()
+        );
+        assert!(!path.exists());
     }
 
     #[test]

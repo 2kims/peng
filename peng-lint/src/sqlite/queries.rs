@@ -101,9 +101,21 @@ pub fn check(replay: &Replay, q: &QueryInput<'_>, selection: &Selection) -> Vec<
     let ignores = Ignores::new(src, &index, &comments);
     let mut out = Vec::new();
     let mut prev_end = 0;
+    let named_queries = lexed.comments.iter().any(|c| {
+        c.text(src)
+            .strip_prefix("--")
+            .is_some_and(|b| b.trim_start().starts_with("name:"))
+    });
     for s in &lexed.statements {
         let name = query_name(src, &lexed.comments, prev_end, s.start);
         prev_end = s.end;
+        // sqlc's queries are the statements a `-- name:` comment names;
+        // anything else in a query file (a schema sqlc also reads, say)
+        // is not one, and unnamed DDL is schema in any query file.
+        let ddl = ["CREATE", "ALTER", "DROP"].iter().any(|k| s.kw(src, 0, k));
+        if name.is_none() && (named_queries || ddl) {
+            continue;
+        }
         let text = rewrite_macros(&src[s.start..s.end]);
         let what = name.map_or_else(|| "this query".to_owned(), |(n, _)| format!("query {n}"));
         // A query's findings are about it as a whole: at its `-- name:`

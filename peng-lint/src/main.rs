@@ -257,6 +257,7 @@ fn run(opts: Opts) -> Result<ExitCode, Failure> {
             sqlite_version: opts.sqlite_version.or(fc.sqlite_version),
             replay: !opts.no_replay,
             foreign_keys_off_directive: fc.foreign_keys_off_directive.clone(),
+            foreign_keys_off: fc.foreign_keys_off,
         },
     };
     let ctx = Ctx {
