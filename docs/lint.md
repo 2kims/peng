@@ -129,7 +129,7 @@ The JSON document is versioned:
 ```json
 {
   "version": 1,
-  "tool": { "name": "peng-lint", "version": "X.Y.Z", "squawk_linter": "2.68.0" },
+  "tool": { "name": "peng-lint", "version": "X.Y.Z", "squawk_linter": "2.75.0" },
   "summary": { "files_checked": 3, "files_with_violations": 1, "violations": 2 },
   "violations": [
     {

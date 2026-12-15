@@ -112,22 +112,22 @@ pub fn lint(sql: &str, settings: &Settings, own: Vec<Finding>) -> Vec<Finding> {
             // squawk's fixes are suggestions; peng-lint does not apply them.
             let fix = v.fix.map(|f| Fix {
                 safe: false,
-                title: f.title,
+                title: f.title.into_owned(),
                 edits: f
                     .edits
                     .into_iter()
                     .map(|e| Edit {
                         start: e.text_range.start().into(),
                         end: e.text_range.end().into(),
-                        text: e.text.unwrap_or_default(),
+                        text: e.text.map(|t| t.into_owned()).unwrap_or_default(),
                     })
                     .collect(),
             });
             finding(
                 v.code.to_string(),
                 Level::Warning,
-                v.message,
-                v.help,
+                v.message.into_owned(),
+                v.help.map(|h| h.into_owned()),
                 v.text_range.start().into(),
                 v.text_range.end().into(),
                 fix,
@@ -476,7 +476,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             c.help.as_deref(),
-            Some("Use `concurrently` to avoid blocking writes.")
+            Some("use `concurrently` to avoid blocking writes")
         );
     }
 

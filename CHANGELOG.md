@@ -18,7 +18,7 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
   ([docs/lint.md](docs/lint.md)), shipped next to `peng` and run as
   `peng-lint` or `peng lint`. Run it in CI or before a commit.
   - Postgres: squawk's rules, from squawk's own linter (squawk-linter
-    2.68.0, Apache-2.0 OR MIT), so findings, `.squawk.toml` and
+    2.75.0, Apache-2.0 OR MIT), so findings, `.squawk.toml` and
     `-- squawk-ignore` comments match squawk's.
   - SQLite: peng-lint's own rules, checked against a replay of the
     migrations on a scratch database built like peng's (SQLite 3.54.1):

@@ -4,8 +4,8 @@ description = "Migration linter for Postgres and SQLite"
 version = "0.1.0"
 edition = "2024"
 # Follows squawk's MSRV, independent of rs/ (the engine's pinned toolchain).
-# squawk-linter 2.68.0 needs 1.94; 2.75.0 needs 1.100.
-rust-version = "1.96"
+# squawk-linter 2.75.0 needs Rust 1.100 (2.68.0 needed 1.94).
+rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/2kims/peng"
 publish = false
@@ -14,8 +14,8 @@ publish = false
 # Postgres rules come from squawk (Apache-2.0 OR MIT), pinned exactly.
 # Renovate bumps these three together; SQUAWK_LINTER_VERSION in
 # src/postgres.rs and the CI's squawk-cli version follow this pin.
-squawk-linter = "=2.68.0"
-squawk-syntax = "=2.68.0"
+squawk-linter = "=2.75.0"
+squawk-syntax = "=2.75.0"
 # squawk-linter's own renderer and rule enumeration, same versions as its tree.
 annotate-snippets = "0.12.16"
 enum-iterator = "2.1"
