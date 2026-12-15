@@ -143,15 +143,19 @@ cannot see them. Two checks ask SQLite directly:
   error points at the word. It is rewritten as a string, and the statement
   is prepared again until it passes. Nothing runs.
 
-- **Unique indexes over columns the migration fills in**: inside a
-  savepoint, replay inserts pairs of rows built to collide (equal except
-  where a unique key forces them apart, with NULL variants per nullable
-  column). It runs the file's UPDATEs of the table, then the index without
-  its WHERE. If the index builds, old rows cannot make it fail. A CHECK
+- **Unique indexes on tables the migration changes**: inside a savepoint,
+  replay empties the table and inserts pairs of rows built to collide
+  (equal except where a unique key forces them apart, with NULL variants
+  per nullable column). It runs the file's writes to the table (UPDATE,
+  DELETE, INSERT, REPLACE), then the index without its WHERE. If the
+  writes leave no rows, the probe is inconclusive. If the index builds, old rows cannot make it fail. A CHECK
   that a made-up value breaks is retried with the literals of the check
   SQLite names. Without replay, the probe uses a shadow schema: every
   statement runs on a second scratch database, failures skipped, no
-  findings.
+  findings. A statement that runs too long there stops the shadow.
+- **Non-constant defaults**: a parenthesized `ADD COLUMN … DEFAULT (…)` is
+  run by SQLite on a one-row scratch table; only its "non-constant
+  default" error reports it (`(0)` and `('x')` are constants).
 
 Rules that depend on the data in production (`sqlite-unique-index-on-existing-table`,
 `sqlite-add-column-not-null-without-default`) are token rules, because replay's tables

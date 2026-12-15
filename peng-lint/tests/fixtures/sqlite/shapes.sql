@@ -61,3 +61,5 @@ UPDATE OR IGNORE main."order items" SET qty = 0 WHERE id = 1;
 DELETE FROM main.[order items] WHERE sku IN (SELECT sku FROM t WHERE a > 1);
 UPDATE "order items" SET qty = (SELECT count(*) FROM t WHERE t.a = 1);
 WITH gone AS (SELECT id FROM t WHERE a > 1) DELETE FROM "order items";
+WITH src (k) AS (SELECT 'into') INSERT INTO "main"."w" (k) SELECT k FROM src;
+INSERT INTO main.[w2] DEFAULT VALUES;

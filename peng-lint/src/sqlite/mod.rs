@@ -102,7 +102,7 @@ pub fn lint_with_queries(
     // The schema without replay's findings, for the probes that need a
     // schema when replay is off (or a failing context file turned it off):
     // every statement runs, and those that fail are skipped.
-    let shadow = settings
+    let mut shadow = settings
         .selection
         .on("sqlite-unique-index-on-existing-table")
         .then(|| Replay::new().ok())
@@ -141,7 +141,7 @@ pub fn lint_with_queries(
         }
         let mut file = FileLint::new(input, settings, &visible);
         for (range, down) in sections(input.name, input.source) {
-            file.run_part(range, down, &mut replay, shadow.as_ref(), warn);
+            file.run_part(range, down, &mut replay, &mut shadow, warn);
         }
         let (findings, w, r, created, own) = file.finish();
         if let Some(created) = created {
@@ -589,7 +589,7 @@ impl<'a, 's> FileLint<'a, 's> {
         range: std::ops::Range<usize>,
         down: bool,
         replay: &mut Option<Replay>,
-        shadow: Option<&Replay>,
+        shadow: &mut Option<Replay>,
         warn: &mut dyn FnMut(String),
     ) {
         let stmts: Vec<Statement> = self
@@ -600,7 +600,7 @@ impl<'a, 's> FileLint<'a, 's> {
             .cloned()
             .collect();
         let saved = down && replay.as_ref().is_some_and(Replay::savepoint);
-        let shadow_saved = down && shadow.is_some_and(Replay::savepoint);
+        let shadow_saved = down && shadow.as_ref().is_some_and(Replay::savepoint);
         for s in &stmts {
             self.drop_target_exists = match (
                 replay.as_ref(),
@@ -609,16 +609,22 @@ impl<'a, 's> FileLint<'a, 's> {
                 (Some(r), true) => statement_table(self.src, s).map(|t| r.table_exists(&t)),
                 _ => None,
             };
-            self.unique_collides = match (replay.as_ref().or(shadow), created_index(self.src, s)) {
+            self.unique_collides = match (
+                replay.as_ref().or(shadow.as_ref()),
+                created_index(self.src, s),
+            ) {
                 (Some(r), Some((table, true))) => self.probe_unique_index(r, s, &table),
                 _ => None,
             };
             self.check_tokens(s);
             self.check_replay(s, replay, warn);
-            if let Some(sh) = shadow
+            if let Some(sh) = shadow.as_ref()
                 && self.replayable(s, sh)
+                && sh.exec(&self.src[s.start..s.end]) == Err(Failure::TooSlow)
             {
-                let _ = sh.exec(&self.src[s.start..s.end]);
+                // Quietly, like the shadow itself: the probe falls back to
+                // reading the tokens.
+                *shadow = None;
             }
         }
         if down {
@@ -629,7 +635,7 @@ impl<'a, 's> FileLint<'a, 's> {
         if saved && let Some(r) = replay.as_ref() {
             r.rollback_savepoint();
         }
-        if shadow_saved && let Some(sh) = shadow {
+        if shadow_saved && let Some(sh) = shadow.as_ref() {
             sh.rollback_savepoint();
         }
     }
@@ -980,7 +986,19 @@ impl<'a, 's> FileLint<'a, 's> {
                     .windows(2)
                     .position(|w| w[0].is_kw(src, "NOT") && w[1].is_kw(src, "NULL"));
                 let has_default = def.iter().any(|t| t.is_kw(src, "DEFAULT"));
-                let generated = def.iter().any(|t| t.is_kw(src, "GENERATED") || t.is_kw(src, "AS"));
+                // GENERATED ALWAYS AS (…), or the short `AS (…)`; an AS inside
+                // parentheses (CAST(… AS …) in a DEFAULT or CHECK) is not one.
+                let generated = {
+                    let mut depth = 0usize;
+                    def.iter().any(|t| {
+                        if t.is_punct(src, "(") {
+                            depth += 1;
+                        } else if t.is_punct(src, ")") {
+                            depth = depth.saturating_sub(1);
+                        }
+                        t.is_kw(src, "GENERATED") || (depth == 0 && t.is_kw(src, "AS"))
+                    })
+                };
                 if let Some(i) = not_null
                     && !has_default
                     && !generated
@@ -995,10 +1013,15 @@ impl<'a, 's> FileLint<'a, 's> {
                 if let Some(i) = def.iter().position(|t| t.is_kw(src, "DEFAULT"))
                     && let Some(v) = def.get(i + 1)
                 {
+                    // A parenthesized default may still be constant (`(0)`,
+                    // `(-1)`, `('x')`): SQLite decides, on a table with a row.
                     let non_constant = ["CURRENT_TIME", "CURRENT_DATE", "CURRENT_TIMESTAMP"]
                         .iter()
                         .any(|k| v.is_kw(src, k))
-                        || v.is_punct(src, "(");
+                        || (v.is_punct(src, "(")
+                            && def.get(split_parens(src, def, i + 1).1).is_some_and(|close| {
+                                Replay::constant_default(&src[v.start..close.end]) != Some(true)
+                            }));
                     if non_constant {
                         self.warn_at(
                             "sqlite-add-column-non-constant-default",
@@ -1288,9 +1311,34 @@ impl<'a, 's> FileLint<'a, 's> {
             .collect()
     }
 
-    /// Replay's probe for a CREATE UNIQUE INDEX over columns this file
-    /// added: the file's UPDATEs of the table before it, run on rows built
-    /// to collide. `None` when no indexed column was added here.
+    /// The statements of this file before `s` that write to `table`:
+    /// UPDATE, DELETE, INSERT and REPLACE.
+    fn writes_before(&self, s: &Statement, table: &str) -> Vec<&'a str> {
+        let src = self.src;
+        self.lexed
+            .statements
+            .iter()
+            .filter(|l| l.start < s.start)
+            // Not a trigger's body: it writes later, not here.
+            .filter(|l| {
+                ["UPDATE", "DELETE", "INSERT", "REPLACE", "WITH"]
+                    .iter()
+                    .any(|k| l.kw(src, 0, k))
+            })
+            .filter(|l| {
+                queries::write_target(src, &l.toks)
+                    .map(|(_, t, _)| t)
+                    .or_else(|| insert_target(src, &l.toks))
+                    .is_some_and(|t| t.eq_ignore_ascii_case(table))
+            })
+            .map(|l| &src[l.start..l.end])
+            .collect()
+    }
+
+    /// Replay's probe for a CREATE UNIQUE INDEX on a table this file added
+    /// columns to or wrote to before it: the file's writes to the table,
+    /// run on rows built to collide. `None` when it did neither, or the
+    /// probe could not run.
     fn probe_unique_index(&self, r: &Replay, s: &Statement, table: &str) -> Option<bool> {
         let src = self.src;
         let added: Vec<String> = self
@@ -1298,20 +1346,10 @@ impl<'a, 's> FileLint<'a, 's> {
             .into_iter()
             .map(|(n, _)| n.to_lowercase())
             .collect();
-        if added.is_empty() {
+        let updates = self.writes_before(s, table);
+        if added.is_empty() && updates.is_empty() {
             return None;
         }
-        let updates: Vec<&str> = self
-            .lexed
-            .statements
-            .iter()
-            .filter(|l| l.start < s.start)
-            .filter(|l| {
-                queries::write_target(src, &l.toks)
-                    .is_some_and(|(verb, t, _)| verb == "updates" && t.eq_ignore_ascii_case(table))
-            })
-            .map(|l| &src[l.start..l.end])
-            .collect();
         // A partial index is probed whole: its condition may hold on old
         // rows the probe's made-up values never match, and if the whole
         // index cannot fail, neither can a part of it.
@@ -1381,15 +1419,15 @@ impl<'a, 's> FileLint<'a, 's> {
                 .collect(),
             _ => Vec::new(),
         };
-        let added = self.added_columns(s, &table);
-        let any_added = indexed
-            .iter()
-            .any(|c| added.iter().any(|(n, _)| n.eq_ignore_ascii_case(c)));
-        let filled_safely = any_added
-            && match self.unique_collides {
-                Some(collides) => !collides,
-                None => indexed.iter().any(|c| null_in_old_rows(c)),
-            };
+        // Without the probe, a write to the table may have filled the NULL
+        // column, so only an untouched one counts.
+        let filled_safely = match self.unique_collides {
+            Some(collides) => !collides,
+            None => {
+                self.writes_before(s, &table).is_empty()
+                    && indexed.iter().any(|c| null_in_old_rows(c))
+            }
+        };
         if unique && !filled_safely {
             self.warn_at(
                 "sqlite-unique-index-on-existing-table",
@@ -2063,6 +2101,40 @@ fn quote_ident(name: &str) -> String {
 }
 
 /// `name` or `schema.name` at `toks[i]`: the name and the index after it.
+/// The table an INSERT or REPLACE writes to (`INSERT [OR …] INTO
+/// [schema.]table`, after any WITH clause).
+fn insert_target(src: &str, toks: &[Token]) -> Option<String> {
+    if !["INSERT", "REPLACE", "WITH"]
+        .iter()
+        .any(|k| toks.first().is_some_and(|t| t.is_kw(src, k)))
+    {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut verb = false;
+    for (i, t) in toks.iter().enumerate() {
+        if t.is_punct(src, "(") {
+            depth += 1;
+        } else if t.is_punct(src, ")") {
+            depth = depth.saturating_sub(1);
+        } else if depth > 0 {
+            continue;
+        } else if !verb {
+            if t.is_kw(src, "INSERT") || t.is_kw(src, "REPLACE") {
+                verb = true;
+            } else if ["SELECT", "UPDATE", "DELETE", "VALUES"]
+                .iter()
+                .any(|k| t.is_kw(src, k))
+            {
+                return None;
+            }
+        } else if t.is_kw(src, "INTO") {
+            return qualified_name(src, toks, i + 1).map(|(n, _)| n);
+        }
+    }
+    None
+}
+
 fn qualified_name(src: &str, toks: &[Token], i: usize) -> Option<(String, usize)> {
     let first = toks.get(i)?.name(src)?;
     if toks.get(i + 1).is_some_and(|t| t.is_punct(src, ".")) {

@@ -53,6 +53,9 @@ enum Shape {
         table: String,
         has_where: bool,
     },
+    Insert {
+        table: String,
+    },
     Other,
 }
 
@@ -135,6 +138,9 @@ fn by_grammar(sql: &str) -> Shape {
             table: name(&tbl_name.name),
             has_where: where_clause.is_some(),
         },
+        Stmt::Insert { tbl_name, .. } => Shape::Insert {
+            table: name(&tbl_name.name),
+        },
         _ => Shape::Other,
     }
 }
@@ -192,6 +198,11 @@ fn by_tokens(src: &str, s: &lex::Statement) -> Shape {
         return Shape::Write {
             table: lower(table),
             has_where,
+        };
+    }
+    if let Some(table) = super::insert_target(text, &toks) {
+        return Shape::Insert {
+            table: lower(table),
         };
     }
     Shape::Other

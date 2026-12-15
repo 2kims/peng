@@ -79,6 +79,24 @@ impl Replay {
         Ok(Self { conn, ticks })
     }
 
+    /// Whether SQLite takes `expr` as the DEFAULT of a column added to a
+    /// table that has rows: SQLite's own verdict, on a scratch table.
+    /// `None` when the expression fails for another reason.
+    pub fn constant_default(expr: &str) -> Option<bool> {
+        let r = Self::new().ok()?;
+        r.exec("CREATE TABLE peng_lint_default (a)").ok()?;
+        r.exec("INSERT INTO peng_lint_default VALUES (1)").ok()?;
+        match r.exec(&format!(
+            "ALTER TABLE peng_lint_default ADD COLUMN c DEFAULT {expr}"
+        )) {
+            Ok(()) => Some(true),
+            Err(Failure::Sql { message, .. }) if message.contains("non-constant default") => {
+                Some(false)
+            }
+            Err(_) => None,
+        }
+    }
+
     /// Runs one statement.
     pub fn exec(&self, sql: &str) -> Result<(), Failure> {
         self.ticks.store(0, Ordering::Relaxed);
@@ -468,17 +486,49 @@ impl Replay {
     /// nullable column NULL on its own, and with all of them NULL, so a WHERE
     /// that skips NULLs leaves a pair behind. Columns in
     /// `added` (the migration added them) are left to their defaults. Then it
-    /// runs the migration's `updates` and the index: `Some(true)` if the index
+    /// runs the migration's writes to the table and the index: `Some(true)` if the index
     /// fails on duplicates, `Some(false)` if it builds, `None` if the rows or
-    /// the updates could not run.
+    /// the writes could not run. The table's own rows are set aside first,
+    /// so that a seed row cannot collide with the probe's on a key the
+    /// probe keeps apart.
     pub fn unique_index_collides(
+        &self,
+        table: &str,
+        added: &[String],
+        writes: &[&str],
+        index_sql: &str,
+    ) -> Option<bool> {
+        self.ticks.store(0, Ordering::Relaxed);
+        // Deferred foreign keys: rows that point at the ones set aside do not
+        // stop the DELETE, and everything is rolled back before a commit.
+        let deferred: i64 = self
+            .conn
+            .query_row("PRAGMA defer_foreign_keys", [], |r| r.get(0))
+            .unwrap_or(0);
+        let result = self
+            .conn
+            .execute_batch(&format!(
+                "SAVEPOINT peng_lint_empty; PRAGMA defer_foreign_keys = ON; DELETE FROM {};",
+                quote(table)
+            ))
+            .ok()
+            .and_then(|()| self.probe_rows(table, added, writes, index_sql));
+        let _ = self
+            .conn
+            .execute_batch(&format!(
+                "ROLLBACK TO peng_lint_empty; RELEASE peng_lint_empty; PRAGMA defer_foreign_keys = {deferred}"
+            ));
+        result
+    }
+
+    /// [`Self::unique_index_collides`] on the emptied table.
+    fn probe_rows(
         &self,
         table: &str,
         added: &[String],
         updates: &[&str],
         index_sql: &str,
     ) -> Option<bool> {
-        self.ticks.store(0, Ordering::Relaxed);
         // name, declared type, NOT NULL, primary-key position, has a default.
         type Col = (String, String, bool, i64, bool);
         let cols: Vec<Col> = {
@@ -700,6 +750,18 @@ impl Replay {
                 return None;
             }
         }
+        // Writes that delete every probe row (a DELETE whose condition the
+        // made-up values happen to meet) leave nothing to learn from.
+        let left: i64 = self
+            .conn
+            .query_row(&format!("SELECT count(*) FROM {}", quote(table)), [], |r| {
+                r.get(0)
+            })
+            .unwrap_or(0);
+        if left == 0 {
+            rollback();
+            return None;
+        }
         self.ticks.store(0, Ordering::Relaxed);
         let result = match self.conn.execute_batch(index_sql) {
             Ok(()) => Some(false),
@@ -749,15 +811,15 @@ impl Replay {
 /// table's CREATE statement (`CONSTRAINT failed CHECK (…)`).
 fn check_expression(table_sql: &str, failed: &str) -> Option<String> {
     let toks = super::lex::tokens(table_sql);
-    let at = toks.iter().position(|t| {
-        t.name(table_sql)
+    // The name may also be a column's, so look for the whole
+    // `CONSTRAINT name CHECK` rather than its first mention.
+    let at = (1..toks.len().saturating_sub(1)).find(|&i| {
+        toks[i]
+            .name(table_sql)
             .is_some_and(|n| n.eq_ignore_ascii_case(failed.trim()))
+            && toks[i - 1].is_kw(table_sql, "CONSTRAINT")
+            && toks[i + 1].is_kw(table_sql, "CHECK")
     })?;
-    if !toks.get(at.checked_sub(1)?)?.is_kw(table_sql, "CONSTRAINT")
-        || !toks.get(at + 1)?.is_kw(table_sql, "CHECK")
-    {
-        return None;
-    }
     let open = toks.get(at + 2)?;
     let mut depth = 0usize;
     for t in &toks[at + 2..] {

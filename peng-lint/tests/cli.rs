@@ -1301,3 +1301,28 @@ fn fix_in_a_peng_project_edits_only_new_migrations() {
     assert_eq!(f["fix"]["safe"], false);
     assert_eq!(f["fix"]["edits"][0]["text"], "-- irreversible\n");
 }
+
+#[test]
+fn fix_edits_sqlc_query_files() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    sqlc_project(d);
+    write(
+        d,
+        ".peng-lint.toml",
+        "sqlc = \"sqlc.yaml\"\nassume_in_transaction = true\nforeign_keys_off_directive = \"-- migrate: foreign keys off\"\nexcluded_paths = [\"db/catalog/*\"]\n",
+    );
+    write(
+        d,
+        "db/files/users.sql",
+        "-- name: CountUsers :one\nSELECT count(*) FROM users WHERE name = \"bob\";\n",
+    );
+    let o = run(d, &["--fix"]);
+    // Query files are not migrations: nothing has shipped, so the fix applies.
+    assert_eq!(
+        std::fs::read_to_string(d.join("db/files/users.sql")).unwrap(),
+        "-- name: CountUsers :one\nSELECT count(*) FROM users WHERE name = 'bob';\n",
+        "{}",
+        stderr(&o)
+    );
+}

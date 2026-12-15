@@ -110,7 +110,8 @@ struct Opts {
     no_assume_in_transaction: bool,
 
     /// SQLite: don't replay the migrations on a scratch database (only the
-    /// token rules run).
+    /// token rules run). sqlite-unique-index-on-existing-table still builds
+    /// the schema quietly, ignoring errors, to probe the migration's writes.
     #[arg(long)]
     no_replay: bool,
 
@@ -561,6 +562,12 @@ fn sqlc_groups(
                 .and_then(|p| p.canonicalize().ok())
                 .is_some_and(|k| checked.insert(k))
         });
+        // Query files are not migrations: nothing has shipped in a way an
+        // edit could break, so `--fix` may edit them like a file named on
+        // the command line.
+        for q in &mut queries {
+            q.explicit = true;
+        }
         groups.push(Group {
             dialect,
             sources,

@@ -1654,3 +1654,114 @@ fn unique_index_probe_without_replay_and_with_checks() {
         &settings()
     ));
 }
+
+#[test]
+fn unique_index_probe_review_cases() {
+    const R: &str = "sqlite-unique-index-on-existing-table";
+    let seeded = "CREATE TABLE t (id INTEGER PRIMARY KEY, k TEXT NOT NULL) STRICT;\nINSERT INTO t (id, k) VALUES (1, 'a');";
+    let with = |table: &str, migration: &str, s: &Settings| {
+        has(&format!("{table}\n-- @next-file\n{migration}"), s, R)
+    };
+    for s in [settings(), Settings::default()] {
+        // A seed row that shares a key value with the probe's rows does not
+        // make the probe fail to run: a constant is still reported.
+        assert!(with(
+            seeded,
+            "ALTER TABLE t ADD COLUMN n INTEGER;\nUPDATE t SET n = 7;\nCREATE UNIQUE INDEX t_n ON t (n);",
+            &s
+        ));
+        // An INSERT OR REPLACE is a write the probe runs too.
+        assert!(with(
+            seeded,
+            "ALTER TABLE t ADD COLUMN n INTEGER;\nINSERT OR REPLACE INTO t (id, k, n) SELECT id, k, 7 FROM t;\nCREATE UNIQUE INDEX t_n ON t (n);",
+            &s
+        ));
+        // Removing the duplicates first: the index cannot fail.
+        assert!(!with(
+            seeded,
+            "DELETE FROM t WHERE rowid NOT IN (SELECT min(rowid) FROM t GROUP BY k);\nCREATE UNIQUE INDEX t_k ON t (k);",
+            &s
+        ));
+        // A DELETE unrelated to the key leaves the duplicates.
+        assert!(with(
+            seeded,
+            "DELETE FROM t WHERE k = 'gone';\nCREATE UNIQUE INDEX t_k ON t (k);",
+            &s
+        ));
+        // A DELETE that empties the probe rows tells nothing.
+        assert!(with(
+            seeded,
+            "DELETE FROM t WHERE id > 0;\nCREATE UNIQUE INDEX t_k ON t (k);",
+            &s
+        ));
+        // A named check whose name is also a column's.
+        assert!(!with(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, k TEXT NOT NULL, CONSTRAINT k CHECK (k IN ('a', 'b')));",
+            "ALTER TABLE t ADD COLUMN n INTEGER NOT NULL DEFAULT 0;\nUPDATE t SET n = id;\nCREATE UNIQUE INDEX t_n ON t (n);",
+            &s
+        ));
+    }
+    // When the probe cannot run, a NULL column a write may have filled does
+    // not pass: only an untouched one does.
+    let unprobed =
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, k TEXT NOT NULL CHECK (length(k) = 12));";
+    assert!(with(
+        unprobed,
+        "ALTER TABLE t ADD COLUMN n INTEGER;\nUPDATE t SET n = 7;\nCREATE UNIQUE INDEX t_n ON t (n);",
+        &settings()
+    ));
+    assert!(!with(
+        unprobed,
+        "ALTER TABLE t ADD COLUMN n INTEGER;\nCREATE UNIQUE INDEX t_n ON t (n);",
+        &settings()
+    ));
+}
+
+#[test]
+fn add_column_defaults_and_generated() {
+    let base = "CREATE TABLE t (a INTEGER);\n-- @next-file\n";
+    let s = settings();
+    const NC: &str = "sqlite-add-column-non-constant-default";
+    const NN: &str = "sqlite-add-column-not-null-without-default";
+    for constant in [
+        "(0)",
+        "(-1)",
+        "('x')",
+        "(x'00')",
+        "(NULL)",
+        "((0))",
+        "(CAST(1 AS TEXT))",
+    ] {
+        assert!(
+            !has(
+                &format!("{base}ALTER TABLE t ADD COLUMN c DEFAULT {constant};"),
+                &s,
+                NC
+            ),
+            "{constant}"
+        );
+    }
+    for non_constant in ["(1 + 2)", "(abs(-1))", "(CURRENT_TIMESTAMP)"] {
+        assert!(
+            has(
+                &format!("{base}ALTER TABLE t ADD COLUMN c DEFAULT {non_constant};"),
+                &s,
+                NC
+            ),
+            "{non_constant}"
+        );
+    }
+    // A CAST … AS in a CHECK is not a generated column.
+    assert!(has(
+        &format!(
+            "{base}ALTER TABLE t ADD COLUMN n INTEGER NOT NULL CHECK (CAST(n AS INTEGER) = n);"
+        ),
+        &s,
+        NN
+    ));
+    assert!(!has(
+        &format!("{base}ALTER TABLE t ADD COLUMN n INTEGER NOT NULL AS (a + 1);"),
+        &s,
+        NN
+    ));
+}
