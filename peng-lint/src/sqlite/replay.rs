@@ -593,34 +593,96 @@ impl Replay {
         if nullable.len() > 1 {
             variants.push(nullable.clone());
         }
+        // A made-up value may break one of the table's CHECKs. SQLite names
+        // the check that failed; its literals are what it allows, so each
+        // column it names tries them in turn until a trial row inserts.
+        let mut overrides: std::collections::HashMap<String, (usize, String)> =
+            std::collections::HashMap::new();
+        let row_sql =
+            |row: usize,
+             nulls: &[&str],
+             overrides: &std::collections::HashMap<String, (usize, String)>| {
+                let mut names = Vec::new();
+                let mut values = Vec::new();
+                for c in &given {
+                    let distinct = apart.contains(&lower(&c.0));
+                    let v = if nulls.contains(&c.0.as_str()) {
+                        "NULL".to_owned()
+                    } else if c.4 && !distinct {
+                        // A column with a default keeps it (it meets the table's
+                        // own CHECKs).
+                        continue;
+                    } else if let Some((_, v)) = overrides.get(&lower(&c.0)).filter(|_| !distinct) {
+                        v.clone()
+                    } else {
+                        value(&c.1, row, distinct)
+                    };
+                    names.push(quote(&c.0));
+                    values.push(v);
+                }
+                if names.is_empty() {
+                    format!("INSERT INTO {} DEFAULT VALUES;", quote(table))
+                } else {
+                    format!(
+                        "INSERT INTO {} ({}) VALUES ({});",
+                        quote(table),
+                        names.join(", "),
+                        values.join(", ")
+                    )
+                }
+            };
+        let table_sql: String = self
+            .conn
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE",
+                [table],
+                |r| r.get(0),
+            )
+            .unwrap_or_default();
+        for _ in 0..64 {
+            self.ticks.store(0, Ordering::Relaxed);
+            let trial = format!(
+                "SAVEPOINT peng_lint_trial; {} ",
+                row_sql(0, &[], &overrides)
+            );
+            let result = self.conn.execute_batch(&trial);
+            let _ = self
+                .conn
+                .execute_batch("ROLLBACK TO peng_lint_trial; RELEASE peng_lint_trial");
+            let Err(e) = result else { break };
+            let message = e.to_string();
+            let (_, failed) = message.split_once("CHECK constraint failed: ")?;
+            let check = check_expression(&table_sql, failed).unwrap_or_else(|| failed.to_owned());
+            let toks = super::lex::tokens(&check);
+            let literals: Vec<String> = toks
+                .iter()
+                .filter(|t| matches!(t.kind, super::lex::Kind::String | super::lex::Kind::Number))
+                .map(|t| t.text(&check).to_owned())
+                .collect();
+            let named: Vec<String> = toks
+                .iter()
+                .filter_map(|t| {
+                    t.name(&check)
+                        .filter(|_| t.kind != super::lex::Kind::String)
+                })
+                .map(|n| lower(&n))
+                .filter(|n| {
+                    given
+                        .iter()
+                        .any(|c| lower(&c.0) == *n && !(c.4 || apart.contains(n)))
+                })
+                .collect();
+            // The next untried literal for the first column that has one.
+            let next = named.iter().find_map(|col| {
+                let i = overrides.get(col).map_or(0, |(i, _)| i + 1);
+                literals.get(i).map(|v| (col.clone(), (i, v.clone())))
+            });
+            let (col, choice) = next?;
+            overrides.insert(col, choice);
+        }
         let mut sql = String::from("SAVEPOINT peng_lint_probe;");
         for (row, nulls) in variants.iter().flat_map(|v| [v, v]).enumerate() {
-            // A column with a default keeps it (it meets the table's own
-            // CHECKs); the others get a made-up value, equal across the pair.
-            let mut names = Vec::new();
-            let mut values = Vec::new();
-            for c in &given {
-                let distinct = apart.contains(&lower(&c.0));
-                let v = if nulls.contains(&c.0.as_str()) {
-                    "NULL".to_owned()
-                } else if c.4 && !distinct {
-                    continue;
-                } else {
-                    value(&c.1, row, distinct)
-                };
-                names.push(quote(&c.0));
-                values.push(v);
-            }
-            if names.is_empty() {
-                sql.push_str(&format!("INSERT INTO {} DEFAULT VALUES;", quote(table)));
-            } else {
-                sql.push_str(&format!(
-                    "INSERT INTO {} ({}) VALUES ({});",
-                    quote(table),
-                    names.join(", "),
-                    values.join(", ")
-                ));
-            }
+            sql.push_str(&row_sql(row, nulls, &overrides));
         }
         let rollback = || {
             let _ = self
@@ -680,6 +742,35 @@ impl Replay {
             .execute_batch(&format!("ROLLBACK TO {probe}; RELEASE {probe}"));
         ok
     }
+}
+
+/// The expression of the CHECK that SQLite reports as `failed`: the
+/// expression itself for an unnamed check, else the one named so in the
+/// table's CREATE statement (`CONSTRAINT failed CHECK (…)`).
+fn check_expression(table_sql: &str, failed: &str) -> Option<String> {
+    let toks = super::lex::tokens(table_sql);
+    let at = toks.iter().position(|t| {
+        t.name(table_sql)
+            .is_some_and(|n| n.eq_ignore_ascii_case(failed.trim()))
+    })?;
+    if !toks.get(at.checked_sub(1)?)?.is_kw(table_sql, "CONSTRAINT")
+        || !toks.get(at + 1)?.is_kw(table_sql, "CHECK")
+    {
+        return None;
+    }
+    let open = toks.get(at + 2)?;
+    let mut depth = 0usize;
+    for t in &toks[at + 2..] {
+        if t.is_punct(table_sql, "(") {
+            depth += 1;
+        } else if t.is_punct(table_sql, ")") {
+            depth -= 1;
+            if depth == 0 {
+                return Some(table_sql[open.end..t.start].to_owned());
+            }
+        }
+    }
+    None
 }
 
 /// `name` as a double-quoted SQL identifier.

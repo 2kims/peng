@@ -147,7 +147,11 @@ cannot see them. Two checks ask SQLite directly:
   savepoint, replay inserts pairs of rows built to collide (equal except
   where a unique key forces them apart, with NULL variants per nullable
   column). It runs the file's UPDATEs of the table, then the index without
-  its WHERE. If the index builds, old rows cannot make it fail.
+  its WHERE. If the index builds, old rows cannot make it fail. A CHECK
+  that a made-up value breaks is retried with the literals of the check
+  SQLite names. Without replay, the probe uses a shadow schema: every
+  statement runs on a second scratch database, failures skipped, no
+  findings.
 
 Rules that depend on the data in production (`sqlite-unique-index-on-existing-table`,
 `sqlite-add-column-not-null-without-default`) are token rules, because replay's tables

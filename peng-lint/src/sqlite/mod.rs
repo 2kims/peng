@@ -99,6 +99,14 @@ pub fn lint_with_queries(
     warn: &mut dyn FnMut(String),
 ) -> (Vec<Vec<Finding>>, Vec<Vec<Finding>>) {
     let mut out: Vec<Vec<Finding>> = inputs.iter().map(|_| Vec::new()).collect();
+    // The schema without replay's findings, for the probes that need a
+    // schema when replay is off (or a failing context file turned it off):
+    // every statement runs, and those that fail are skipped.
+    let shadow = settings
+        .selection
+        .on("sqlite-unique-index-on-existing-table")
+        .then(|| Replay::new().ok())
+        .flatten();
     let mut replay = if settings.replay {
         match Replay::new() {
             Ok(r) => Some(r),
@@ -133,7 +141,7 @@ pub fn lint_with_queries(
         }
         let mut file = FileLint::new(input, settings, &visible);
         for (range, down) in sections(input.name, input.source) {
-            file.run_part(range, down, &mut replay, warn);
+            file.run_part(range, down, &mut replay, shadow.as_ref(), warn);
         }
         let (findings, w, r, created, own) = file.finish();
         if let Some(created) = created {
@@ -581,6 +589,7 @@ impl<'a, 's> FileLint<'a, 's> {
         range: std::ops::Range<usize>,
         down: bool,
         replay: &mut Option<Replay>,
+        shadow: Option<&Replay>,
         warn: &mut dyn FnMut(String),
     ) {
         let stmts: Vec<Statement> = self
@@ -591,6 +600,7 @@ impl<'a, 's> FileLint<'a, 's> {
             .cloned()
             .collect();
         let saved = down && replay.as_ref().is_some_and(Replay::savepoint);
+        let shadow_saved = down && shadow.is_some_and(Replay::savepoint);
         for s in &stmts {
             self.drop_target_exists = match (
                 replay.as_ref(),
@@ -599,12 +609,17 @@ impl<'a, 's> FileLint<'a, 's> {
                 (Some(r), true) => statement_table(self.src, s).map(|t| r.table_exists(&t)),
                 _ => None,
             };
-            self.unique_collides = match (replay.as_ref(), created_index(self.src, s)) {
+            self.unique_collides = match (replay.as_ref().or(shadow), created_index(self.src, s)) {
                 (Some(r), Some((table, true))) => self.probe_unique_index(r, s, &table),
                 _ => None,
             };
             self.check_tokens(s);
             self.check_replay(s, replay, warn);
+            if let Some(sh) = shadow
+                && self.replayable(s, sh)
+            {
+                let _ = sh.exec(&self.src[s.start..s.end]);
+            }
         }
         if down {
             // Keys a down part adds are rolled back with it.
@@ -614,6 +629,25 @@ impl<'a, 's> FileLint<'a, 's> {
         if saved && let Some(r) = replay.as_ref() {
             r.rollback_savepoint();
         }
+        if shadow_saved && let Some(sh) = shadow {
+            sh.rollback_savepoint();
+        }
+    }
+
+    /// Whether replay runs `s`: not the statements it never executes, nor a
+    /// declaration of one of SQLite's own tables (an sqlc schema describing
+    /// sqlite_master or pragma_table_info for its queries: the table already
+    /// exists, and creating it would fail or hide it).
+    fn replayable(&self, s: &Statement, r: &Replay) -> bool {
+        let src = self.src;
+        let Some(first) = s.toks.first() else {
+            return false;
+        };
+        let kw = first.text(src).to_ascii_uppercase();
+        if NOT_REPLAYED.contains(&kw.as_str()) {
+            return false;
+        }
+        !(kw == "CREATE" && created_table(src, s).is_some_and(|name| r.is_builtin_table(&name)))
     }
 
     /// The file's findings, the foreign keys it adds (none when it is
@@ -1570,20 +1604,11 @@ impl<'a, 's> FileLint<'a, 's> {
         let src = self.src;
         let Some(first) = s.toks.first() else { return };
         let kw = first.text(src).to_ascii_uppercase();
-        if NOT_REPLAYED.contains(&kw.as_str()) {
+        if !self.replayable(s, r) {
             return;
         }
         if kw == "DROP" && s.kw(src, 1, "TABLE") {
             self.check_drop_references(s, r);
-        }
-        // A declaration of one of SQLite's own tables (an sqlc schema
-        // describing sqlite_master or pragma_table_info for its queries):
-        // the table already exists, and creating it would fail or hide it.
-        if kw == "CREATE"
-            && let Some(name) = created_table(src, s)
-            && r.is_builtin_table(&name)
-        {
-            return;
         }
         let text = &src[s.start..s.end];
         if self.on("sqlite-double-quoted-string") {

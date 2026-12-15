@@ -1623,3 +1623,34 @@ fn opt_in_index_and_backfill_rules() {
     .iter()
     .all(|r| r != BACKFILL && r != INDEX));
 }
+
+#[test]
+fn unique_index_probe_without_replay_and_with_checks() {
+    const R: &str = "sqlite-unique-index-on-existing-table";
+    let numbered = "ALTER TABLE t ADD COLUMN n INTEGER NOT NULL DEFAULT 0;\nUPDATE t SET n = (SELECT count(*) FROM t AS e WHERE e.id <= t.id);\nCREATE UNIQUE INDEX t_k_n ON t (k, n);";
+    let copied = "ALTER TABLE t ADD COLUMN n TEXT NOT NULL DEFAULT '';\nUPDATE t SET n = k;\nCREATE UNIQUE INDEX t_n ON t (n);";
+    let with = |table: &str, migration: &str, s: &Settings| {
+        has(&format!("{table}\n-- @next-file\n{migration}"), s, R)
+    };
+    // Without replay, the probe runs on a schema built quietly on the side.
+    let plain = "CREATE TABLE t (id INTEGER PRIMARY KEY, k TEXT NOT NULL);";
+    let off = Settings::default();
+    assert!(!with(plain, numbered, &off));
+    assert!(with(plain, copied, &off));
+    // A CHECK the made-up value breaks: the probe takes the check's own
+    // literals, for unnamed and named checks.
+    for table in [
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, k TEXT NOT NULL CHECK (k IN ('task', 'bug')));",
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, k TEXT NOT NULL, CONSTRAINT k_kind CHECK (k = 'bug' OR k = 'task'));",
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, k INTEGER NOT NULL CHECK (k BETWEEN 10 AND 20));",
+    ] {
+        assert!(!with(table, numbered, &settings()), "{table}");
+        assert!(with(table, copied, &settings()), "{table}");
+    }
+    // A check no literal satisfies: the probe cannot run, so it reports.
+    assert!(with(
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, k TEXT NOT NULL CHECK (length(k) = 12));",
+        numbered,
+        &settings()
+    ));
+}
