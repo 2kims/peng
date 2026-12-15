@@ -13,8 +13,8 @@ use sqlite3_parser::lexer::sql::Parser;
 use sqlite3_parser::{Bump, FallibleIterator as _};
 
 use super::lex;
-use super::queries::{rewrite_macros, unbounded_write};
-use super::{AlterOp, alter_columns, alter_table, created_table, statement_table};
+use super::queries::{rewrite_macros, write_target};
+use super::{AlterOp, alter_columns, alter_table, created_index, created_table, statement_table};
 
 /// What a statement does, as far as the rules care.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +41,10 @@ enum Shape {
     },
     CreateTable {
         table: String,
+    },
+    CreateIndex {
+        table: String,
+        unique: bool,
     },
     DropTable {
         table: String,
@@ -106,6 +110,12 @@ fn by_grammar(sql: &str) -> Shape {
         Stmt::CreateTable { tbl_name, .. } => Shape::CreateTable {
             table: name(&tbl_name.name),
         },
+        Stmt::CreateIndex {
+            tbl_name, unique, ..
+        } => Shape::CreateIndex {
+            table: name(&tbl_name),
+            unique,
+        },
         Stmt::DropTable { tbl_name, .. } => Shape::DropTable {
             table: name(&tbl_name.name),
         },
@@ -164,6 +174,12 @@ fn by_tokens(src: &str, s: &lex::Statement) -> Shape {
     {
         return Shape::CreateTable { table: lower(t) };
     }
+    if let Some((t, unique)) = created_index(src, s) {
+        return Shape::CreateIndex {
+            table: lower(t),
+            unique,
+        };
+    }
     if s.kw(src, 0, "DROP")
         && let Some(t) = statement_table(src, s)
     {
@@ -172,22 +188,11 @@ fn by_tokens(src: &str, s: &lex::Statement) -> Shape {
     let text = &src[s.start..s.end];
     let toks = lex::tokens(text);
     let writes = s.kw(src, 0, "UPDATE") || s.kw(src, 0, "DELETE") || s.kw(src, 0, "WITH");
-    if writes {
-        if let Some((_, table)) = unbounded_write(text, &toks) {
-            return Shape::Write {
-                table: lower(table),
-                has_where: false,
-            };
-        }
-        // Bounded: the grammar's table is the one after UPDATE / DELETE FROM.
-        if let Some(Shape::Write { table, .. }) =
-            Some(by_grammar(text)).filter(|g| matches!(g, Shape::Write { .. }))
-        {
-            return Shape::Write {
-                table,
-                has_where: true,
-            };
-        }
+    if writes && let Some((_, table, has_where)) = write_target(text, &toks) {
+        return Shape::Write {
+            table: lower(table),
+            has_where,
+        };
     }
     Shape::Other
 }

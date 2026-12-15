@@ -1,4 +1,17 @@
 # peng-lint findings on sqlc at 2f3020603c46, reviewed in tests/corpus/REVIEW.md.
-internal/endtoend/testdata/join_alias/sqlite/schema.sql:2 sqlite-foreign-key-without-index
-internal/endtoend/testdata/join_table_name/sqlite/schema.sql:2 sqlite-foreign-key-without-index
+internal/endtoend/testdata/ddl_create_trigger/sqlite/schema.sql:5 sqlite-primary-key-allows-null
+internal/endtoend/testdata/join_alias/sqlite/schema.sql:2 sqlite-foreign-key-mismatch
+internal/endtoend/testdata/join_left/sqlite/schema.sql:11 sqlite-primary-key-allows-null
+internal/endtoend/testdata/join_left/sqlite/schema.sql:17 sqlite-primary-key-allows-null
+internal/endtoend/testdata/join_left/sqlite/schema.sql:23 sqlite-primary-key-allows-null
+internal/endtoend/testdata/join_left/sqlite/schema.sql:3 sqlite-primary-key-allows-null
+internal/endtoend/testdata/join_left/sqlite/schema.sql:30 sqlite-primary-key-allows-null
+internal/endtoend/testdata/join_left/sqlite/schema.sql:43 sqlite-primary-key-allows-null
+internal/endtoend/testdata/join_left/sqlite/schema.sql:7 sqlite-primary-key-allows-null
+internal/endtoend/testdata/join_table_name/sqlite/schema.sql:2 sqlite-foreign-key-mismatch
+internal/endtoend/testdata/select_nested_count/sqlite/schema.sql:2 sqlite-primary-key-allows-null
 internal/endtoend/testdata/select_nested_count/sqlite/schema.sql:7 sqlite-foreign-key-without-index
+internal/endtoend/testdata/select_nested_count/sqlite/schema.sql:8 sqlite-primary-key-allows-null
+internal/endtoend/testdata/single_param_conflict/sqlite/schema.sql:10 sqlite-primary-key-allows-null
+internal/endtoend/testdata/single_param_conflict/sqlite/schema.sql:3 sqlite-primary-key-allows-null
+internal/endtoend/testdata/wrap_errors/sqlite/schema.sql:2 sqlite-primary-key-allows-null

@@ -328,6 +328,203 @@ impl Replay {
     }
 }
 
+/// What is wrong with a foreign key, against the final schema.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FkProblem {
+    /// The parent table does not exist.
+    MissingParent,
+    /// The parent columns are not the parent's primary key or the columns
+    /// of a unique index (not partial) on it, so SQLite cannot check the
+    /// key: "foreign key mismatch".
+    Mismatch,
+}
+
+/// The marker SQLite adds to the error when it would have read a
+/// double-quoted identifier as a string.
+const DQS_HINT: &str = "should this be a string literal in single-quotes?";
+
+impl Replay {
+    /// The byte ranges in `sql` of double-quoted words SQLite reads as
+    /// strings only because no column of that name is in scope. Found by
+    /// preparing `sql` with double-quoted strings turned off: each failure
+    /// points at one, which is then written as a string and the statement
+    /// prepared again. Nothing runs.
+    pub fn double_quoted_strings(&self, sql: &str) -> Vec<std::ops::Range<usize>> {
+        use rusqlite::config::DbConfig;
+        let set = |on: bool| {
+            let _ = self
+                .conn
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DML, on);
+            let _ = self
+                .conn
+                .set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DDL, on);
+        };
+        // Accepted as it is, with double-quoted strings on: else the
+        // statement fails for another reason, and replay reports that.
+        self.ticks.store(0, Ordering::Relaxed);
+        if self.conn.prepare(sql).is_err() {
+            return Vec::new();
+        }
+        set(false);
+        let mut found: Vec<std::ops::Range<usize>> = Vec::new();
+        for _ in 0..64 {
+            // The statement with every word found so far written as a
+            // string, and where each original byte moved to.
+            let mut text = String::with_capacity(sql.len());
+            let mut origin: Vec<usize> = Vec::with_capacity(sql.len());
+            let mut at = 0;
+            let mut sorted = found.clone();
+            sorted.sort_by_key(|r| r.start);
+            for r in &sorted {
+                text.push_str(&sql[at..r.start]);
+                origin.extend(at..r.start);
+                let lit = format!("'{}'", unquote_double(&sql[r.clone()]).replace('\'', "''"));
+                origin.extend(std::iter::repeat_n(r.start, lit.len()));
+                text.push_str(&lit);
+                at = r.end;
+            }
+            text.push_str(&sql[at..]);
+            origin.extend(at..sql.len());
+            self.ticks.store(0, Ordering::Relaxed);
+            let Err(e) = self.conn.prepare(&text) else {
+                break;
+            };
+            let Failure::Sql {
+                message,
+                offset: Some(o),
+            } = self.failure(e)
+            else {
+                break;
+            };
+            if !message.contains(DQS_HINT) {
+                break;
+            }
+            let Some(&start) = origin.get(o) else { break };
+            let Some(len) = double_quoted_len(&sql[start..]) else {
+                break;
+            };
+            if found.iter().any(|r| r.start == start) {
+                break;
+            }
+            found.push(start..start + len);
+        }
+        set(true);
+        found.sort_by_key(|r| r.start);
+        found
+    }
+
+    /// The foreign keys of `table` that cannot work: `(child columns,
+    /// parent table, problem)`. SQLite accepts both when the table is
+    /// created and fails every write to it later, when foreign keys are on.
+    pub fn foreign_key_problems(&self, table: &str) -> Vec<(Vec<String>, String, FkProblem)> {
+        self.ticks.store(0, Ordering::Relaxed);
+        // id, child column, parent table, parent column (None: the parent's
+        // primary key), in column order.
+        type Fk = (i64, Vec<String>, String, Vec<Option<String>>);
+        let mut fks: Vec<Fk> = Vec::new();
+        let Ok(mut st) = self.conn.prepare(
+            "SELECT id, \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?1) ORDER BY id, seq",
+        ) else {
+            return Vec::new();
+        };
+        let rows = st.query_map([table], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        });
+        for (id, from, parent, to) in rows.into_iter().flatten().flatten() {
+            match fks.last_mut() {
+                Some(fk) if fk.0 == id => {
+                    fk.1.push(from);
+                    fk.3.push(to);
+                }
+                _ => fks.push((id, vec![from], parent, vec![to])),
+            }
+        }
+        drop(st);
+        // SQLite's own check: an error names a mismatched key's parent.
+        let checked = self
+            .conn
+            .execute_batch(&format!("PRAGMA foreign_key_check({})", quote(table)));
+        let mismatch = checked.is_err_and(|e| e.to_string().contains("foreign key mismatch"));
+        let mut out = Vec::new();
+        for (_, cols, parent, to) in fks {
+            if !self.table_exists(&parent) {
+                out.push((cols, parent, FkProblem::MissingParent));
+            } else if mismatch && !self.key_matches(&parent, &to) {
+                out.push((cols, parent, FkProblem::Mismatch));
+            }
+        }
+        out
+    }
+
+    /// Whether a foreign key to `parent(to)` can be checked: SQLite's own
+    /// verdict, on a throwaway child table holding only that key.
+    fn key_matches(&self, parent: &str, to: &[Option<String>]) -> bool {
+        let cols: Vec<String> = (0..to.len()).map(|i| format!("c{i}")).collect();
+        let parent_cols = if to.iter().all(Option::is_some) {
+            format!(
+                " ({})",
+                to.iter()
+                    .flatten()
+                    .map(|c| quote(c))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        } else {
+            String::new()
+        };
+        let probe = "peng_lint_fk_probe";
+        let sql = format!(
+            "SAVEPOINT {probe}; CREATE TABLE {probe} ({c}, FOREIGN KEY ({c}) REFERENCES {}{parent_cols});",
+            quote(parent),
+            c = cols.join(", "),
+        );
+        let ok = self.conn.execute_batch(&sql).is_ok()
+            && self
+                .conn
+                .execute_batch(&format!("PRAGMA foreign_key_check({probe})"))
+                .is_ok();
+        let _ = self
+            .conn
+            .execute_batch(&format!("ROLLBACK TO {probe}; RELEASE {probe}"));
+        ok
+    }
+}
+
+/// `name` as a double-quoted SQL identifier.
+fn quote(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// The length of the double-quoted identifier `s` starts with.
+fn double_quoted_len(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    if b.first() != Some(&b'"') {
+        return None;
+    }
+    let mut i = 1;
+    while i < b.len() {
+        if b[i] == b'"' {
+            if b.get(i + 1) == Some(&b'"') {
+                i += 2;
+                continue;
+            }
+            return Some(i + 1);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The text of a double-quoted identifier.
+pub fn unquote_double(s: &str) -> String {
+    s[1..s.len() - 1].replace("\"\"", "\"")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

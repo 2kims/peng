@@ -90,8 +90,10 @@ keeps the column's name, so it is not reported either: rename `c` to
 
 The rules this covers are `renaming-table`, `renaming-column`,
 `ban-drop-column`, `ban-drop-table`,
-`sqlite-add-column-not-null-without-default` and
-`sqlite-add-column-non-constant-default`. A table rebuilt under its old
+`sqlite-add-column-not-null-without-default`,
+`sqlite-add-column-non-constant-default`,
+`sqlite-unique-index-on-existing-table`, and the opt-in
+`sqlite-index-on-existing-table` and `sqlite-backfill-in-migration`. A table rebuilt under its old
 name (create `x_new`, copy, drop `x`, rename `x_new` to `x`, or rename `x`
 to `x_old`, create `x`, copy, drop `x_old`) holds the old rows, so it is
 not new. Rules about statements SQLite rejects, and
@@ -187,6 +189,8 @@ migration's intent:
 | Rule | Fix |
 |---|---|
 | `sqlite-foreign-key-without-index` | adds `CREATE INDEX IF NOT EXISTS …` after the statement |
+| `sqlite-double-quoted-string` | `"active"` → `'active'` (in migrations and in sqlc query files) |
+| `sqlite-primary-key-allows-null` | adds `NOT NULL` to the column, except in a table rebuild, where copied rows may hold NULL keys |
 | `sqlite-table-rebuild-with-foreign-keys-on` | puts the foreign-keys-off directive on the first line: `-- peng:foreign_keys off` in a peng project, else your `foreign_keys_off_directive` (with neither, there is no fix) |
 | `sqlite-not-allowed-in-transaction` | removes `BEGIN`, `COMMIT` and `END` (the line, when the statement is alone on it); not `ROLLBACK`, `SAVEPOINT` or `RELEASE`, which change what the migration does |
 | `peng-directive-typo` | `-- peng:foreign_keys off strict` → `off-strict` |
@@ -398,6 +402,12 @@ reported.
 | [sqlite-type-affinity-surprise](lint/rules/sqlite-type-affinity-surprise.md) | `STRING`, `POINT` and other misleading type names |
 | [sqlite-bound-parameter](lint/rules/sqlite-bound-parameter.md) | `?`, `:name`, `@name`, `$name` |
 | [sqlite-foreign-key-without-index](lint/rules/sqlite-foreign-key-without-index.md) | a foreign key whose child columns have no index |
+| [sqlite-foreign-key-mismatch](lint/rules/sqlite-foreign-key-mismatch.md) | a foreign key to a parent key that is not unique, or to a missing table |
+| [sqlite-double-quoted-string](lint/rules/sqlite-double-quoted-string.md) | `"text"` that SQLite reads as a string only because no column has that name |
+| [sqlite-primary-key-allows-null](lint/rules/sqlite-primary-key-allows-null.md) | a primary key that accepts NULL |
+| [sqlite-unique-index-on-existing-table](lint/rules/sqlite-unique-index-on-existing-table.md) | `CREATE UNIQUE INDEX` on a table that has rows, which fails on duplicates |
+| [sqlite-index-on-existing-table](lint/rules/sqlite-index-on-existing-table.md) (opt-in) | an index build on a shipped table, which blocks writers |
+| [sqlite-backfill-in-migration](lint/rules/sqlite-backfill-in-migration.md) (opt-in) | `UPDATE`/`DELETE` of a shipped table in a migration |
 | [sqlite-query-fails](lint/rules/sqlite-query-fails.md) | a query (`--sqlc`) that does not prepare against the schema |
 | [sqlite-query-unindexed-lookup](lint/rules/sqlite-query-unindexed-lookup.md) (opt-in) | a query that scans a table to find rows by a parameter |
 | [sqlite-query-unbounded-write](lint/rules/sqlite-query-unbounded-write.md) (opt-in) | an `UPDATE`/`DELETE` query with no `WHERE` |

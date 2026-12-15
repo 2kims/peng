@@ -10,21 +10,24 @@ again whenever a change re-blesses `expected/`, and record what changed here.
     PENG_LINT_ORACLE_SQL="$(cat <cache dir>/oracle-dirs)" cargo test --bin peng-lint oracle -- --nocapture
 
 The second command runs the grammar oracle (`src/sqlite/oracle_tests.rs`)
-over the same SQLite files. On the current pins it compares 1438 statements
+over the same SQLite files. On the current pins it compares 1446 statements
 and finds no disagreements. It skips 27 statements that SQLite itself rejects,
 some of them on purpose in sqlc's test data.
 
 ## What the expected findings are
 
-74 findings over 9 projects (memos has none). They fall into these kinds,
+94 findings over 9 projects (memos has none). They fall into these kinds,
 all true positives for the rule that reports them:
 
 | Rule | Count | What was checked |
 |---|---|---|
-| `sqlite-foreign-key-without-index` | 39 | The child column has no index that starts with it in the final schema, so deleting or updating a parent row scans the child table. |
+| `sqlite-foreign-key-without-index` | 37 | The child column has no index that starts with it in the final schema, so deleting or updating a parent row scans the child table. |
 | `ban-drop-table` | 18 | A table that shipped in an earlier migration is dropped. Several are drop-and-recreate (atuin-octavo 0003, vaultwarden `sso_nonce`); the data is lost all the same. Drops of tables created in the same file or in the paired up migration are not reported. |
 | `renaming-column` | 11 | A shipped column is renamed, which breaks running code that still reads the old name. |
 | `ban-drop-column` | 3 | A shipped column is dropped. |
+| `sqlite-primary-key-allows-null` | 18 | A non-INTEGER primary key in an ordinary table (`id text primary key`, `INT PRIMARY KEY`), which stores NULL keys. Checked against what SQLite stores, in a unit test. |
+| `sqlite-foreign-key-mismatch` | 2 | sqlc's `join_alias` and `join_table_name` schemas reference `foo(id)` and `bar(id)`, which are neither primary keys nor unique: with foreign keys on, every write to the child fails. These keys no longer get index advice. |
+| `sqlite-unique-index-on-existing-table` | 2 | atuin-scripts makes `scripts.name` unique, and owncast adds a partial unique index on `auth`; existing rows could hold duplicates. owncast's comment explains why none exist, which is what an ignore comment is for. |
 | `syntax-error` | 1 | atuin-scripts `20250402170430_unique_names.down.sql` uses MySQL's `DROP INDEX … ON …`, which SQLite rejects: this down migration cannot run. |
 | `sqlite-table-rebuild-with-foreign-keys-on` | 1 | shiori `0003_uniq_id.up.sql` rebuilds a table that other tables reference while sqlite's foreign keys are on, so `DROP TABLE` cascades or fails. |
 | `sqlite-vacuum-in-migration` | 1 | atuin `0012_vacuum.sql` runs `VACUUM` in a migration of its own, outside a transaction (`-- no-transaction`), as it must. It still locks the whole database while it copies it, which is what the rule reports; for a local single-user database that can be the right call, and the project would turn the rule off. |
@@ -55,10 +58,31 @@ Each one has a regression test in `src/sqlite/tests.rs` or `tests/cli.rs`.
   (`foreign_keys = "off"` in its config here).
 - **sqlc**: unnamed DDL in query files and files with only named queries,
   and queries against attached in-memory databases.
+- **A unique index over a column the same file adds with no default**
+  (vaultwarden `collections (org_uuid, default_user_uuid)`): every existing
+  row is NULL there, and NULLs never conflict.
+
+## Opt-in rules, reviewed once
+
+The corpus runs the default rules. With `--include sqlite-index-on-existing-table
+--include sqlite-backfill-in-migration` (reviewed by hand, 2026-12-15):
+
+- `sqlite-index-on-existing-table`: 17 index builds on shipped tables, all
+  what the rule is for. Example: uptime-kuma's indexes on `heartbeat`.
+- `sqlite-backfill-in-migration`: 62 `UPDATE`/`DELETE` of shipped tables, mostly
+  atuin re-deriving its AI-session tables, plus column swaps copying data.
+  One false positive, uptime-kuma's `UPDATE SQLITE_MASTER`, is fixed: SQLite's
+  own tables are skipped.
+
+No double-quoted strings were found in the corpus. The rule is covered by unit tests.
 
 ## Kept on purpose
 
 - `DROP TABLE IF EXISTS` of tables that may hold data (uptime-kuma
   `patch-maintenance-table2`) is still a drop.
+- A unique index over a column that an `UPDATE` in the same file fills in
+  is still reported. The values may copy existing data, as owncast's
+  `provider = type` does, and then repeat, or number the rows and not
+  repeat. peng-lint cannot tell which.
 - Old migrations are reported like new ones, as squawk does. A project lints
   only what changed with `--since`.

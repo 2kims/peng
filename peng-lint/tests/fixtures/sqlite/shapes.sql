@@ -51,3 +51,13 @@ CREATE TRIGGER tr2 BEFORE DELETE ON t BEGIN DELETE FROM u; UPDATE w2 SET v = NUL
 ALTER TABLE t RENAME a TO "a two";
 ALTER TABLE t RENAME COLUMN [a two] TO a;
 ALTER TABLE t DROP j;
+-- Indexes: unique or not, IF NOT EXISTS, schema-qualified index names, quoted tables.
+CREATE TABLE "order items" (id INTEGER PRIMARY KEY, sku TEXT, qty INTEGER);
+CREATE INDEX order_items_sku ON "order items" (sku);
+CREATE UNIQUE INDEX IF NOT EXISTS main.order_items_sku_qty ON [order items] (sku, qty) WHERE qty > 0;
+CREATE UNIQUE INDEX "unique" ON `order items` (lower(sku));
+-- Writes: schema-qualified, OR conflict clauses, WHERE only in a subquery or a CTE.
+UPDATE OR IGNORE main."order items" SET qty = 0 WHERE id = 1;
+DELETE FROM main.[order items] WHERE sku IN (SELECT sku FROM t WHERE a > 1);
+UPDATE "order items" SET qty = (SELECT count(*) FROM t WHERE t.a = 1);
+WITH gone AS (SELECT id FROM t WHERE a > 1) DELETE FROM "order items";

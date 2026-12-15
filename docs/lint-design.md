@@ -128,6 +128,25 @@ set: `ADD COLUMN` and the target of `RENAME COLUMN` are new, and a rename
 whose old name is added again later in the file is a swap. A down
 migration starts from what its up made new.
 
+## Checks SQLite only does later
+
+Some mistakes pass `CREATE` and fail on a later write, so replay alone
+cannot see them. Two checks ask SQLite directly:
+
+- **Foreign keys**, against the final schema: `PRAGMA foreign_key_check`
+  reports a key it cannot enforce ("foreign key mismatch"), and each key of
+  that table is then checked alone, on a throwaway child table inside a
+  savepoint, to name the broken one. A parent table that does not exist is
+  checked with the schema. The same pass reports unindexed child keys.
+- **Double-quoted strings**: each replayed statement, and each sqlc query,
+  is prepared again with `SQLITE_DBCONFIG_DQS_DML` and `_DDL` off. SQLite's
+  error points at the word. It is rewritten as a string, and the statement
+  is prepared again until it passes. Nothing runs.
+
+Rules that depend on the data in production (`sqlite-unique-index-on-existing-table`,
+`sqlite-add-column-not-null-without-default`) are token rules, because replay's tables
+are empty.
+
 ## sqlc projects
 
 `--sqlc` reads sqlc's config (`sqlc.rs`; version 1 or 2, YAML or JSON)

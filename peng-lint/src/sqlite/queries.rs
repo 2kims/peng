@@ -81,12 +81,13 @@ fn query_name<'s>(
 /// Prepares every statement of one query file. `replay` holds the schema.
 pub const UNINDEXED: &str = "sqlite-query-unindexed-lookup";
 pub const UNBOUNDED: &str = "sqlite-query-unbounded-write";
+pub const DOUBLE_QUOTED: &str = "sqlite-double-quoted-string";
 
 /// Prepares every statement of one query file (`sqlite-query-fails`), and
 /// checks the ones that prepare against the opt-in query rules. `replay`
 /// holds the schema.
 pub fn check(replay: &Replay, q: &QueryInput<'_>, selection: &Selection) -> Vec<Finding> {
-    let rules = [RULE, UNINDEXED, UNBOUNDED];
+    let rules = [RULE, UNINDEXED, UNBOUNDED, DOUBLE_QUOTED];
     if !rules.iter().any(|r| selection.on(r)) {
         return Vec::new();
     }
@@ -100,6 +101,8 @@ pub fn check(replay: &Replay, q: &QueryInput<'_>, selection: &Selection) -> Vec<
         .collect();
     let ignores = Ignores::new(src, &index, &comments);
     let mut out = Vec::new();
+    // Findings at a token, not at the query's name line.
+    let mut at_tokens = Vec::new();
     let mut prev_end = 0;
     let named_queries = lexed.comments.iter().any(|c| {
         c.text(src)
@@ -159,6 +162,57 @@ pub fn check(replay: &Replay, q: &QueryInput<'_>, selection: &Selection) -> Vec<
             continue;
         }
         let toks = lex::tokens(&text);
+        if selection.on(DOUBLE_QUOTED) {
+            // Macros change the text, not the double-quoted words: the n-th
+            // one in the prepared text is the n-th in the file.
+            let quoted = |t: &str, base: usize| -> Vec<usize> {
+                lex::tokens(t)
+                    .iter()
+                    .filter(|k| t[k.start..].starts_with('"'))
+                    .map(|k| base + k.start)
+                    .collect()
+            };
+            let in_text = quoted(&text, 0);
+            let in_src = quoted(&src[s.start..s.end], s.start);
+            for r in replay.double_quoted_strings(&text) {
+                let Some(n) = in_text.iter().position(|&p| p == r.start) else {
+                    continue;
+                };
+                let (Some(&at), true) = (in_src.get(n), in_text.len() == in_src.len()) else {
+                    continue;
+                };
+                let (start, end) = (at, at + r.len());
+                let word = super::replay::unquote_double(&src[start..end]);
+                let lit = format!("'{}'", word.replace('\'', "''"));
+                let f = Finding {
+                    rule: DOUBLE_QUOTED.to_owned(),
+                    level: Level::Warning,
+                    message: format!(
+                        "{what}: `\"{word}\"` is an identifier: SQLite reads it as the string {lit} only because no column is named `{word}`"
+                    ),
+                    help: Some(format!(
+                        "Write strings in single quotes ({lit}). A column named `{word}` added later would silently change what the query means, and SQLite builds without double-quoted strings (as SQLite recommends) reject it."
+                    )),
+                    start,
+                    end,
+                    start_pos: index.pos(src, start),
+                    end_pos: index.pos(src, end),
+                    fix: Some(crate::model::Fix {
+                        title: format!("Write it as the string {lit}"),
+                        edits: vec![crate::model::Edit {
+                            start,
+                            end,
+                            text: lit.clone(),
+                        }],
+                        safe: true,
+                    }),
+                    docs_url: docs_url(DOUBLE_QUOTED),
+                };
+                if !ignores.ignored(&f) {
+                    at_tokens.push(f);
+                }
+            }
+        }
         if let Some((verb, table)) = unbounded_write(&text, &toks) {
             add(
                 UNBOUNDED,
@@ -185,6 +239,7 @@ pub fn check(replay: &Replay, q: &QueryInput<'_>, selection: &Selection) -> Vec<
             }
         }
     }
+    out.extend(at_tokens);
     out.extend(ignores.unknown);
     out.sort_by_key(|f| (f.start, f.end));
     out
@@ -227,8 +282,17 @@ const NOT_ALIAS: &[&str] = &[
 /// inside a subquery does not limit the rows written): the verb and the
 /// table.
 pub(super) fn unbounded_write(src: &str, toks: &[lex::Token]) -> Option<(&'static str, String)> {
+    write_target(src, toks)
+        .and_then(|(verb, table, has_where)| (!has_where).then_some((verb, table)))
+}
+
+/// What an `UPDATE` or `DELETE` writes: the verb, the table (without its
+/// schema), and whether it has a WHERE at its own level (one inside a
+/// subquery or a CTE does not limit the rows written).
+pub(super) fn write_target(src: &str, toks: &[lex::Token]) -> Option<(&'static str, String, bool)> {
     let mut depth = 0usize;
     let mut verb: Option<(usize, &'static str)> = None;
+    let mut has_where = false;
     for (i, t) in toks.iter().enumerate() {
         if t.is_punct(src, "(") {
             depth += 1;
@@ -247,22 +311,25 @@ pub(super) fn unbounded_write(src: &str, toks: &[lex::Token]) -> Option<(&'stati
                     return None;
                 }
             } else if t.is_kw(src, "WHERE") {
-                return None;
+                has_where = true;
+                break;
             }
         }
     }
     let (at, verb) = verb?;
-    // UPDATE [OR …] table / DELETE FROM table
-    let table = toks[at + 1..]
+    // UPDATE [OR …] [schema.]table / DELETE FROM [schema.]table
+    let mut i = at + 1;
+    while toks.get(i).is_some_and(|t| {
+        [
+            "OR", "FROM", "ROLLBACK", "ABORT", "REPLACE", "FAIL", "IGNORE",
+        ]
         .iter()
-        .skip_while(|t| t.is_kw(src, "OR") || t.is_kw(src, "FROM"))
-        .skip_while(|t| {
-            ["ROLLBACK", "ABORT", "REPLACE", "FAIL", "IGNORE"]
-                .iter()
-                .any(|k| t.is_kw(src, k))
-        })
-        .find_map(|t| t.name(src))?;
-    Some((verb, table))
+        .any(|k| t.is_kw(src, k))
+    }) {
+        i += 1;
+    }
+    let (table, _) = super::qualified_name(src, toks, i)?;
+    Some((verb, table, has_where))
 }
 
 /// Tables the query plan scans in full although the query looks rows up

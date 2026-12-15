@@ -17,7 +17,7 @@ use crate::lines::LineIndex;
 use crate::model::{Edit, Finding, Fix, Level};
 use crate::rules::{Selection, docs_url};
 use lex::{Kind, Statement, Token};
-use replay::{Failure, Replay};
+use replay::{Failure, FkProblem, Replay};
 
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
@@ -732,7 +732,11 @@ impl<'a, 's> FileLint<'a, 's> {
             "PRAGMA" => self.check_pragma(s),
             "ALTER" => self.check_alter(s),
             "DROP" => self.check_drop(s),
-            "CREATE" => self.check_create(s),
+            "CREATE" => {
+                self.check_create(s);
+                self.check_create_index(s);
+            }
+            "UPDATE" | "DELETE" | "WITH" => self.check_backfill(s),
             _ => {}
         }
         self.check_versions(s);
@@ -1024,7 +1028,7 @@ impl<'a, 's> FileLint<'a, 's> {
         }
         if !temp {
             self.fk_watch.push(FkWatch {
-                table,
+                table: table.clone(),
                 column: None,
                 start: s.start,
                 end: s.toks[next - 1].end,
@@ -1044,7 +1048,7 @@ impl<'a, 's> FileLint<'a, 's> {
                 Some("Add STRICT after the closing parenthesis (SQLite 3.37+).".into()),
             );
         }
-        for def in defs {
+        for def in &defs {
             let Some(first) = def.first() else { continue };
             let table_constraint = ["CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN"]
                 .iter()
@@ -1053,6 +1057,285 @@ impl<'a, 's> FileLint<'a, 's> {
                 self.check_column_def(def, strict);
             }
         }
+        let without_rowid = options
+            .windows(2)
+            .any(|w| w[0].is_kw(src, "WITHOUT") && w[1].is_kw(src, "ROWID"));
+        if !temp && !strict && !without_rowid {
+            self.check_primary_key_null(s, &table, &defs);
+        }
+    }
+
+    /// `sqlite-primary-key-allows-null`: in an ordinary table (not STRICT,
+    /// not WITHOUT ROWID) a PRIMARY KEY column accepts NULL, any number of
+    /// times, unless it is declared NOT NULL or is the rowid (a single
+    /// INTEGER PRIMARY KEY, which turns NULL into a new rowid).
+    fn check_primary_key_null(&mut self, s: &Statement, table: &str, defs: &[&[Token]]) {
+        let src = self.src;
+        let depth0 = |def: &[Token]| -> Vec<Token> {
+            let mut d = 0usize;
+            let mut out = Vec::new();
+            for t in def {
+                if t.is_punct(src, "(") {
+                    d += 1;
+                } else if t.is_punct(src, ")") {
+                    d = d.saturating_sub(1);
+                } else if d == 0 {
+                    out.push(*t);
+                }
+            }
+            out
+        };
+        let has_seq = |toks: &[Token], a: &str, b: &str| {
+            toks.windows(2)
+                .any(|w| w[0].is_kw(src, a) && w[1].is_kw(src, b))
+        };
+        // Columns: name, definition, type, NOT NULL, column-level PRIMARY KEY
+        // (and whether it is DESC, which keeps INTEGER from being the rowid).
+        struct Col<'t> {
+            name: String,
+            def: &'t [Token],
+            ty: String,
+            not_null: bool,
+            pk: Option<bool>,
+        }
+        let mut cols: Vec<Col<'_>> = Vec::new();
+        let mut table_pk: Vec<String> = Vec::new();
+        for def in defs {
+            let Some(first) = def.first() else { continue };
+            let top = depth0(def);
+            let starts_constraint = ["CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN"]
+                .iter()
+                .any(|k| first.is_kw(src, k));
+            if starts_constraint {
+                // [CONSTRAINT name] PRIMARY KEY (a [COLLATE x] [ASC|DESC], …)
+                if let Some(p) = def
+                    .windows(2)
+                    .position(|w| w[0].is_kw(src, "PRIMARY") && w[1].is_kw(src, "KEY"))
+                    && def.get(p + 2).is_some_and(|t| t.is_punct(src, "("))
+                {
+                    let (items, _) = split_parens(src, def, p + 2);
+                    table_pk.extend(
+                        items
+                            .iter()
+                            .filter_map(|i| i.first().and_then(|t| t.name(src)))
+                            .map(|n| n.to_lowercase()),
+                    );
+                }
+                continue;
+            }
+            let Some(name) = first.name(src) else {
+                continue;
+            };
+            let ty: Vec<&Token> = def
+                .iter()
+                .skip(1)
+                .take_while(|t| {
+                    t.kind == Kind::Word
+                        && ![
+                            "CONSTRAINT",
+                            "PRIMARY",
+                            "NOT",
+                            "NULL",
+                            "UNIQUE",
+                            "CHECK",
+                            "DEFAULT",
+                            "COLLATE",
+                            "REFERENCES",
+                            "GENERATED",
+                            "AS",
+                        ]
+                        .iter()
+                        .any(|k| t.is_kw(src, k))
+                })
+                .collect();
+            let ty = ty
+                .iter()
+                .map(|t| t.text(src).to_ascii_uppercase())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let pk = top
+                .windows(2)
+                .position(|w| w[0].is_kw(src, "PRIMARY") && w[1].is_kw(src, "KEY"))
+                .map(|p| top.get(p + 2).is_some_and(|t| t.is_kw(src, "DESC")));
+            cols.push(Col {
+                name: name.to_lowercase(),
+                def,
+                ty,
+                not_null: has_seq(&top, "NOT", "NULL"),
+                pk,
+            });
+        }
+        let pk_cols: Vec<&Col<'_>> = cols
+            .iter()
+            .filter(|c| c.pk.is_some() || table_pk.contains(&c.name))
+            .collect();
+        let rowid = match pk_cols.as_slice() {
+            [c] => c.ty == "INTEGER" && c.pk != Some(true),
+            _ => false,
+        };
+        if rowid {
+            return;
+        }
+        // A rebuild copies the old rows in: they may hold NULLs, so adding
+        // NOT NULL is not a safe fix there.
+        let lower = table.to_lowercase();
+        let copied_into = self.lexed.statements.iter().any(|l| {
+            l.start > s.start
+                && (l.kw(src, 0, "INSERT") || l.kw(src, 0, "REPLACE"))
+                && l.toks.iter().any(|t| t.is_kw(src, "SELECT"))
+                && l.toks
+                    .iter()
+                    .position(|t| t.is_kw(src, "INTO"))
+                    .and_then(|i| qualified_name(src, &l.toks, i + 1))
+                    .is_some_and(|(t, _)| t.to_lowercase() == lower)
+        });
+        for c in pk_cols.into_iter().filter(|c| !c.not_null) {
+            let (Some(a), Some(b)) = (c.def.first(), c.def.last()) else {
+                continue;
+            };
+            let int_note = if c.ty.contains("INT") && c.ty != "INTEGER" {
+                format!(
+                    " (`{}` is not INTEGER, so this is not the rowid either)",
+                    c.ty
+                )
+            } else {
+                String::new()
+            };
+            let name = a.text(src);
+            self.report_fix(
+                "sqlite-primary-key-allows-null",
+                Level::Warning,
+                a.start,
+                b.end,
+                format!(
+                    "Primary key column `{name}` of `{table}` accepts NULL{int_note}: in an ordinary SQLite table only INTEGER PRIMARY KEY, NOT NULL, STRICT or WITHOUT ROWID refuse it, so any number of rows can have a NULL `{name}`"
+                ),
+                Some("Declare the column NOT NULL (or make the table STRICT or WITHOUT ROWID).".into()),
+                Some(Fix {
+                    title: format!("Declare `{name}` NOT NULL"),
+                    edits: vec![Edit {
+                        start: b.end,
+                        end: b.end,
+                        text: " NOT NULL".into(),
+                    }],
+                    safe: !copied_into,
+                }),
+            );
+        }
+    }
+
+    /// Whether `table` (lower-cased) is one this file rebuilds: dropped and
+    /// replaced by a renamed copy, or renamed away and created again.
+    fn rebuilt(&self, table: &str) -> bool {
+        self.dropped.contains(table) || self.renamed_away.iter().any(|(_, x, _)| x == table)
+    }
+
+    /// `sqlite-unique-index-on-existing-table` and
+    /// `sqlite-index-on-existing-table`: an index on a table that has
+    /// shipped, outside a rebuild (which recreates the old table's indexes).
+    fn check_create_index(&mut self, s: &Statement) {
+        let src = self.src;
+        let Some((table, unique)) = created_index(src, s) else {
+            return;
+        };
+        let lower = table.to_lowercase();
+        if self.new_tables.contains(&lower) || self.rebuilt(&lower) {
+            return;
+        }
+        let Some(on) = s.toks.iter().position(|t| t.is_kw(src, "ON")) else {
+            return;
+        };
+        let head = &s.toks[..(on + 2).min(s.toks.len())];
+        // A column added earlier in this file with no default is NULL in
+        // every existing row, and NULLs never conflict in a unique index. A
+        // default, or values an UPDATE fills in, may repeat: still reported.
+        let null_in_old_rows =
+            |col: &str| {
+                self.lexed.statements.iter().any(|l| {
+                    l.start < s.start
+                        && alter_table(src, l).is_some_and(|a| {
+                            let AlterOp::AddColumn { def_at } = a.op else {
+                                return false;
+                            };
+                            let def = &l.toks[def_at..];
+                            a.table.eq_ignore_ascii_case(&table)
+                                && def
+                                    .first()
+                                    .and_then(|t| t.name(src))
+                                    .is_some_and(|n| n.eq_ignore_ascii_case(col))
+                                && def.iter().position(|t| t.is_kw(src, "DEFAULT")).is_none_or(
+                                    |d| def.get(d + 1).is_some_and(|t| t.is_kw(src, "NULL")),
+                                )
+                        })
+                })
+            };
+        let indexed: Vec<String> = match s.toks.get(on + 2) {
+            Some(t) if t.is_punct(src, "(") => split_parens(src, &s.toks, on + 2)
+                .0
+                .iter()
+                .filter_map(|c| match c {
+                    [name] => name.name(src),
+                    [name, rest @ ..] if rest.iter().all(|t| t.kind == Kind::Word) => {
+                        name.name(src)
+                    }
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        if unique && !indexed.iter().any(|c| null_in_old_rows(c)) {
+            self.warn_at(
+                "sqlite-unique-index-on-existing-table",
+                head,
+                format!(
+                    "A unique index on `{table}`, which has shipped, fails the migration if existing rows hold duplicates; replay cannot tell, because its tables are empty"
+                ),
+                Some("Check production data first, or remove duplicates in the same migration before creating the index (e.g. DELETE … WHERE rowid NOT IN (SELECT min(rowid) … GROUP BY the indexed columns)).".into()),
+            );
+        }
+        self.warn_at(
+            "sqlite-index-on-existing-table",
+            head,
+            format!(
+                "Building an index on `{table}`, which has shipped, reads the whole table and blocks every writer until it finishes"
+            ),
+            Some("Fine for small tables. For a large one, build it when writes are quiet, and make sure the app's busy timeout covers the build.".into()),
+        );
+    }
+
+    /// `sqlite-backfill-in-migration`: UPDATE or DELETE of a table that has
+    /// shipped. A rebuild's own temporary tables are new, so are skipped,
+    /// and so are SQLite's own tables.
+    fn check_backfill(&mut self, s: &Statement) {
+        let src = self.src;
+        let Some((verb, table, has_where)) = queries::write_target(src, &s.toks) else {
+            return;
+        };
+        let lower = table.to_lowercase();
+        // SQLite's own tables (resetting sqlite_sequence, editing
+        // sqlite_schema with writable_schema) hold no app data.
+        if lower.starts_with("sqlite_")
+            || self.new_tables.contains(&lower)
+            || self.renamed_away.iter().any(|(_, _, y)| *y == lower)
+        {
+            return;
+        }
+        let Some(at) = s
+            .toks
+            .iter()
+            .position(|t| t.name(src).as_deref() == Some(table.as_str()))
+        else {
+            return;
+        };
+        let rows = if has_where { "rows of" } else { "every row of" };
+        self.warn_at(
+            "sqlite-backfill-in-migration",
+            &s.toks[..=at],
+            format!(
+                "This {verb} {rows} `{table}`, which has shipped, inside the migration: on a large table it holds the write lock for as long as it runs"
+            ),
+            Some("Backfill in batches from the application or a job, or keep it here if the table is known to be small.".into()),
+        );
     }
 
     /// Checks one column definition (name, type, constraints).
@@ -1230,6 +1513,11 @@ impl<'a, 's> FileLint<'a, 's> {
             return;
         }
         let text = &src[s.start..s.end];
+        if self.on("sqlite-double-quoted-string") {
+            for range in r.double_quoted_strings(text) {
+                self.report_double_quoted(s.start + range.start, s.start + range.end);
+            }
+        }
         let mut result = r.exec(text);
         // A table in a database the migrations attach at run time: attach
         // an empty in-memory one under that name, and run it again.
@@ -1298,6 +1586,32 @@ impl<'a, 's> FileLint<'a, 's> {
                 );
             }
         }
+    }
+
+    fn report_double_quoted(&mut self, start: usize, end: usize) {
+        let word = replay::unquote_double(&self.src[start..end]);
+        let lit = format!("'{}'", word.replace('\'', "''"));
+        self.report_fix(
+            "sqlite-double-quoted-string",
+            Level::Warning,
+            start,
+            end,
+            format!(
+                "`\"{word}\"` is an identifier: SQLite reads it as the string {lit} only because no column is named `{word}`"
+            ),
+            Some(format!(
+                "Write strings in single quotes ({lit}). A column named `{word}` added later would silently change what this means, and SQLite builds without double-quoted strings (as SQLite recommends) reject it."
+            )),
+            Some(Fix {
+                title: format!("Write it as the string {lit}"),
+                edits: vec![Edit {
+                    start,
+                    end,
+                    text: lit.clone(),
+                }],
+                safe: true,
+            }),
+        );
     }
 
     fn check_drop_references(&mut self, s: &Statement, r: &Replay) {
@@ -1370,11 +1684,12 @@ type FkKey = (String, Vec<String>);
 /// columns and parent table.
 type FkDecl = (usize, FkWatch, Vec<String>, String);
 
-/// `sqlite-foreign-key-without-index`, against the final schema: a key the
-/// linted files add is reported only if no later migration indexed it (or
-/// dropped it), once, at the statement that last declared it (a table
-/// rebuild declares its keys again). Renames after a declaration follow
-/// the table to its final name.
+/// `sqlite-foreign-key-without-index` and `sqlite-foreign-key-mismatch`,
+/// against the final schema: a key the linted files add is reported only
+/// if it is still unindexed (or still broken) once every migration has
+/// run, once, at the statement that last declared it (a table rebuild
+/// declares its keys again). Renames after a declaration follow the table
+/// to its final name. A broken key gets no index advice.
 fn fk_findings(
     r: &Replay,
     inputs: &[Input<'_>],
@@ -1382,8 +1697,13 @@ fn fk_findings(
     renames: &[((usize, usize), String, String)],
     settings: &Settings,
 ) -> Vec<(usize, Finding)> {
-    const RULE: &str = "sqlite-foreign-key-without-index";
-    if !settings.selection.on(RULE) {
+    const UNINDEXED: &str = "sqlite-foreign-key-without-index";
+    const MISMATCH: &str = "sqlite-foreign-key-mismatch";
+    let (unindexed_on, mismatch_on) = (
+        settings.selection.on(UNINDEXED),
+        settings.selection.on(MISMATCH),
+    );
+    if !unindexed_on && !mismatch_on {
         return Vec::new();
     }
     for (at, from, to) in renames {
@@ -1393,52 +1713,96 @@ fn fk_findings(
             }
         }
     }
+    let wanted = |w: &FkWatch, cols: &[String]| {
+        w.column
+            .as_ref()
+            .is_none_or(|c| cols.iter().any(|x| x.eq_ignore_ascii_case(c)))
+    };
+    let key = |w: &FkWatch, cols: &[String]| -> FkKey {
+        (
+            w.table.to_lowercase(),
+            cols.iter().map(|c| c.to_lowercase()).collect(),
+        )
+    };
     // The last declaration of each (table, columns) wins.
-    let mut by_key: std::collections::BTreeMap<FkKey, FkDecl> = std::collections::BTreeMap::new();
+    let mut unindexed: std::collections::BTreeMap<FkKey, FkDecl> =
+        std::collections::BTreeMap::new();
+    let mut broken: std::collections::BTreeMap<FkKey, (FkDecl, FkProblem)> =
+        std::collections::BTreeMap::new();
     watches.sort_by_key(|(at, _, _)| *at);
     for (_, i, w) in watches {
-        for (cols, parent) in r.unindexed_foreign_keys(&w.table) {
-            if w.column
-                .as_ref()
-                .is_some_and(|c| !cols.iter().any(|x| x.eq_ignore_ascii_case(c)))
-            {
-                continue;
+        for (cols, parent, problem) in r.foreign_key_problems(&w.table) {
+            if wanted(&w, &cols) {
+                broken.insert(key(&w, &cols), ((i, w.clone(), cols, parent), problem));
             }
-            let key = (
-                w.table.to_lowercase(),
-                cols.iter().map(|c| c.to_lowercase()).collect(),
-            );
-            by_key.insert(key, (i, w.clone(), cols, parent));
+        }
+        for (cols, parent) in r.unindexed_foreign_keys(&w.table) {
+            if wanted(&w, &cols) {
+                unindexed.insert(key(&w, &cols), (i, w.clone(), cols, parent));
+            }
         }
     }
     let mut per_file: std::collections::BTreeMap<usize, Vec<Finding>> =
         std::collections::BTreeMap::new();
-    for (i, w, cols, parent) in by_key.into_values() {
+    let finding = |i: usize, w: &FkWatch, rule: &str, message: String, help: String, fix| {
         let src = inputs[i].source;
         let index = LineIndex::new(src);
-        let list = cols.join(", ");
-        let create = format!(
-            "CREATE INDEX IF NOT EXISTS {} ON {} ({});",
-            quote_ident(&format!("{}_{}_idx", w.table, cols.join("_"))),
-            quote_ident(&w.table),
-            cols.iter()
-                .map(|c| quote_ident(c))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        per_file.entry(i).or_default().push(Finding {
-            rule: RULE.to_owned(),
+        Finding {
+            rule: rule.to_owned(),
             level: Level::Warning,
-            message: format!(
-                "Foreign key `{}({list})` → `{parent}` has no index on ({list}): every delete or key change in `{parent}` scans all of `{}`",
-                w.table, w.table
-            ),
-            help: Some(format!("Index the child columns: {create}")),
+            message,
+            help: Some(help),
             start: w.start,
             end: w.end,
             start_pos: index.pos(src, w.start),
             end_pos: index.pos(src, w.end),
-            fix: Some(Fix {
+            fix,
+            docs_url: docs_url(rule),
+        }
+    };
+    if mismatch_on {
+        for ((i, w, cols, parent), problem) in broken.values() {
+            let list = cols.join(", ");
+            let (message, help) = match problem {
+                FkProblem::MissingParent => (
+                    format!(
+                        "Foreign key `{}({list})` references `{parent}`, which no migration creates: with foreign keys on, every insert into `{}` fails (no such table)",
+                        w.table, w.table
+                    ),
+                    format!("Create `{parent}` in an earlier migration, or fix the table name."),
+                ),
+                FkProblem::Mismatch => (
+                    format!(
+                        "Foreign key `{}({list})` → `{parent}` does not match `{parent}`'s primary key or a unique index: with foreign keys on, every write to `{}` fails (foreign key mismatch)",
+                        w.table, w.table
+                    ),
+                    format!(
+                        "Reference columns of `{parent}` that are its PRIMARY KEY, or have a UNIQUE constraint or a unique index that is not partial (with the same collation); a bare REFERENCES {parent} needs an explicit PRIMARY KEY."
+                    ),
+                ),
+            };
+            per_file
+                .entry(*i)
+                .or_default()
+                .push(finding(*i, w, MISMATCH, message, help, None));
+        }
+    }
+    if unindexed_on {
+        for (k, (i, w, cols, parent)) in unindexed {
+            if broken.contains_key(&k) {
+                continue;
+            }
+            let list = cols.join(", ");
+            let create = format!(
+                "CREATE INDEX IF NOT EXISTS {} ON {} ({});",
+                quote_ident(&format!("{}_{}_idx", w.table, cols.join("_"))),
+                quote_ident(&w.table),
+                cols.iter()
+                    .map(|c| quote_ident(c))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            let fix = Fix {
                 safe: true,
                 title: format!("Add an index on {}({list})", w.table),
                 edits: vec![Edit {
@@ -1446,9 +1810,19 @@ fn fk_findings(
                     end: w.stmt_end,
                     text: format!("\n{create}"),
                 }],
-            }),
-            docs_url: docs_url(RULE),
-        });
+            };
+            per_file.entry(i).or_default().push(finding(
+                i,
+                &w,
+                UNINDEXED,
+                format!(
+                    "Foreign key `{}({list})` → `{parent}` has no index on ({list}): every delete or key change in `{parent}` scans all of `{}`",
+                    w.table, w.table
+                ),
+                format!("Index the child columns: {create}"),
+                Some(fix),
+            ));
+        }
     }
     per_file
         .into_iter()
@@ -1535,6 +1909,29 @@ fn created_table(src: &str, s: &Statement) -> Option<String> {
         i += 3;
     }
     qualified_name(src, &s.toks, i).map(|(t, _)| t)
+}
+
+/// The table a `CREATE [UNIQUE] INDEX` builds an index on, and whether
+/// the index is unique.
+fn created_index(src: &str, s: &Statement) -> Option<(String, bool)> {
+    if !s.kw(src, 0, "CREATE") {
+        return None;
+    }
+    let unique = s.kw(src, 1, "UNIQUE");
+    let mut i = 1 + usize::from(unique);
+    if !s.kw(src, i, "INDEX") {
+        return None;
+    }
+    i += 1;
+    if s.kw(src, i, "IF") && s.kw(src, i + 1, "NOT") && s.kw(src, i + 2, "EXISTS") {
+        i += 3;
+    }
+    let (_, next) = qualified_name(src, &s.toks, i)?;
+    if !s.kw(src, next, "ON") {
+        return None;
+    }
+    let table = s.toks.get(next + 1)?.name(src)?;
+    Some((table, unique))
 }
 
 /// The table an `ALTER TABLE` or `DROP TABLE` statement changes.

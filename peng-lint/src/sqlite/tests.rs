@@ -1275,3 +1275,306 @@ fn columns_that_never_shipped() {
         ["ban-drop-column", "renaming-column"]
     );
 }
+
+fn only(f: &[Finding], rule: &str) -> Vec<Finding> {
+    f.iter().filter(|f| f.rule == rule).cloned().collect()
+}
+
+#[test]
+fn foreign_key_mismatch() {
+    const R: &str = "sqlite-foreign-key-mismatch";
+    let parent =
+        "CREATE TABLE p (id INTEGER PRIMARY KEY, code TEXT, a INT, b INT, UNIQUE (b, a));\n";
+    let last = |src: &str| {
+        run(&[("1.sql", parent), ("2.sql", src)], &settings())
+            .pop()
+            .unwrap()
+    };
+    // A parent column with no unique index: every write to c fails.
+    let f = last("CREATE TABLE c (id INTEGER PRIMARY KEY, pc TEXT REFERENCES p(code));");
+    let m = only(&f, R);
+    assert_eq!(m.len(), 1, "{f:?}");
+    assert!(
+        m[0].message.contains("foreign key mismatch"),
+        "{}",
+        m[0].message
+    );
+    // A broken key gets no index advice.
+    assert!(
+        only(&f, "sqlite-foreign-key-without-index").is_empty(),
+        "{f:?}"
+    );
+    // Indexed later: fine in the final schema.
+    let fixed = run(
+        &[
+            ("1.sql", parent),
+            (
+                "2.sql",
+                "CREATE TABLE c (id INTEGER PRIMARY KEY, pc TEXT REFERENCES p(code));",
+            ),
+            ("3.sql", "CREATE UNIQUE INDEX p_code ON p (code);"),
+        ],
+        &settings(),
+    );
+    assert!(only(&fixed[1], R).is_empty(), "{:?}", fixed[1]);
+    // A partial unique index does not count.
+    let partial = run(
+        &[
+            ("1.sql", parent),
+            (
+                "2.sql",
+                "CREATE UNIQUE INDEX p_code ON p (code) WHERE code IS NOT NULL;\nCREATE TABLE c (id INTEGER PRIMARY KEY, pc TEXT REFERENCES p(code));",
+            ),
+        ],
+        &settings(),
+    );
+    assert_eq!(only(&partial[1], R).len(), 1, "{:?}", partial[1]);
+    // A missing parent table.
+    let f = last("CREATE TABLE c (id INTEGER PRIMARY KEY, x INTEGER REFERENCES nope(id));");
+    let m = only(&f, R);
+    assert_eq!(m.len(), 1, "{f:?}");
+    assert!(
+        m[0].message.contains("no migration creates"),
+        "{}",
+        m[0].message
+    );
+    // A bare REFERENCES needs an explicit primary key.
+    let f = last(
+        "CREATE TABLE q (x TEXT);\nCREATE TABLE c (id INTEGER PRIMARY KEY, x TEXT REFERENCES q);",
+    );
+    assert_eq!(only(&f, R).len(), 1, "{f:?}");
+    // Keys that work: the primary key, a bare REFERENCES to it, a composite
+    // unique constraint in another order. Only the broken one of two keys to
+    // the same parent is reported.
+    let f = last(
+        "CREATE TABLE c (id INTEGER PRIMARY KEY, \
+         x INTEGER REFERENCES p(id), y INTEGER REFERENCES p, a INT, b INT, \
+         FOREIGN KEY (a, b) REFERENCES p (a, b));",
+    );
+    assert!(only(&f, R).is_empty(), "{f:?}");
+    let f = last(
+        "CREATE TABLE c (id INTEGER PRIMARY KEY, ok INTEGER REFERENCES p(id), bad TEXT REFERENCES p(code));",
+    );
+    let m = only(&f, R);
+    assert_eq!(m.len(), 1, "{f:?}");
+    assert!(m[0].message.contains("(bad)"), "{}", m[0].message);
+}
+
+#[test]
+fn double_quoted_strings() {
+    const R: &str = "sqlite-double-quoted-string";
+    let base = "CREATE TABLE t (id INTEGER PRIMARY KEY, s TEXT NOT NULL);\n-- @next-file\n";
+    let last = |src: &str| {
+        let parts: Vec<&str> = format!("{base}{src}").leak().split(NEXT_FILE).collect();
+        run(&[("1.sql", parts[0]), ("2.sql", parts[1])], &settings())
+            .pop()
+            .unwrap()
+    };
+    let src = "UPDATE t SET s = \"active\" WHERE s = \"it's\";\n";
+    let f = only(&last(src), R);
+    assert_eq!(f.len(), 2, "{f:?}");
+    assert_eq!(&src[f[0].start..f[0].end], "\"active\"");
+    let fix = f[0].fix.as_ref().unwrap();
+    assert!(fix.safe);
+    assert_eq!(fix.edits[0].text, "'active'");
+    assert_eq!(f[1].fix.as_ref().unwrap().edits[0].text, "'it''s'");
+    // A double-quoted column name is an identifier, as written.
+    assert!(only(&last("UPDATE t SET \"s\" = 'x' WHERE \"id\" = 1;\n"), R).is_empty());
+    // In a CHECK constraint and a partial index.
+    let f = only(
+        &last(
+            "CREATE TABLE u (k TEXT CHECK (k IN (\"a\", \"b\")));\nCREATE INDEX t_s ON t (s) WHERE s <> \"x\";\n",
+        ),
+        R,
+    );
+    assert_eq!(f.len(), 3, "{f:?}");
+    // A statement that fails anyway is replay's finding, not this one.
+    let f = last("UPDATE nope SET s = \"x\";\n");
+    assert!(only(&f, R).is_empty(), "{f:?}");
+    // Queries, through sqlc's macros: the word is found in the file.
+    let inputs = [input(
+        "m/1.sql",
+        base.split(NEXT_FILE).next().unwrap(),
+        true,
+    )];
+    let q = "-- name: Active :many\nSELECT id FROM t WHERE id = sqlc.arg(id) AND s = \"active\";\n";
+    let (_, qf) = lint_with_queries(
+        &inputs,
+        &[queries::QueryInput { source: q }],
+        &settings().engine(),
+        &mut |w| panic!("{w}"),
+    );
+    let f = only(&qf[0], R);
+    assert_eq!(f.len(), 1, "{qf:?}");
+    assert_eq!(&q[f[0].start..f[0].end], "\"active\"");
+}
+
+#[test]
+fn primary_key_allows_null() {
+    const R: &str = "sqlite-primary-key-allows-null";
+    // The rule reports a table exactly when SQLite stores a NULL key in it.
+    let cases = [
+        ("CREATE TABLE t (id TEXT PRIMARY KEY)", 1),
+        ("CREATE TABLE t (id INT PRIMARY KEY)", 1),
+        ("CREATE TABLE t (id INTEGER PRIMARY KEY DESC)", 1),
+        ("CREATE TABLE t (a TEXT, b TEXT, PRIMARY KEY (a, b))", 2),
+        (
+            "CREATE TABLE t (a TEXT, b TEXT NOT NULL DEFAULT '', CONSTRAINT pk PRIMARY KEY (a, b))",
+            1,
+        ),
+        ("CREATE TABLE t (id INTEGER PRIMARY KEY)", 0),
+        ("CREATE TABLE t (id integer primary key autoincrement)", 0),
+        ("CREATE TABLE t (id INTEGER, PRIMARY KEY (id DESC))", 0),
+        ("CREATE TABLE t (id TEXT NOT NULL PRIMARY KEY)", 0),
+        (
+            "CREATE TABLE t (id TEXT PRIMARY KEY CONSTRAINT nn NOT NULL)",
+            0,
+        ),
+        ("CREATE TABLE t (id TEXT PRIMARY KEY) STRICT", 0),
+        ("CREATE TABLE t (id TEXT PRIMARY KEY) WITHOUT ROWID", 0),
+    ];
+    for (sql, want) in cases {
+        let f = only(&run(&[("1.sql", &format!("{sql};"))], &settings())[0], R);
+        assert_eq!(f.len(), want, "{sql}: {f:?}");
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(sql).unwrap();
+        // Refused (NOT NULL), or stored.
+        if let Err(e) = c.execute_batch("INSERT INTO t DEFAULT VALUES") {
+            assert!(e.to_string().contains("NOT NULL"), "{sql}: {e}");
+        }
+        let pk: Vec<String> = c
+            .prepare("SELECT name FROM pragma_table_info('t') WHERE pk > 0")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let nulls: i64 = c
+            .query_row(
+                &format!(
+                    "SELECT count(*) FROM t WHERE {}",
+                    pk.iter()
+                        .map(|p| format!("{p} IS NULL"))
+                        .collect::<Vec<_>>()
+                        .join(" OR ")
+                ),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            nulls > 0,
+            want > 0,
+            "{sql}: SQLite stored {nulls} NULL keys"
+        );
+    }
+    // The fix declares the column NOT NULL; not safe in a rebuild, whose
+    // copied rows may hold NULLs.
+    let src = "CREATE TABLE t (id TEXT PRIMARY KEY, n INT);";
+    let f = only(&run(&[("1.sql", src)], &settings())[0], R);
+    let fix = f[0].fix.as_ref().unwrap();
+    assert!(fix.safe);
+    let mut fixed = src.to_owned();
+    fixed.insert_str(fix.edits[0].start, &fix.edits[0].text);
+    assert_eq!(
+        fixed,
+        "CREATE TABLE t (id TEXT PRIMARY KEY NOT NULL, n INT);"
+    );
+    let rebuild = "CREATE TABLE t_new (id TEXT PRIMARY KEY);\nINSERT INTO t_new SELECT id FROM t;\nDROP TABLE t;\nALTER TABLE t_new RENAME TO t;";
+    let f = run(
+        &[
+            ("1.sql", "CREATE TABLE t (id TEXT NOT NULL PRIMARY KEY);"),
+            ("2.sql", rebuild),
+        ],
+        &settings(),
+    );
+    assert!(!only(&f[1], R)[0].fix.as_ref().unwrap().safe);
+}
+
+#[test]
+fn unique_index_on_existing_table() {
+    const R: &str = "sqlite-unique-index-on-existing-table";
+    let base = "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, b TEXT);\n-- @next-file\n";
+    let has_r = |src: &str| has(&format!("{base}{src}"), &settings(), R);
+    assert!(has_r("CREATE UNIQUE INDEX t_a ON t (a);"));
+    assert!(has_r(
+        "CREATE UNIQUE INDEX IF NOT EXISTS t_a ON main.t (a COLLATE NOCASE) WHERE a <> '';"
+    ));
+    assert!(!has_r("CREATE INDEX t_a ON t (a);"));
+    // A table created in the same file has no rows yet.
+    assert!(!has(
+        "CREATE TABLE u (a TEXT);\nCREATE UNIQUE INDEX u_a ON u (a);",
+        &settings(),
+        R
+    ));
+    // A rebuild recreates the old table's indexes.
+    assert!(!has_r(
+        "CREATE TABLE t_new (id INTEGER PRIMARY KEY, a TEXT, b TEXT);\nINSERT INTO t_new SELECT * FROM t;\nDROP TABLE t;\nALTER TABLE t_new RENAME TO t;\nCREATE UNIQUE INDEX t_a ON t (a);"
+    ));
+    // A column added in this file with no default is NULL in every old
+    // row, and NULLs never conflict; with a default, every old row shares
+    // one value.
+    assert!(!has_r(
+        "ALTER TABLE t ADD COLUMN c TEXT;\nCREATE UNIQUE INDEX t_a_c ON t (a, c);"
+    ));
+    assert!(!has_r(
+        "ALTER TABLE t ADD COLUMN c TEXT DEFAULT NULL;\nCREATE UNIQUE INDEX t_c ON t (c);"
+    ));
+    assert!(has_r(
+        "ALTER TABLE t ADD COLUMN c TEXT NOT NULL DEFAULT 'x';\nCREATE UNIQUE INDEX t_c ON t (c);"
+    ));
+    // Values an UPDATE fills in may repeat (a copy of existing data) or not
+    // (row numbers): the linter cannot tell, so it reports, and the author
+    // who knows says so in an ignore comment.
+    assert!(has_r(
+        "ALTER TABLE t ADD COLUMN n INTEGER NOT NULL DEFAULT 0;\nUPDATE t SET n = id;\nCREATE UNIQUE INDEX t_n ON t (n);"
+    ));
+}
+
+#[test]
+fn opt_in_index_and_backfill_rules() {
+    const INDEX: &str = "sqlite-index-on-existing-table";
+    const BACKFILL: &str = "sqlite-backfill-in-migration";
+    let on = Settings {
+        selection: Selection::new(&[INDEX.into(), BACKFILL.into()], &[]),
+        replay: true,
+        ..Settings::default()
+    };
+    let base = "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT);\n-- @next-file\n";
+    let rules = |src: &str, s: &Settings| rules_of(&format!("{base}{src}"), s);
+    assert_eq!(rules("CREATE INDEX t_a ON t (a);", &on), [INDEX]);
+    assert_eq!(rules("UPDATE t SET a = lower(a);", &on), [BACKFILL]);
+    assert_eq!(
+        rules("DELETE FROM main.t WHERE a IS NULL;", &on),
+        [BACKFILL]
+    );
+    assert!(
+        rules_of(
+            "CREATE TABLE a (id INTEGER PRIMARY KEY AUTOINCREMENT);\n-- @next-file\nDELETE FROM sqlite_sequence WHERE name = 'a';",
+            &on
+        )
+        .is_empty()
+    );
+    // Off by default.
+    assert!(
+        rules(
+            "CREATE INDEX t_a ON t (a);\nUPDATE t SET a = '';",
+            &settings()
+        )
+        .is_empty()
+    );
+    // New tables, and a rebuild's steps, are not backfills of shipped data.
+    assert!(
+        rules_of(
+            "CREATE TABLE u (a TEXT);\nCREATE INDEX u_a ON u (a);\nUPDATE u SET a = '';",
+            &on
+        )
+        .is_empty()
+    );
+    assert!(rules(
+        "ALTER TABLE t RENAME TO t_old;\nCREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT NOT NULL DEFAULT '');\nINSERT INTO t SELECT id, coalesce(a, '') FROM t_old;\nDELETE FROM t_old;\nDROP TABLE t_old;\nCREATE INDEX t_a ON t (a);",
+        &on
+    )
+    .iter()
+    .all(|r| r != BACKFILL && r != INDEX));
+}

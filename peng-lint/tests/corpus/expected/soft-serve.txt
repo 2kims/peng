@@ -6,3 +6,4 @@ pkg/db/migrate/0001_create_tables_sqlite.up.sql:65 sqlite-foreign-key-without-in
 pkg/db/migrate/0001_create_tables_sqlite.up.sql:79 sqlite-foreign-key-without-index
 pkg/db/migrate/0001_create_tables_sqlite.up.sql:98 sqlite-foreign-key-without-index
 pkg/db/migrate/0002_webhooks_sqlite.up.sql:29 sqlite-foreign-key-without-index
+pkg/db/migrate/0002_webhooks_sqlite.up.sql:30 sqlite-primary-key-allows-null

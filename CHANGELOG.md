@@ -25,7 +25,14 @@ Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusq
     statements that fail, `ADD COLUMN` that fails on tables with rows,
     table rebuilds that cascade-delete with foreign keys on, statements
     that fail inside a transaction, misleading type affinities, bound
-    parameters, and syntax newer than a configured SQLite version.
+    parameters, and syntax newer than a configured SQLite version. Checked
+    against the final schema: foreign keys with no index on their child
+    columns, and foreign keys SQLite cannot enforce (a parent key that is
+    not unique, or a missing parent table). Also primary keys that accept
+    NULL, double-quoted strings, and unique indexes on tables that already
+    have rows. Opt-in: index builds and backfills on shipped tables.
+    Breaking-change rules skip tables and columns that never shipped. Safe
+    fixes are applied with `--fix`, only to migrations new in the change.
   - peng projects: the dialect and migrations directory come from
     peng.yaml, every file is linted as running in a transaction, and
     peng-* rules check file names and pairs, empty up files, forward-only
