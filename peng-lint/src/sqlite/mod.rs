@@ -139,7 +139,7 @@ pub fn lint_with_queries(
         if let Some(created) = created {
             new_tables = created;
         }
-        last_up = (down == 0).then(|| ((dir, key, stem), own));
+        last_up = (down == 0).then_some(((dir, key, stem), own));
         out[i] = findings;
         watches.extend(w.into_iter().map(|w| ((k, w.start), i, w)));
         renames.extend(r.into_iter().map(|(at, from, to)| ((k, at), from, to)));

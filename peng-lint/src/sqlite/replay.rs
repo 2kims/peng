@@ -62,7 +62,9 @@ impl Replay {
         conn.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
             // Only an in-memory database may be attached (attach_memory):
             // a file name could create or read a file.
-            AuthAction::Attach { filename } if filename == ":memory:" => Authorization::Allow,
+            AuthAction::Attach {
+                filename: ":memory:",
+            } => Authorization::Allow,
             AuthAction::Attach { .. } | AuthAction::Detach { .. } => Authorization::Deny,
             _ => Authorization::Allow,
         }))
