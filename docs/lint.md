@@ -21,6 +21,43 @@ request, or before you commit a migration.
 It works on any project's SQL files: peng, golang-migrate, dbmate, goose,
 Flyway, Rails `structure.sql`, or plain files.
 
+## At a glance
+
+What the SQLite rules catch (Postgres: see squawk's rules):
+
+| Kind | Examples |
+|---|---|
+| Statements that fail | syntax errors; `ADD COLUMN … NOT NULL` with no default, or with a non-constant default, on a table that has rows; statements that fail inside a transaction |
+| Data loss and breaking changes | dropping or renaming a table or column that has shipped; a table rebuild that cascade-deletes rows while foreign keys are on |
+| Schema mistakes | foreign keys with no index on their child columns; foreign keys SQLite cannot enforce; primary keys that accept NULL; double-quoted strings |
+| Risks that depend on production data | a unique index on a table that has rows, which fails if two rows share a value |
+| Queries (with `sqlc`) | queries that fail against the schema; opt-in: lookups that scan a whole table, `UPDATE` or `DELETE` with no `WHERE` |
+
+The full list, with one page per rule, is under [Rules](#rules).
+
+How the SQLite checks work:
+
+- **Replay.** The migrations run, in order, on a scratch in-memory
+  database. Each statement is checked against the schema it really runs
+  on, and SQLite itself says what it rejects.
+- **What has never shipped is exempt.** Tables and columns created earlier
+  in the same file, or (with `--since`) in a migration new in the change,
+  have no rows and no readers yet. Dropping, renaming or indexing them is
+  not reported ([details](#tables-and-columns-that-have-never-shipped)).
+- **The final schema.** After the last migration, foreign keys are checked
+  against the schema the migrations leave behind.
+- **Probes for what an empty database cannot show.** Replay's tables are
+  empty, so a unique index always builds there. For a unique index on a
+  table the migration changed, peng-lint inserts rows built to collide,
+  runs the migration's own writes to that table, then the index, all in a
+  transaction it rolls back. If the index still builds, the old rows
+  cannot make it fail, and nothing is reported. A `DELETE` that removes
+  duplicates first therefore passes, and `UPDATE t SET n = 7` before a
+  unique index on `n` is reported.
+- **`--fix`** applies the safe fixes, such as `NOT NULL` on a primary key
+  or the missing index on a foreign key, to files that have not shipped
+  ([Fixes](#fixes)).
+
 ## Install
 
 `peng-lint` ships next to `peng` in the release archives, the install
