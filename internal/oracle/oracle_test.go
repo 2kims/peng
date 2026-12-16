@@ -384,11 +384,20 @@ func testLockTimeout(t *testing.T) {
 		t.Fatalf("up after release: %s", r.raw)
 	}
 	wantIDs(t, "applied", r.obj["applied"], "1_a")
-	// A lock-only timeout does not bound the migration itself.
-	p.mig("2", "slow", "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 300000) SELECT count(*) FROM c;\n", "SELECT 1;\n")
-	r = p.run("up", "--lock-timeout-ms", "1")
+	// A lock-only timeout does not bound the migration itself. The
+	// timeout must leave room to take the free lock: an expired timeout
+	// fails without trying (as Go's context), and on a slow Windows
+	// runner 1ms ran out before the first attempt. The body takes longer
+	// than the timeout (about 0.2s without the race detector).
+	const timeout = 100 * time.Millisecond
+	p.mig("2", "slow", "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 600000) SELECT count(*) FROM c;\n", "SELECT 1;\n")
+	start := time.Now()
+	r = p.run("up", "--lock-timeout-ms", strconv.Itoa(int(timeout.Milliseconds())))
 	if r.exit != ExitOK {
-		t.Fatalf("slow up with a 1ms lock timeout: %s", r.raw)
+		t.Fatalf("slow up with a %v lock timeout: %s", timeout, r.raw)
+	}
+	if d := time.Since(start); d <= timeout {
+		t.Fatalf("slow up took %v, not longer than its %v lock timeout: the case proves nothing", d, timeout)
 	}
 }
 
