@@ -29,7 +29,7 @@ function fail (command, message, code) {
 const COMMANDS = {
   up: ['dsn', 'dir', 'stdin', 'base-dir', 'out-of-order', 'lock-timeout-ms', 'require-dir', 'newer', 'checksum-changed', 'atomic'],
   down: ['dsn', 'dir', 'stdin', 'base-dir', 'lock-timeout-ms'],
-  adopt: ['dsn', 'dir', 'base-dir', 'from-user-version', 'through', 'lock-timeout-ms'],
+  adopt: ['dsn', 'dir', 'stdin', 'base-dir', 'from-user-version', 'through', 'lock-timeout-ms'],
   status: ['dsn', 'dir', 'stdin', 'base-dir', 'require-dir'],
   drift: ['dsn', 'dir', 'stdin', 'base-dir', 'exit-code'],
   validate: ['label', 'file'],
@@ -200,6 +200,7 @@ async function main () {
       if (!(e instanceof StdinError)) throw e
       const out = { schema: 1, command, ok: false, error: { category: 'migrations_dir', message: e.message } }
       if (command === 'up') out.applied = []
+      if (command === 'adopt') out.adopted = []
       if (command === 'down') out.reverted = null
       print(out)
       return 1

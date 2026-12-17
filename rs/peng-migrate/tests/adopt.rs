@@ -7,7 +7,7 @@ mod support;
 use std::path::Path;
 
 use serde_json::json;
-use support::{Output, assert_usage, run, run_in};
+use support::{Output, assert_usage, run, run_in, run_with_stdin};
 
 /// A case root with migrations `0001_a..0003_c` under `m/`.
 fn fixture() -> tempfile::TempDir {
@@ -222,4 +222,119 @@ fn adopt_through_timestamp_versions() {
         "{}",
         up.stdout
     );
+}
+
+/// Issue #26: `cmd --stdin` on the case's database.
+fn piped(root: &Path, cmd: &str, extra: &[&str], input: &[u8]) -> Output {
+    let base = root.to_str().expect("UTF-8 temp path");
+    let mut args = vec![
+        cmd,
+        "--dsn",
+        "sqlite:db/app.db",
+        "--stdin",
+        "--base-dir",
+        base,
+    ];
+    args.extend_from_slice(extra);
+    run_with_stdin(&args, root, &[], Some(input))
+}
+
+/// The migrations of `fixture` as `--stdin` takes them.
+fn fixture_json() -> Vec<u8> {
+    let list: Vec<_> = [("0001", "a"), ("0002", "b"), ("0003", "c")]
+        .iter()
+        .map(|(v, n)| {
+            json!({
+                "version": v,
+                "name": n,
+                "up": format!("CREATE TABLE {n} (x);\n"),
+                "down": format!("DROP TABLE {n};\n"),
+            })
+        })
+        .collect();
+    serde_json::to_vec(&list).unwrap()
+}
+
+#[test]
+fn adopt_from_stdin_then_up_matches_the_directory() {
+    for how in [&["--from-user-version"][..], &["--through", "0002"]] {
+        let root = fixture();
+        let r = root.path();
+        built(r);
+        let out = piped(r, "adopt", how, &fixture_json());
+        assert_eq!(out.exit, 0, "{}", out.stdout);
+        assert_eq!(
+            out.json["adopted"],
+            json!([{"version": "0001", "name": "a"}, {"version": "0002", "name": "b"}])
+        );
+        let out = piped(r, "up", &[], &fixture_json());
+        assert_eq!(out.exit, 0, "{}", out.stdout);
+        assert_eq!(
+            out.json["applied"],
+            json!([{"version": "0003", "name": "c"}])
+        );
+        // The same files read with --dir show no drift.
+        let base = r.to_str().unwrap();
+        let args = [
+            "drift",
+            "--dsn",
+            "sqlite:db/app.db",
+            "--dir",
+            "m",
+            "--base-dir",
+            base,
+        ];
+        let out = run_in(&args, r, &[]);
+        assert_eq!(out.json["count"], json!(0), "{}", out.stdout);
+    }
+}
+
+#[test]
+fn adopt_from_stdin_on_a_missing_database_reads_everything_and_creates_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let base = root.path().to_str().unwrap();
+    // Larger than any pipe buffer: a caller still writing must not see the
+    // pipe close, so write_all is checked here (run_with_stdin ignores it).
+    let big = format!("SELECT 1; -- {}\n", "x".repeat(4 << 20));
+    let input = serde_json::to_vec(&json!([
+        {"version": "0001", "name": "a", "up": big, "down": "SELECT 1;"}
+    ]))
+    .unwrap();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_peng-migrate"))
+        .args(["adopt", "--dsn", "sqlite:db/app.db", "--stdin"])
+        .args(["--from-user-version", "--base-dir", base])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    std::io::Write::write_all(&mut pipe, &input).expect("adopt reads all of stdin");
+    drop(pipe);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        json,
+        json!({"schema": 1, "command": "adopt", "ok": true, "adopted": []})
+    );
+    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn adopt_with_bad_stdin_fails_and_leaves_the_database_alone() {
+    let root = fixture();
+    let r = root.path();
+    let bad = |r: &Path| {
+        let out = piped(r, "adopt", &["--from-user-version"], b"{");
+        assert_eq!(out.exit, 1, "{}", out.stdout);
+        assert_eq!(out.json["error"]["category"], "migrations_dir");
+        assert_eq!(out.json["adopted"], json!([]), "{}", out.stdout);
+    };
+    // Bad input fails before adopt looks for the database.
+    bad(r);
+    assert!(!r.join("db").exists());
+    built(r);
+    let before = std::fs::read(r.join("db/app.db")).unwrap();
+    bad(r);
+    assert_eq!(std::fs::read(r.join("db/app.db")).unwrap(), before);
 }

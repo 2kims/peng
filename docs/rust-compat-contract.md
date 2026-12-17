@@ -14,7 +14,7 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 <engine> up            --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--out-of-order error|warn] [--lock-timeout-ms N] [--progress]
                        [--require-dir] [--newer error|warn] [--checksum-changed error|warn] [--atomic]
 <engine> down          --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--lock-timeout-ms N]
-<engine> adopt         --dsn <dsn> --dir <path> [--base-dir <p>] (--from-user-version | --through <version>) [--lock-timeout-ms N]
+<engine> adopt         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] (--from-user-version | --through <version>) [--lock-timeout-ms N]
 <engine> status        --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--require-dir]
 <engine> drift         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--exit-code]
 <engine> validate      --label <label> --file <path>
@@ -54,8 +54,11 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   another shape fails the operation with category `migrations_dir` (as a
   directory that cannot be read), without `path`, exit 1. It is read
   before the database is opened, so nothing is created; `up` still
-  carries `applied: []` and `down` `reverted: null`. Those messages are
-  informational. The list then goes through the in-memory source rules
+  carries `applied: []`, `down` `reverted: null` and `adopt`
+  `adopted: []`. Those messages are informational. For `adopt` the read
+  comes before the steps of 5.11, so bad input fails even when the
+  database file is missing, and good input is read to its end even when
+  there is nothing to adopt. The list then goes through the in-memory source rules
   of 5.2: ids are checked in the order given (the same error as
   peng-node), then pairing, order and checksums are those of a directory
   holding the same bytes. Labels (`file` in `empty_migration`,
