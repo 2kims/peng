@@ -80,9 +80,9 @@ peng-migrate status --dsn sqlite:app.db --dir migrations
 peng-migrate up --dsn sqlite:app.db --stdin < migrations.json
 ```
 
-`--stdin` replaces `--dir` for `up`, `down`, `status` and `drift`: it
-reads one JSON array from standard input, the same shape as peng-node's
-`MigrationInput[]`, so an app that packs its migrations into an archive
+`--stdin` replaces `--dir` for `up`, `down`, `adopt`, `status` and
+`drift`: it reads one JSON array from standard input, the same shape as
+peng-node's `MigrationInput[]`, so an app that packs its migrations into an archive
 (Electron's asar) can pipe them to the process instead of shipping the
 folder loose:
 
@@ -177,6 +177,8 @@ in `PRAGMA user_version`, runs `adopt` before `up`:
 peng-migrate adopt --dsn sqlite:app.db --dir migrations --from-user-version
 peng-migrate up    --dsn sqlite:app.db --dir migrations
 ```
+
+Both take `--stdin` in place of `--dir`; pipe the same array to each.
 
 ```js
 await peng.adopt({ dsn, migrations: bundledMigrations, fromUserVersion: true })

@@ -10,6 +10,14 @@ SQLite can line up.
 
 ## [Unreleased]
 
+### Added
+
+- `peng-migrate adopt --stdin` reads the migrations from standard input, as
+  `up`, `down`, `status` and `drift` already do, so an app that packs its
+  migrations into an archive can run `adopt` then `up` without shipping the
+  folder loose. The Node shim accepts it too
+  ([#26](https://github.com/2kims/peng/issues/26)).
+
 ## [0.3.0] — 2026-12-15
 
 Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusqlite 0.43 bundled).

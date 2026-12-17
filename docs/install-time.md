@@ -63,7 +63,7 @@ Take your own copy of the database before `up` if you want a restore point. `VAC
 
 ## 8. Shipping migrations inside an archive
 
-`peng-migrate` reads migrations from `--dir`, or with `--stdin` from a JSON array on stdin (the same shape as peng-node's `migrations` option). An app that packs its files into an archive (Electron's asar, for example) can read them from the archive and pipe them to `peng-migrate --stdin`, instead of shipping the folder loose.
+`peng-migrate` reads migrations from `--dir`, or with `--stdin` from a JSON array on stdin (the same shape as peng-node's `migrations` option). An app that packs its files into an archive (Electron's asar, for example) can read them from the archive and pipe them to `peng-migrate --stdin`, instead of shipping the folder loose. `adopt` takes `--stdin` too, so the `adopt` and `up` of a typical step each get the same array; write it to each process.
 
 ## 9. Forward-only migrations
 

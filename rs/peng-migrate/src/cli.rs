@@ -60,6 +60,7 @@ const SPECS: &[Spec] = &[
         allowed: &[
             "dsn",
             "dir",
+            "stdin",
             "base-dir",
             "from-user-version",
             "through",
@@ -553,6 +554,29 @@ mod tests {
             ] {
                 assert!(parse_flags(spec(cmd), &args(bad)).is_err(), "{cmd} {bad:?}");
             }
+        }
+        // Issue #26: adopt too, with its own required choice.
+        let f = parse_flags(
+            spec("adopt"),
+            &args(&["--stdin", "--dsn", "d", "--through", "1"]),
+        )
+        .unwrap();
+        assert_eq!(f.get("stdin"), Some(""));
+        assert_eq!(f.get("dir"), None);
+        for (bad, want) in [
+            (
+                &["--dsn", "d", "--through", "1", "--stdin", "--dir", "m"][..],
+                "flags --dir and --stdin are exclusive: give exactly one",
+            ),
+            (
+                &["--dsn", "d", "--through", "1"],
+                "missing required flag: one of --dir or --stdin",
+            ),
+        ] {
+            assert_eq!(
+                parse_flags(spec("adopt"), &args(bad)).unwrap_err(),
+                Usage(want.to_owned())
+            );
         }
         for cmd in ["validate", "normalize-dsn", "version"] {
             assert!(
