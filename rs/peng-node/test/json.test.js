@@ -172,15 +172,11 @@ test('the shim reads migrations from --stdin as peng-migrate does', async t => {
     assert.equal(JSON.parse(u.stdout).error.category, 'usage')
   }
 
-  for (const cmd of ['up', 'down', 'status', 'drift']) {
-    const u = await shim([cmd, '--dsn', dsn])
+  for (const args of [['up'], ['down'], ['status'], ['drift'], ['adopt', '--from-user-version']]) {
+    const u = await shim([...args, '--dsn', dsn])
     assert.equal(u.code, 2, u.stdout)
     assert.equal(JSON.parse(u.stdout).error.message, 'missing required flag: one of --dir or --stdin')
   }
-  // adopt takes no --stdin, so its message names --dir only, as peng-migrate's.
-  const a = await shim(['adopt', '--dsn', dsn, '--from-user-version'])
-  assert.equal(a.code, 2, a.stdout)
-  assert.equal(JSON.parse(a.stdout).error.message, 'missing required flag --dir')
 
   const fresh = path.join(base, 'fresh', 'db')
   for (const [bad, want] of [
@@ -202,5 +198,50 @@ test('the shim reads migrations from --stdin as peng-migrate does', async t => {
     assert.ok(out.error.message.startsWith(want), out.error.message)
     assert.deepEqual(out.applied, [])
     assert.equal(fs.existsSync(fresh), false)
+  }
+})
+
+test('the shim adopts migrations from --stdin as peng-migrate does', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  const dir = path.join(base, 'm')
+  const migs = [
+    { version: '1', name: 'a', up: 'CREATE TABLE a (x);\n', down: 'DROP TABLE a;\n' },
+    { version: '2', name: 'b', up: 'CREATE TABLE b (x);\n', down: 'DROP TABLE b;\n' }
+  ]
+  writeMigrations(dir, migs)
+  const input = JSON.stringify(migs)
+  // An existing database with nothing recorded: up with no migrations creates it.
+  assert.equal((await shim(['up', '--dsn', dsn, '--stdin'], '[]')).code, 0)
+
+  const r = await shim(['adopt', '--dsn', dsn, '--stdin', '--through', '1'], input)
+  assert.equal(r.code, 0, r.stdout + r.stderr)
+  assert.deepEqual(JSON.parse(r.stdout).adopted, [{ version: '1', name: 'a' }])
+  const status = JSON.parse((await shim(['status', '--dsn', dsn, '--dir', dir])).stdout)
+  assert.deepEqual(status.migrations.map(m => [m.version, m.applied]), [['1', true], ['2', false]], JSON.stringify(status))
+
+  // Bad input fails the operation before the database is opened.
+  const fresh = path.join(base, 'fresh', 'db')
+  const f = await shim(['adopt', '--dsn', fresh, '--stdin', '--through', '1'], '{')
+  assert.equal(f.code, 1, f.stdout)
+  const out = JSON.parse(f.stdout)
+  assert.equal(out.error.category, 'migrations_dir')
+  assert.deepEqual(out.adopted, [])
+  assert.equal(fs.existsSync(fresh), false)
+
+  // As peng-migrate: a bad command line is a usage error, checked before
+  // stdin is read, so bad stdin does not change it.
+  for (const [args, want] of [
+    [[], 'adopt: give --from-user-version or --through <version>'],
+    [['--through', '1', '--from-user-version'], 'adopt: --from-user-version and --through cannot be used together'],
+    [['--through', 'abc'], 'adopt: --through must be a migration version (one or more ASCII digits), not "abc"'],
+    [['--through', '1', '--lock-timeout-ms', '99999999999999999999'], '--lock-timeout-ms must be a non-negative integer']
+  ]) {
+    const u = await shim(['adopt', '--dsn', fresh, '--stdin', ...args], '{')
+    assert.equal(u.code, 2, u.stdout)
+    const e = JSON.parse(u.stdout)
+    assert.equal(e.error.category, 'usage')
+    assert.equal(e.error.message, want)
+    assert.equal(e.adopted, undefined)
   }
 })

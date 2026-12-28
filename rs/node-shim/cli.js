@@ -89,8 +89,20 @@ function parseFlags (command, args) {
       fail(command, `--${name} must be error or warn, not ${JSON.stringify(flags[name])}`, 2)
     }
   }
-  if ('lock-timeout-ms' in flags && !/^[0-9]+$/.test(flags['lock-timeout-ms'])) {
+  // As peng-migrate: digits that fit a u64.
+  if ('lock-timeout-ms' in flags && (!/^[0-9]+$/.test(flags['lock-timeout-ms']) || BigInt(flags['lock-timeout-ms']) > 18446744073709551615n)) {
     fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
+  }
+  if (command === 'adopt') {
+    // As peng-migrate: exactly one of the two; --through is a migration
+    // version (one or more ASCII digits). Checked here, with the other
+    // flags, so a bad command line is a usage error before --stdin is read.
+    const fromUV = 'from-user-version' in flags
+    if (fromUV && 'through' in flags) fail(command, 'adopt: --from-user-version and --through cannot be used together', 2)
+    if (!fromUV && !('through' in flags)) fail(command, 'adopt: give --from-user-version or --through <version>', 2)
+    if (!fromUV && !/^[0-9]+$/.test(flags.through)) {
+      fail(command, `adopt: --through must be a migration version (one or more ASCII digits), not ${JSON.stringify(flags.through)}`, 2)
+    }
   }
   return flags
 }
@@ -160,11 +172,10 @@ function options (command, flags) {
   if ('checksum-changed' in flags) o.checksumChanged = flags['checksum-changed']
   if ('atomic' in flags) o.atomic = true
   if ('lock-timeout-ms' in flags) {
-    // As peng-migrate: digits that fit a u64. Above 2^53-1 ms (285,000
-    // years) the wait is unbounded either way, so the add-on gets the
-    // largest exact JS integer.
+    // parseFlags checked it fits a u64. Above 2^53-1 ms (285,000 years)
+    // the wait is unbounded either way, so the add-on gets the largest
+    // exact JS integer.
     const ms = BigInt(flags['lock-timeout-ms'])
-    if (ms > 18446744073709551615n) fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
     o.lockTimeoutMs = ms > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(ms)
   }
   return o
@@ -210,19 +221,11 @@ async function main () {
     case 'up': result = await addon.up(options(command, flags)); break
     case 'down': result = await addon.down(options(command, flags)); break
     case 'adopt': {
-      // As peng-migrate: exactly one of the two; --through is a migration
-      // version (one or more ASCII digits). Engine refusals are usage (exit 2).
+      // parseFlags checked --from-user-version and --through. Engine
+      // refusals are usage (exit 2).
       const o = options(command, flags)
-      const fromUV = 'from-user-version' in flags
-      if (fromUV && 'through' in flags) fail(command, 'adopt: --from-user-version and --through cannot be used together', 2)
-      if (!fromUV && !('through' in flags)) fail(command, 'adopt: give --from-user-version or --through <version>', 2)
-      if (fromUV) {
-        o.fromUserVersion = true
-      } else {
-        const v = flags.through
-        if (!/^[0-9]+$/.test(v)) fail(command, `adopt: --through must be a migration version (one or more ASCII digits), not ${JSON.stringify(v)}`, 2)
-        o.through = v
-      }
+      if ('from-user-version' in flags) o.fromUserVersion = true
+      else o.through = flags.through
       result = await addon.adopt(o)
       print(result)
       return result.ok ? 0 : (result.error.category === 'usage' ? 2 : 1)
