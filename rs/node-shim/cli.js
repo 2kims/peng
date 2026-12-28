@@ -76,10 +76,15 @@ function parseFlags (command, args) {
   if ('dir' in flags && 'stdin' in flags) {
     fail(command, 'flags --dir and --stdin are exclusive: give exactly one', 2)
   }
+  // As peng-migrate (contract 1): an empty --dir or --file is missing too;
+  // an empty --dsn reaches the engine (dsn_invalid) and an empty --label
+  // is a label.
   for (const r of REQUIRED[command]) {
     if (r === 'dir' && 'stdin' in flags) continue
-    if (r === 'dir' && !(r in flags) && allowed.includes('stdin')) fail(command, 'missing required flag: one of --dir or --stdin', 2)
-    if (!(r in flags)) fail(command, `missing required flag --${r}`, 2)
+    const missing = !(r in flags) || (flags[r] === '' && (r === 'dir' || r === 'file'))
+    if (!missing) continue
+    if (r === 'dir' && allowed.includes('stdin')) fail(command, 'missing required flag: one of --dir or --stdin', 2)
+    fail(command, `missing required flag --${r}`, 2)
   }
   if ('out-of-order' in flags && !['error', 'warn'].includes(flags['out-of-order'])) {
     fail(command, '--out-of-order must be error or warn', 2)

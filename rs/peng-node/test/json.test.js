@@ -142,6 +142,39 @@ test('a migration id a directory could not hold is refused before any migration 
   }
 })
 
+test('the shim treats an empty --dir or --file as missing, as peng-migrate does', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  const dirMissing = 'missing required flag: one of --dir or --stdin'
+  for (const [args, want] of [
+    [['up', '--dsn', dsn, '--dir', ''], dirMissing],
+    [['up', '--dsn', dsn, '--dir='], dirMissing],
+    [['down', '--dsn', dsn, '--dir', ''], dirMissing],
+    [['status', '--dsn', dsn, '--dir', ''], dirMissing],
+    [['drift', '--dsn', dsn, '--dir', ''], dirMissing],
+    [['adopt', '--dsn', dsn, '--dir', '', '--from-user-version'], dirMissing],
+    [['validate', '--label', 'l', '--file', ''], 'missing required flag --file'],
+    [['validate', '--label', 'l', '--file='], 'missing required flag --file']
+  ]) {
+    const u = await shim(args)
+    assert.equal(u.code, 2, `${args.join(' ')}: ${u.stdout}`)
+    const out = JSON.parse(u.stdout)
+    assert.equal(out.error.category, 'usage')
+    assert.equal(out.error.message, want)
+  }
+  // Nothing was created: the refusal comes before the engine runs.
+  assert.equal(fs.existsSync(dsn), false)
+  assert.equal(fs.existsSync(dsn + '.peng-lock'), false)
+
+  // An empty --label is a label, and an empty --dsn reaches the engine.
+  const file = path.join(base, 'x.sql')
+  fs.writeFileSync(file, 'SELECT 1;\n')
+  assert.equal((await shim(['validate', '--label', '', '--file', file])).code, 0)
+  const e = await shim(['status', '--dsn', '', '--dir', base])
+  assert.equal(e.code, 1, e.stdout)
+  assert.equal(JSON.parse(e.stdout).error.category, 'dsn_invalid')
+})
+
 test('the shim reports an unreadable validate --file as Go does', async t => {
   const missing = path.join(tmpdir(t), 'missing.sql')
   const r = await shim(['validate', '--label', 'l', '--file', missing])
