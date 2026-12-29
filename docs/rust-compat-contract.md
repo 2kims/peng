@@ -521,6 +521,7 @@ migrations (`--stdin`'s `order`, peng-node's `order`, `OrderedSource`,
   All are `migration_order`. A file that cannot be read is `migrations_dir`
   with `path` = `<order>`.
 - **`--require-order`.** Without the file: ``the migration order file <order> is missing, and require_order is set: ship it with the migrations, or run `peng order init` if the project never had one``.
+  In-memory and embedded sources: `the migration order of the <source name> is missing, and …`.
 - **Order.** Migrations with a line come first, in file order, then those
   without one by version. `status`, `up` and `--atomic` use this order.
 - **Up.** After the guards of 5.3 step 2, instead of the out-of-order
@@ -551,8 +552,8 @@ migrations (`--stdin`'s `order`, peng-node's `order`, `OrderedSource`,
   detail `not applied, although a later migration in the order file is`).
   Lines that do not match (rule 1) are `order_mismatch` issues after all
   others, in file order.
-- **Adopt** refuses a source with an order file (`usage`), after the no-op
-  checks and before collecting.
+- **Adopt** reads the file after the no-op checks and before collecting,
+  with the errors above, and refuses a source that has a valid one (`usage`).
 
 ## 6. Error wrapping summary
 

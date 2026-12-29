@@ -1,7 +1,9 @@
 //! The migration order file (contract 5.12) with sources that are not a
 //! directory. The rules themselves are corpus scenarios (`order_*`).
 
-use peng_sqlite::{Category, MemorySource, Migration, Migrator, Options, OrderedSource, UpOutcome};
+use peng_sqlite::{
+    Adopt, Category, MemorySource, Migration, Migrator, Options, OrderedSource, UpOutcome,
+};
 
 fn migration(version: &str, name: &str) -> Migration {
     Migration {
@@ -88,4 +90,22 @@ fn require_order_refuses_a_source_without_one() {
         "{}",
         e.message
     );
+}
+
+#[test]
+fn adopt_honours_require_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("app.db");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("CREATE TABLE a (id INTEGER)")
+        .unwrap();
+    let options = Options {
+        require_order: true,
+        ..Options::default()
+    };
+    let source = MemorySource(vec![migration("1", "a")]);
+    let m = Migrator::new(&format!("sqlite:{}", db.display()), source, options).unwrap();
+    let e = m.adopt(Adopt::Through("1".into())).error.unwrap();
+    assert_eq!(e.category, Category::MigrationOrder);
 }

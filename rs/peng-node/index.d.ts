@@ -25,10 +25,11 @@ export interface Options {
   /**
    * With `migrations`: the content of the project's migration order file
    * (`.peng/migrations/order`), if it has one. Without it migrations are
-   * applied in version order. `dir` reads the file itself.
+   * applied in version order. `dir` reads the file itself. `adopt` refuses
+   * it for now (`usage`).
    */
   order?: string
-  /** A missing migration order is an error (`migration_order`). */
+  /** A missing migration order is an error (`migration_order`), in `adopt` too. */
   requireOrder?: boolean
   /**
    * `up` on a development database: also apply migrations that are not in

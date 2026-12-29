@@ -19,8 +19,11 @@
 //! empty `StaticSource`.
 //!
 //! Cargo rebuilds when an embedded file changes, but not when a migration
-//! is added to or removed from the directory: stable Rust gives a
-//! proc-macro no way to track a directory. To rebuild on those too, add a
+//! is added to or removed from the directory, or when the migration order
+//! file first appears: stable Rust gives a proc-macro no way to track a
+//! directory. A build that misses a new order file applies migrations in
+//! version order; `Options::require_order` makes that an error. To rebuild
+//! on all of these, add a
 //! build script to the crate that uses the macro (the path is relative to
 //! its manifest, like the macro's):
 //!

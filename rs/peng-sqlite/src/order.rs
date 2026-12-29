@@ -23,8 +23,9 @@ pub(crate) struct Order {
     ordered: usize,
 }
 
-pub(crate) fn load(m: &Migrator) -> Result<Set, Error> {
-    let mut all = m.source.load()?;
+/// The order file and its lines; `None` without one, which is an error
+/// with `require_order`.
+pub(crate) fn entries(m: &Migrator) -> Result<Option<(OrderFile, Vec<OrderEntry>)>, Error> {
     let Some(file) = m.source.order()? else {
         if m.options.require_order {
             let what = match m.source.dir() {
@@ -41,12 +42,20 @@ pub(crate) fn load(m: &Migrator) -> Result<Set, Error> {
                 ),
             ));
         }
+        return Ok(None);
+    };
+    let entries = peng_core::parse_order(&file.label, &file.content)?;
+    Ok(Some((file, entries)))
+}
+
+pub(crate) fn load(m: &Migrator) -> Result<Set, Error> {
+    let mut all = m.source.load()?;
+    let Some((file, entries)) = entries(m)? else {
         return Ok(Set {
             migrations: all,
             order: None,
         });
     };
-    let entries = peng_core::parse_order(&file.label, &file.content)?;
     let place: HashMap<(&str, &str), usize> = entries
         .iter()
         .enumerate()

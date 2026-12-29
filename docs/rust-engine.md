@@ -81,8 +81,8 @@ peng-migrate up --dsn sqlite:app.db --stdin < migrations.json
 ```
 
 `--stdin` replaces `--dir` for `up`, `down`, `status` and `drift`: it
-reads one JSON array from standard input, the same shape as peng-node's
-`MigrationInput[]`, so an app that packs its migrations into an archive
+reads JSON from standard input, an array of the same shape as peng-node's
+`MigrationInput[]` (or an object that adds the migration order, see below), so an app that packs its migrations into an archive
 (Electron's asar) can pipe them to the process instead of shipping the
 folder loose:
 
@@ -138,6 +138,10 @@ it should not migrate through:
 | `--newer error\|warn` | `newer` | `newer` | an applied version above the highest migration (an older build on a newer database): `newer_database` with `head` and `migrations` |
 | `--checksum-changed error\|warn` | `checksum_changed` | `checksumChanged` | an applied migration whose up file changed: `drift` with the issues |
 | `--atomic` | `atomic` | `atomic` | all pending migrations and their bookkeeping rows in one transaction; on failure nothing is applied and `applied` is `[]`. A pending migration with `-- peng:foreign_keys off` or `off-strict` is refused (`atomic_unsupported`) before anything runs. With `--progress`, every `migration_applied` comes after the one commit |
+| `--require-order` (also on `down`, `status` and `drift`) | `require_order` | `requireOrder` | fail `migration_order` when there is no [migration order file](migrations.md#the-order-file) |
+
+`--dev` (`dev`) is the opposite of a guard: on a development database, `up`
+also applies migrations that are not in the order file yet.
 
 With `warn` the condition is reported in the result's `warnings` array (each
 entry an error object) and `up` goes on; `warnings` is absent when nothing
@@ -176,6 +180,11 @@ await peng.up({ dsn, migrations: bundledMigrations, order: bundledOrder, require
 `Options::require_order` are the same check), and `--stdin` takes
 `{"migrations": [...], "order": "..."}`.
 
+Cargo does not notice when the order file first appears in a directory that `embed_migrations!`
+already embeds, and the old build keeps using version order. Add the build script from the
+`peng-embed` crate docs, and set `Options::require_order`. A `MigrationSource` of your own must
+return the file from `order()`, or be wrapped in `OrderedSource`.
+
 Every function resolves with the same JSON the CLI prints; a failed
 migration resolves with `ok: false` rather than rejecting. `up`, `down`
 and `adopt` accept an `AbortSignal`.
@@ -208,6 +217,12 @@ with category `usage`. It does nothing when the file is missing or empty,
 when peng already manages the database, or when N is 0, so the pair can run
 on every start, and a crash between them is safe to retry. Contract section
 5.11 has the details.
+
+`adopt` does not support a migration order file yet and refuses one. Do not
+leave `order` out just to get past that: `adopt` then goes by version order,
+and a later `up` with the order file may refuse the database. Until it is
+supported, an app that still has databases to adopt should not start an
+order file.
 
 `up` takes an `onProgress` callback, called on the JavaScript thread with
 the same objects `peng-migrate up --progress` writes, all before the

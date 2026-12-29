@@ -120,10 +120,10 @@ func (p *Provider) Adopt(ctx context.Context, opts AdoptOptions) ([]peng.Migrati
 				return nil
 			}
 		}
-		if has, err := order.Exists(p.cfg.MigrationsDir); err != nil {
+		if set, err := order.LoadEntries(p.cfg); err != nil {
 			return err
-		} else if has {
-			return adoptErrorf("adopt does not support a migration order file yet; adopt the database before running `peng order init`")
+		} else if set.HasFile {
+			return adoptErrorf("a migration order file is not supported yet; adopt the database before running `peng order init`")
 		}
 		all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
 		if err != nil {

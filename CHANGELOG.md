@@ -28,7 +28,11 @@ SQLite can line up.
   schema order.
 
   Breaking for Rust code that builds a `StaticSource` by hand: it has a
-  second field, the order file's content or `None`.
+  second field, the order file's content or `None`. `Options`,
+  `MigrationStatus`, `Category` and `DriftKind` also gained members, which
+  affects struct literals without `..Default::default()` and exhaustive
+  matches (and exhaustive switches over the TypeScript unions). A custom
+  `MigrationSource` that wraps a directory must implement `order()`.
 
 ### Changed
 
