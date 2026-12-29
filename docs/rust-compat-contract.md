@@ -538,9 +538,10 @@ migrations (`--stdin`'s `order`, peng-node's `order`, `OrderedSource`,
   3. Without `--dev` or `--out-of-order warn`, a line that is not applied
      although a migration after it is:
      ``this database did not follow <order>: not applied, although later migrations are: <v>_<n>, … — bring a shared database back to that order by hand; rebuild a development database, or run `peng up --dev` ``.
-- **`--newer`.** The condition is instead that the row applied last (by
-  `applied_at`, then version) has no migration. `head` is its version and
-  the migration named is the last in the order above.
+- **`--newer`.** The condition is instead that a row without a migration was
+  applied (`applied_at`) at the same time as every row that has one, or
+  later. `head` is the version of the last such row (on equal times the
+  higher version) and the migration named is the last in the order above.
 - **Down.** An applied line without its migration fails:
   `peng/sqlite: migration <v>_<n> is recorded as applied but its files are missing from <dir>`
   (`missing_files`). Otherwise the target is the applied migration without a

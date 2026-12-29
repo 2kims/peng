@@ -93,11 +93,18 @@ fn versions(rows: &[Record]) -> HashSet<&str> {
 }
 
 /// Whether `a` is before `b`; both as [`peng_core::parse_applied_at`]
-/// writes them, where a fraction has no trailing zeros.
+/// writes them, where a fraction has no trailing zeros. A zone can move the
+/// year to 10000 or -1, so it is compared as a number.
 fn before(a: &Record, b: &Record) -> bool {
-    fn key(s: &str) -> (&str, &str) {
+    fn key(s: &str) -> (i64, &str, &str) {
         let s = s.trim_end_matches('Z');
-        s.split_once('.').unwrap_or((s, ""))
+        let (s, fraction) = s.split_once('.').unwrap_or((s, ""));
+        let (year, rest) = s
+            .len()
+            .checked_sub("-01-02T15:04:05".len())
+            .and_then(|i| s.split_at_checked(i))
+            .unwrap_or(("", s));
+        (year.parse().unwrap_or(0), rest, fraction)
     }
     key(&a.applied_at) < key(&b.applied_at)
 }
@@ -271,11 +278,14 @@ mod tests {
             checksum: String::new(),
         };
         let sorted = [
+            "0000-12-31T23:00:00Z",
             "2026-01-01T00:00:05Z",
             "2026-01-01T00:00:05.05Z",
             "2026-01-01T00:00:05.1Z",
             "2026-01-01T00:00:05.12Z",
             "2026-01-01T00:00:06Z",
+            "9999-06-01T00:00:00Z",
+            "10000-01-01T00:59:59Z",
         ];
         for (i, a) in sorted.iter().enumerate() {
             for (j, b) in sorted.iter().enumerate() {
