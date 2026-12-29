@@ -2,12 +2,23 @@
 # Runs `peng order append` on the checked-out branch and pushes the result,
 # starting again from the new tip when the branch moved. Run by action.yml.
 #
-# Env: PENG_BIN, BRANCH (the branch to push), and PENG_SCRATCH_DSN for
-# Postgres. It resets the checkout, so it runs only in GitHub Actions.
+# Env: PENG_BIN, REF (the ref the workflow runs for, refs/heads/<branch>),
+# and PENG_SCRATCH_DSN for Postgres. It resets the checkout, so it runs only in GitHub Actions.
 set -euo pipefail
 
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
   echo "append.sh resets the checkout; it runs only in GitHub Actions. Locally, use: peng order append --dry-run" >&2
+  exit 2
+fi
+
+case "${REF:-}" in
+  refs/heads/?*) BRANCH=${REF#refs/heads/} ;;
+  *) echo "::error::append runs on pushes to main, not for ${REF:-an unknown ref}"; exit 2 ;;
+esac
+# The order file must be the only thing the commit below contains.
+if ! git diff --quiet HEAD; then
+  echo "::error::an earlier step changed tracked files; run append on a clean checkout:"
+  git diff --stat HEAD
   exit 2
 fi
 

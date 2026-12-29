@@ -315,3 +315,72 @@ func TestAppend(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+// The user's Git settings must not change the order.
+func TestArrival_GitSettings(t *testing.T) {
+	g := newGitRepo(t)
+	g.order()
+	g.commit("0900_root")
+	g.commit("1000_x")
+	g.remove("1000_x")
+	g.commit()
+	g.commit("1005_y")
+	g.git("checkout", "-q", "-b", "again")
+	g.commit("1000_x")
+	g.git("checkout", "-q", "main")
+	g.git("merge", "-q", "--no-ff", "-m", "again", "again")
+	g.git("config", "log.showRoot", "false")
+	t.Setenv("GIT_LITERAL_PATHSPECS", "1")
+	for _, v := range []string{"off", "combined", "cc", "remerge", "separate"} {
+		g.git("config", "log.diffMerges", v)
+		p, err := PlanMain(context.Background(), g.dir)
+		if err != nil {
+			t.Fatalf("log.diffMerges=%s: %v", v, err)
+		}
+		wantIDs(t, p.Pending, "0900_root", "1005_y", "1000_x")
+	}
+}
+
+// A checkout with CRLF line endings is not a change; committing them is.
+func TestPlanBranch_LineEndings(t *testing.T) {
+	ctx := context.Background()
+	g := newGitRepo(t)
+	g.order()
+	g.commit()
+	g.git("checkout", "-q", "-b", "feature")
+	write(t, g.dir, "1000_a", "SELECT 1;\n")
+	g.commit()
+	g.git("checkout", "-q", "main")
+	g.git("merge", "-q", "--squash", "feature")
+	g.git("commit", "-q", "-m", "squash")
+	e := Entry{Version: "1000", Name: "a", Checksum: checksum("SELECT 1;\n")}
+	if err := os.WriteFile(Path(g.dir), []byte(Format([]Entry{e})), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.commit()
+	g.git("config", "core.autocrlf", "true")
+	g.git("checkout", "-q", "feature")
+	g.git("checkout", "main", "--", "app/migrations/order")
+	crlf := filepath.Join(g.dir, "1000_a.up.sql")
+	if err := os.WriteFile(crlf, []byte("SELECT 1;\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := PlanBranch(ctx, g.dir, "main")
+	if err != nil || p.Changed {
+		t.Fatalf("plan = %+v, %v", p, err)
+	}
+	g.git("config", "core.autocrlf", "false")
+	if err := os.WriteFile(Path(g.dir), []byte(Format([]Entry{e})), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PlanBranch(ctx, g.dir, "main"); err == nil || !strings.Contains(err.Error(), "1000_a.up.sql is changed") {
+		t.Fatalf("real line ending change: %v", err)
+	}
+}
+
+func TestPlanMain_NotARepository(t *testing.T) {
+	newGitRepo(t) // the environment
+	if _, err := PlanMain(context.Background(), t.TempDir()); err == nil || !strings.Contains(err.Error(), "not a git repository") {
+		t.Fatalf("err = %v", err)
+	}
+}

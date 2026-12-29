@@ -195,6 +195,29 @@ func TestOrderCI_PostgresNeedsScratch(t *testing.T) {
 	if _, err := runOrderCmd("append", "--dry-run"); err == nil || !strings.Contains(err.Error(), "PENG_SCRATCH_DSN") {
 		t.Fatalf("err = %v", err)
 	}
+	// Errors about the DSN do not repeat its password.
+	for _, dsn := range []string{"host=localhost password=s3cret", "postgres://ci:s3cret%zz@localhost/x"} {
+		if _, err := runOrderCmd("append", "--dry-run", "--scratch-dsn", dsn); err == nil || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "URL") {
+			t.Fatalf("%s: err = %v", dsn, err)
+		}
+	}
+}
+
+// Dropping a waiting migration that a later one needs is checked too.
+func TestOrderVerify_DropWaiting(t *testing.T) {
+	root, migDir := gitOrderProject(t)
+	writeSQLiteMigration(t, migDir, "1000", "tags", addTags)
+	writeSQLiteMigration(t, migDir, "1001", "index_tags", "CREATE INDEX tags_id ON tags (id);\n")
+	commitProject(t, root, "two")
+	runGit(t, root, "checkout", "-q", "-b", "feature")
+	for _, suffix := range []string{".up.sql", ".down.sql"} {
+		if err := os.Remove(filepath.Join(migDir, "1000_tags"+suffix)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := runOrderCmd("verify", "--base", "main"); err == nil || !strings.Contains(err.Error(), "1001_index_tags, which is already on main, fails") {
+		t.Fatalf("err = %v", err)
+	}
 }
 
 // The script behind the GitHub Action, against a remote that moves while
@@ -228,11 +251,12 @@ func TestOrderAppendScript(t *testing.T) {
 	commitProject(t, other, "more")
 	runGit(t, other, "push", "-q", "origin", "main")
 
+	ref := "refs/heads/main"
 	run := func() (string, string, error) {
 		output := filepath.Join(t.TempDir(), "output")
 		cmd := exec.Command("bash", script)
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GITHUB_ACTIONS=true", "GITHUB_OUTPUT="+output, "BRANCH=main", "PENG_BIN="+peng)
+		cmd.Env = append(os.Environ(), "GITHUB_ACTIONS=true", "GITHUB_OUTPUT="+output, "REF="+ref, "PENG_BIN="+peng)
 		out, err := cmd.CombinedOutput()
 		sha, _ := os.ReadFile(output)
 		return string(out), strings.TrimSpace(string(sha)), err
@@ -250,6 +274,31 @@ func TestOrderAppendScript(t *testing.T) {
 	}
 	if out, _, err = run(); err != nil || !strings.Contains(out, "Every migration") {
 		t.Fatalf("second run: %v\n%s", err, out)
+	}
+
+	// It pushes only to a branch, and only the order file.
+	before := runGit(t, remote, "for-each-ref")
+	for _, ref = range []string{"refs/tags/v1.0.0", "refs/pull/12/merge"} {
+		if out, _, err = run(); err == nil || !strings.Contains(out, "not for "+ref) {
+			t.Fatalf("%s: %v\n%s", ref, err, out)
+		}
+	}
+	ref = "refs/heads/main"
+	config, err := os.ReadFile(filepath.Join(root, defaultConfigPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, defaultConfigPath), append(config, "# x\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err = run(); err == nil || !strings.Contains(out, "changed tracked files") {
+		t.Fatalf("dirty checkout: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(root, defaultConfigPath), config, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if after := runGit(t, remote, "for-each-ref"); after != before {
+		t.Fatalf("the remote changed:\n%s\nwas:\n%s", after, before)
 	}
 
 	// Lines before a failure are pushed, and the job still fails.

@@ -1,6 +1,6 @@
 # Migration order: design (WIP)
 
-> **Status:** design agreed 2026-12-28. Steps 1 and 2 of the build
+> **Status:** design agreed 2026-12-28. Steps 1 to 3 of the build
 > plan are implemented; the rest is not. Names in later steps are
 > provisional.
 
@@ -137,7 +137,17 @@ CI runs it without `--dry-run`.
 
 No shared database has run an unordered migration, so a failed one is fixed
 by editing it in a new pull request. It keeps its place, because the place
-comes from when the file was first added.
+comes from when the file was added. Deleting it and adding it again later
+gives it a new place, and so does moving the migrations directory.
+
+`verify` replays a branch's new migrations in version order. That is also
+the order `append` finds after a merge commit or a squash. A rebase merge
+keeps the branch's commits, so there the commit order counts; `append`
+replays again, so a difference that matters fails there.
+
+Roles and tablespaces belong to the Postgres server, so dropping the
+temporary database leaves them behind. A migration that creates one must
+check that it does not exist yet, or the next replay on that server fails.
 
 This relies on main moving only by merging pull requests (merge, squash or
 rebase) and by CI's own push. Fast-forwarding main to a branch that had
@@ -180,6 +190,9 @@ It runs on an empty database, so it does not see:
 - constraints that only existing rows violate;
 - a wrong but valid order of data changes, as above;
 - a column that still exists but changed meaning;
+- what the project's database has beyond its migrations: connection
+  parameters in `database_url` (`search_path`, SQLite pragmas), roles and
+  extensions created by hand;
 - errors inside Postgres function bodies that surface only when called;
 - application queries that no longer match the schema.
 

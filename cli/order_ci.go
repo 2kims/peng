@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	flag "github.com/spf13/pflag"
 	"gopkg.in/yaml.v3"
@@ -43,7 +45,7 @@ func runOrderVerifyTo(ctx context.Context, w io.Writer, args []string) error {
 	if err != nil {
 		return fmt.Errorf("order verify: %w", err)
 	}
-	if len(plan.Branch) == 0 {
+	if !plan.Changed {
 		fmt.Fprintf(w, "✓  No new migrations compared to %s.\n", *base)
 		return nil
 	}
@@ -54,9 +56,13 @@ func runOrderVerifyTo(ctx context.Context, w io.Writer, args []string) error {
 			if plan.Branch[e.ID()] {
 				return fmt.Errorf("order verify: %s does not work on top of %s: %w", e.ID(), *base, err)
 			}
-			return fmt.Errorf("order verify: %s, which is already on %s, fails; this branch did not cause that, but nothing can be added until it is fixed: %w", e.ID(), *base, err)
+			return fmt.Errorf("order verify: %s, which is already on %s, fails, so nothing after it can be added; fix it here or in another pull request: %w", e.ID(), *base, err)
 		}
 		return fmt.Errorf("order verify: %w", err)
+	}
+	if len(plan.Branch) == 0 {
+		fmt.Fprintf(w, "✓  No new migrations; the others still work with this branch's changes.\n")
+		return nil
 	}
 	fmt.Fprintf(w, "✓  %d migration(s) from this branch work on top of %s:\n", len(plan.Branch), *base)
 	for _, e := range plan.Pending {
@@ -109,8 +115,11 @@ func runOrderAppendTo(ctx context.Context, w io.Writer, args []string) error {
 		return nil
 	}
 	if e, ok := failedMigration(plan, n, replayErr); ok {
+		if n < len(plan.Lines) {
+			return fmt.Errorf("order append: %s, which is already in the order file, fails on an empty database: %w", e.ID(), replayErr)
+		}
 		msg := ""
-		if blocked := len(plan.Pending) - len(added) - 1; n >= len(plan.Lines) && blocked > 0 {
+		if blocked := len(plan.Pending) - len(added) - 1; blocked > 0 {
 			msg = fmt.Sprintf(" (%d migration(s) after it wait)", blocked)
 		}
 		return fmt.Errorf("order append: %s fails%s: %w", e.ID(), msg, replayErr)
@@ -149,6 +158,12 @@ func loadOrderConfig() (*fileConfig, error) {
 // replayPlan applies the plan's migrations to a new, empty database and
 // removes it. It returns how many were applied before any failure.
 func replayPlan(ctx context.Context, cfg *fileConfig, plan *order.Plan, scratchDSN string) (n int, err error) {
+	// An interrupted replay still removes its database; a second signal
+	// ends the process.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	defer context.AfterFunc(ctx, stop)()
+
 	tmp, err := os.MkdirTemp("", "peng-order-")
 	if err != nil {
 		return 0, err
@@ -195,6 +210,9 @@ func replayPlan(ctx context.Context, cfg *fileConfig, plan *order.Plan, scratchD
 		}
 		if scratchDSN == "" {
 			return 0, fmt.Errorf("replaying Postgres migrations needs a server for a temporary database: set %s (or --scratch-dsn) to a development or CI server where peng may create one", scratchDSNVar)
+		}
+		if !strings.HasPrefix(scratchDSN, "postgres://") && !strings.HasPrefix(scratchDSN, "postgresql://") {
+			return 0, fmt.Errorf("%s (or --scratch-dsn) must be a postgres:// URL", scratchDSNVar)
 		}
 		err = pg.WithAutoScratch(ctx, scratchDSN, run)
 	default:

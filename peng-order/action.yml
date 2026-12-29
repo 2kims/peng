@@ -17,7 +17,7 @@ inputs:
     description: "verify: what to check against. Default: the pull request's base branch, fetched now."
     default: ''
   scratch-dsn:
-    description: "Postgres: a server where peng may create and drop a temporary database, such as a service container."
+    description: "Postgres: a server where peng may create and drop a temporary database, such as a service container. Default: $PENG_SCRATCH_DSN."
     default: ''
   version:
     description: >
@@ -102,15 +102,16 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        PENG_SCRATCH_DSN: ${{ inputs.scratch-dsn }}
+        PENG_SCRATCH_DSN: ${{ inputs.scratch-dsn || env.PENG_SCRATCH_DSN }}
         INPUT_BASE: ${{ inputs.base }}
-        BASE_REF: ${{ github.base_ref }}
+        BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
       run: |
         set -euo pipefail
         base="$INPUT_BASE"
+        BASE_REF="${BASE_REF#refs/heads/}" # a merge queue gives the full ref
         if [ -z "$base" ]; then
           if [ -z "$BASE_REF" ]; then
-            echo "::error::not a pull request: set the base input"; exit 2
+            echo "::error::not a pull request or merge queue: set the base input"; exit 2
           fi
           git fetch --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
           base="origin/$BASE_REF"
@@ -123,7 +124,7 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        PENG_SCRATCH_DSN: ${{ inputs.scratch-dsn }}
-        BRANCH: ${{ github.ref_name }}
+        PENG_SCRATCH_DSN: ${{ inputs.scratch-dsn || env.PENG_SCRATCH_DSN }}
+        REF: ${{ github.ref }}
         ACTION_PATH: ${{ github.action_path }}
       run: '"$ACTION_PATH/append.sh"'

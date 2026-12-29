@@ -180,7 +180,7 @@ Nobody edits the file by hand. Two commands keep it, and both also run on a lapt
 - **On a branch, `peng order verify`** replays main's migrations and then the branch's new ones on an empty temporary database. It reads main through Git (`--base`, default `origin/main`), so the branch does not have to be up to date; run `git fetch origin main` first. Uncommitted files count. It also fails if the branch edits the order file, or changes or deletes a migration that has a line.
 - **On main, in CI, `peng order append`** replays the migrations that have no line, in the order they reached main, and adds a line for each. It stops at the first that fails, exits non-zero, and leaves that one and everything after it without a line until a new pull request fixes it. `--dry-run` prints the lines without writing them, to reproduce a CI failure locally.
 
-Neither touches the project's database. SQLite needs no setup. For Postgres, set `PENG_SCRATCH_DSN` (or `--scratch-dsn`) to a `postgres://` URL of a development or CI server; peng creates a temporary database there and drops it afterwards.
+Neither touches the project's database. SQLite needs no setup. For Postgres, set `PENG_SCRATCH_DSN` (or `--scratch-dsn`) to a `postgres://` URL of a development or CI server; peng creates a temporary database there and drops it afterwards. Roles belong to the server and stay behind, so a migration that runs `CREATE ROLE` must check first whether the role exists, or the next replay there fails. The replay uses peng's default connection settings, not the parameters in `database_url`.
 
 Both read the Git history, so CI needs a full clone (`fetch-depth: 0`). With the GitHub Action:
 
@@ -194,6 +194,7 @@ jobs:
   verify:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions: { contents: read }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -203,7 +204,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions: { contents: write }
-    concurrency: { group: peng-order }
+    concurrency: { group: "peng-order-${{ github.event_name }}" }
     outputs:
       sha: ${{ steps.order.outputs.sha }}
     steps:
@@ -216,7 +217,7 @@ jobs:
 
 For Postgres, add a service container and pass its URL as `scratch-dsn`. `append` pushes a commit to main, so the job must be allowed to push there. A push made with the default `GITHUB_TOKEN` does not start other workflows: deploy from a job that `needs: append`, and check out `needs.append.outputs.sha`.
 
-Main should move only by merging pull requests and by this push. Fast-forwarding main to a branch that had merged main changes the history the order comes from.
+Main should move only by merging pull requests and by this push. Fast-forwarding main to a branch that had merged main changes the history the order comes from. With rebase merges, keep a branch's migrations in version order across its commits: `verify` checks them in version order, but `append` goes by commit.
 
 ## Failure scenarios
 

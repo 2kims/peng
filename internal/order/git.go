@@ -25,6 +25,9 @@ type Plan struct {
 	// Branch holds the IDs of the pending migrations the branch adds or
 	// changes (PlanBranch only).
 	Branch map[string]bool
+	// Changed reports whether the branch changes any migration file, a
+	// deleted one included (PlanBranch only).
+	Changed bool
 }
 
 var upFilePattern = regexp.MustCompile(`^((\d+)_([a-zA-Z0-9_]+))\.up\.sql$`)
@@ -35,7 +38,7 @@ type repo struct{ dir string }
 func (r repo) git(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.dir
-	cmd.Env = append(gitEnv(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(gitEnv(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS=0")
 	cmd.Stdin = stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -70,6 +73,13 @@ func (r repo) line(ctx context.Context, args ...string) (string, error) {
 func (r repo) commit(ctx context.Context, ref string) (string, error) {
 	sha, err := r.line(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
 	if err != nil {
+		// Tell a missing commit from a directory git cannot use at all.
+		if _, err := r.line(ctx, "rev-parse", "--git-dir"); err != nil {
+			return "", err
+		}
+		if ref == "HEAD" {
+			return "", fmt.Errorf("this repository has no commits yet")
+		}
 		return "", fmt.Errorf("%q is not a commit in this repository; fetch it first (`git fetch origin main`)", ref)
 	}
 	return sha, nil
@@ -166,9 +176,10 @@ func (r repo) changes(ctx context.Context, commit string) (map[string]bool, erro
 // arrival returns the place of each migration in the order they reached
 // commit's branch: by the first-parent commit that added the .up.sql, then
 // by version. A migration removed and added again counts from the last
-// time.
+// time. The options spell out what a user's Git settings (log.diffMerges,
+// log.showRoot) could otherwise change.
 func (r repo) arrival(ctx context.Context, commit string) (map[string]int, error) {
-	out, err := r.git(ctx, nil, "log", "--first-parent", "-m", "--no-renames", "--no-ext-diff", "--diff-filter=A", "--reverse",
+	out, err := r.git(ctx, nil, "log", "--first-parent", "--diff-merges=first-parent", "--root", "--no-renames", "--no-ext-diff", "--diff-filter=A", "--reverse",
 		"--relative", "--format=tformat:commit", "--name-only", commit, "--", "*.up.sql")
 	if err != nil {
 		return nil, err
@@ -294,6 +305,17 @@ func PlanBranch(ctx context.Context, dir, base string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	// What base has too, by another way, is not the branch's change. Git
+	// compares, so a checkout with other line endings is not a change.
+	fromBase, err := r.changes(ctx, baseCommit)
+	if err != nil {
+		return nil, err
+	}
+	for name := range changed {
+		if _, ok := fromBase[name]; !ok {
+			delete(changed, name)
+		}
+	}
 	files, err := r.files(ctx, baseCommit)
 	if err != nil {
 		return nil, err
@@ -301,7 +323,7 @@ func PlanBranch(ctx context.Context, dir, base string) (*Plan, error) {
 
 	p := &Plan{Files: files, Branch: map[string]bool{}}
 	content, onBase := files[FileName]
-	if exists, ok := changed[FileName]; ok && !sameAsBase(r, FileName, exists, content, onBase) {
+	if exists, ok := changed[FileName]; ok {
 		if onBase {
 			return nil, fmt.Errorf("this branch changes %s, which only CI may do; restore it with `git checkout %s -- %s`", Path(dir), base, Path(dir))
 		}
@@ -331,6 +353,7 @@ func PlanBranch(ctx context.Context, dir, base string) (*Plan, error) {
 		}
 	}
 	sort.Strings(names)
+	p.Changed = len(names) > 0
 	onBaseBefore := map[string]bool{}
 	for name := range files {
 		onBaseBefore[name] = true
@@ -385,19 +408,6 @@ func PlanBranch(ctx context.Context, dir, base string) (*Plan, error) {
 	sortByVersion(added)
 	p.Pending = append(waiting, added...)
 	return p, nil
-}
-
-// sameAsBase reports whether a changed file has the content base has now:
-// the change reached base by another way.
-func sameAsBase(r repo, name string, exists bool, onBase []byte, baseHas bool) bool {
-	if exists != baseHas {
-		return false
-	}
-	if !exists {
-		return true
-	}
-	body, err := os.ReadFile(filepath.Join(r.dir, name))
-	return err == nil && bytes.Equal(body, onBase)
 }
 
 // Append adds lines to dir's order file.
