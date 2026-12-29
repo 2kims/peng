@@ -82,11 +82,11 @@ as an empty database with everything pending.
 
 ```console
 $ peng status
-  status   version          name                            flags
-  ──────   ──────────────   ────────────────────────────   ──────────────
-  •        20260801000100   create_authors
-  •        20260801000200   create_books
-  •        20260801000300   add_author_slug
+  status   version              name                            flags
+  ──────   ──────────────────   ────────────────────────────   ──────────────
+  •        20260801000100       create_authors
+  •        20260801000200       create_books
+  •        20260801000300       add_author_slug
 
 3 migration(s) — 0 applied, 3 pending.
 ```

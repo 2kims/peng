@@ -33,7 +33,8 @@ import (
 func WithAutoScratch(ctx context.Context, liveDSN string, fn func(scratchDSN string) error) (retErr error) {
 	u, err := url.Parse(liveDSN)
 	if err != nil {
-		return fmt.Errorf("auto-scratch: parse live DSN: %w", err)
+		// The parse error quotes the DSN, password included.
+		return fmt.Errorf("auto-scratch: the live DSN is not a valid URL (is a special character in the password not percent-encoded?)")
 	}
 	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
 		return fmt.Errorf("auto-scratch: live DSN must use postgres:// or postgresql:// scheme (got %q) — pass --scratch-dsn explicitly when using keyword DSNs", u.Scheme)

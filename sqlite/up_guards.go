@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/2kims/peng"
+	"github.com/2kims/peng/internal/order"
 )
 
 // Policy selects what an opt-in Up guard does when its condition holds.
@@ -39,7 +40,9 @@ func WithRequireMigrations() Option {
 // WithNewer selects what Up does when an applied version is above the
 // highest migration on disk (an older build on a newer database): a
 // *NewerDatabaseError. Applied rows below the highest migration whose
-// files are gone are not "newer"; Drift reports them.
+// files are gone are not "newer"; Drift reports them. With a migration
+// order file, versions do not tell: the database is newer when the
+// migration applied to it last is not on disk.
 func WithNewer(policy Policy) Option {
 	return func(p *Provider) error {
 		p.setGuards().newer = policy
@@ -148,7 +151,7 @@ func (p *Provider) checkRequired() error {
 
 // checkGuards runs WithNewer and WithChecksumChanged: an error with
 // PolicyError, a warning with PolicyWarn.
-func (p *Provider) checkGuards(all []peng.Migration, applied []peng.MigrationRecord) error {
+func (p *Provider) checkGuards(set *order.Set, applied []peng.MigrationRecord) error {
 	apply := func(policy Policy, err error) error {
 		if err == nil || policy == PolicyOff {
 			return nil
@@ -159,13 +162,24 @@ func (p *Provider) checkGuards(all []peng.Migration, applied []peng.MigrationRec
 		p.warn(err)
 		return nil
 	}
-	if err := apply(p.upGuards().newer, newerError(all, applied)); err != nil {
+	if err := apply(p.upGuards().newer, newerError(set, applied)); err != nil {
 		return err
 	}
-	return apply(p.upGuards().checksumChanged, checksumError(all, applied))
+	return apply(p.upGuards().checksumChanged, checksumError(set.Migrations, applied))
 }
 
-func newerError(all []peng.Migration, applied []peng.MigrationRecord) error {
+func newerError(set *order.Set, applied []peng.MigrationRecord) error {
+	if set.HasFile {
+		newer := set.Newer(applied)
+		if newer == nil {
+			return nil
+		}
+		latest := ""
+		if n := len(set.Migrations); n > 0 {
+			latest = set.Migrations[n-1].Version + "_" + set.Migrations[n-1].Name
+		}
+		return &NewerDatabaseError{Head: newer.Version, Latest: latest}
+	}
 	head := ""
 	for _, r := range applied {
 		if r.Version > head {
@@ -173,7 +187,7 @@ func newerError(all []peng.Migration, applied []peng.MigrationRecord) error {
 		}
 	}
 	latest, latestID := "", ""
-	for _, m := range all {
+	for _, m := range set.Migrations {
 		if m.Version > latest {
 			latest, latestID = m.Version, m.Version+"_"+m.Name
 		}

@@ -86,6 +86,8 @@ func Dispatch(ctx context.Context, args []string) error {
 		return runStatus(ctx, rest)
 	case "drift":
 		return runDrift(ctx, rest)
+	case "order":
+		return runOrder(ctx, rest)
 	case "schema":
 		return runSchema(ctx, rest)
 	case "squash":
@@ -130,6 +132,9 @@ Commands:
   down                 Revert the most recently applied migration
   status               Show migration status
   drift                Detect checksum / orphan / out-of-order drift
+  order init           Start a migration order file: every database applies the same order
+  order verify         Check this branch's migrations against the latest main (run locally and in CI)
+  order append         In CI on main: add merged migrations to the order file (--dry-run to preview)
   schema dump          Snapshot the current schema to peng/schema.sql
   schema apply         Apply a snapshot to a fresh database (then 'up')
   schema diff          Diff the live database against cumulative migrations

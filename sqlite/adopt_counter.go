@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/2kims/peng"
+	"github.com/2kims/peng/internal/order"
 )
 
 // AdoptOptions selects the migration Adopt records migrations through,
@@ -118,6 +119,11 @@ func (p *Provider) Adopt(ctx context.Context, opts AdoptOptions) ([]peng.Migrati
 			if n == 0 {
 				return nil
 			}
+		}
+		if has, err := order.Exists(p.cfg.MigrationsDir); err != nil {
+			return err
+		} else if has {
+			return adoptErrorf("adopt does not support a migration order file yet; adopt the database before running `peng order init`")
 		}
 		all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
 		if err != nil {

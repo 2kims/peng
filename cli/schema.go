@@ -261,7 +261,7 @@ func runSchemaApplyTo(ctx context.Context, w io.Writer, args []string) error {
 		fmt.Fprintf(w, "  ✓  Applied snapshot %s\n", *input)
 		fmt.Fprintf(w, "     dialect: %s\n", snap.Dialect)
 		fmt.Fprintf(w, "     head:    %s\n", snap.HeadVersion)
-		fmt.Fprintln(w, "     Migrations <= head recorded as applied (empty checksums = snapshot-applied)")
+		fmt.Fprintln(w, "     Migrations up to head recorded as applied (empty checksums = snapshot-applied)")
 		return nil
 	})
 }

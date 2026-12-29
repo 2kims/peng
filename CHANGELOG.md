@@ -10,6 +10,28 @@ SQLite can line up.
 
 ## [Unreleased]
 
+### Added
+
+- **Migration order file** (Go engine; see
+  [docs/migrations.md](docs/migrations.md#the-order-file)).
+  `peng order init` writes `.peng/migrations/order`, and `up`, `down`,
+  `status`, `drift` and schema snapshots then follow its order instead of
+  the versions. `up` refuses migrations that are not in the file, and
+  databases that did not follow it; `up --dev` and `redo --dev` apply them
+  on a development database. `peng order verify` checks a branch's new
+  migrations on top of the latest main, and `peng order append` adds
+  merged migrations to the file in CI; the `peng-order` GitHub Action
+  runs both. Not supported yet: `squash`, `adopt`, `peng-lint`'s replay, sqlc's schema
+  order and the Rust engine.
+
+### Changed
+
+- `peng create` (also over MCP and the REST API) adds four random digits
+  to the timestamp in a new migration's version, such as
+  `202612281200004821`, so migrations created in the same second on
+  different branches are unlikely to share a version. Existing versions
+  are unaffected and sort before new ones.
+
 ## [0.3.0] — 2026-12-15
 
 Bundled SQLite: 3.54.1 (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusqlite 0.43 bundled).

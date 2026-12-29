@@ -11,13 +11,13 @@
 | `seed_status` | no | — |
 | `migrate_validate` | no | — |
 | `drift_check` | no | — |
-| `migrate_up` | yes | — |
+| `migrate_up` | yes | `dev:true` also applies migrations not in the [order file](migrations.md#the-order-file) yet (development databases) |
 | `migrate_create` | no (filesystem) | — |
 | `seed_apply` | yes | `force:true` to bypass run-once |
 | `seed_create` | no (filesystem + sqlc) | — |
 | `generate` | no (filesystem + sqlc) | — |
 | `migrate_down` | **destructive** | `confirm:true` required |
-| `migrate_redo` | **destructive** | `confirm:true` required |
+| `migrate_redo` | **destructive** | `confirm:true` required; `dev:true` as for `migrate_up` |
 | `migrate_reset` | **destructive** | `confirm:true` required |
 
 ## Destructive-op gating

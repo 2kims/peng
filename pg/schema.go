@@ -14,6 +14,7 @@ import (
 	"github.com/pmezard/go-difflib/difflib"
 
 	"github.com/2kims/peng"
+	"github.com/2kims/peng/internal/order"
 )
 
 // SchemaDump shells out to pg_dump to produce a schema-only snapshot
@@ -43,9 +44,19 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*peng.Snapshot, 
 		if err != nil {
 			return fmt.Errorf("list applied: %w", err)
 		}
-		for _, r := range applied {
-			if r.Version > headVersion {
-				headVersion = r.Version
+		set, err := order.LoadEntries(p.cfg)
+		if err != nil {
+			return err
+		}
+		if set.HasFile {
+			if headVersion, err = set.SnapshotHead(applied); err != nil {
+				return fmt.Errorf("peng/pg: %w", err)
+			}
+		} else {
+			for _, r := range applied {
+				if r.Version > headVersion {
+					headVersion = r.Version
+				}
 			}
 		}
 		return conn.QueryRow(ctx, "SELECT version()").Scan(&dbVersion)
@@ -112,7 +123,7 @@ func (p *Provider) SchemaPreview(ctx context.Context, liveDSN, scratchDSN string
 	if err != nil {
 		return "", fmt.Errorf("scratch provider: %w", err)
 	}
-	if _, err := scratch.Up(ctx); err != nil {
+	if _, err := scratch.UpUnordered(ctx); err != nil {
 		return "", fmt.Errorf("apply pending to scratch: %w", err)
 	}
 
@@ -274,7 +285,7 @@ func (p *Provider) SchemaDiff(ctx context.Context, liveDSN, scratchDSN string) (
 	if err != nil {
 		return "", fmt.Errorf("scratch provider: %w", err)
 	}
-	if _, err := scratch.Up(ctx); err != nil {
+	if _, err := scratch.UpUnordered(ctx); err != nil {
 		return "", fmt.Errorf("apply migrations to scratch: %w", err)
 	}
 
@@ -462,6 +473,30 @@ func isForbiddenSet(line string, names []string) bool {
 	return false
 }
 
+// snapshotMigrations returns the migrations a snapshot with the given
+// head contains: those up to it in the migration order file or, without
+// one, those with a version up to it.
+func snapshotMigrations(cfg peng.Config, head string) ([]peng.Migration, error) {
+	set, err := order.Load(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if set.HasFile {
+		out, err := set.ThroughHead(head)
+		if err != nil {
+			return nil, fmt.Errorf("peng/pg: %w", err)
+		}
+		return out, nil
+	}
+	var out []peng.Migration
+	for _, m := range set.Migrations {
+		if m.Version <= head {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
 // SchemaApply runs a snapshot against a fresh database. Refuses if
 // peng_migrations already has any rows (use `peng up` to advance
 // a non-fresh database). On success, every migration on disk with
@@ -509,15 +544,12 @@ func (p *Provider) SchemaApply(ctx context.Context, snap *peng.Snapshot) error {
 			return fmt.Errorf("restore search_path: %w", err)
 		}
 
-		all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
+		inSnapshot, err := snapshotMigrations(p.cfg, snap.HeadVersion)
 		if err != nil {
 			return err
 		}
 		backfilled := 0
-		for _, m := range all {
-			if m.Version > snap.HeadVersion {
-				continue
-			}
+		for _, m := range inSnapshot {
 			if err := p.store.InsertMigration(ctx, tx, m.Version, m.Name, 0, ""); err != nil {
 				return fmt.Errorf("backfill bookkeeping for %s_%s: %w", m.Version, m.Name, err)
 			}

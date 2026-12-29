@@ -3,6 +3,7 @@ package peng
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,10 +42,23 @@ const (
 	CreateMigrationDownTemplate = "-- Migration: %s (down)\n\n\n"
 )
 
+const (
+	versionTimeLayout   = "20060102150405"
+	versionSuffixDigits = 4
+)
+
+// randomVersionSuffix returns the digits CreateMigration adds after the
+// timestamp. A variable so tests can fix it.
+var randomVersionSuffix = func() string {
+	return fmt.Sprintf("%0*d", versionSuffixDigits, rand.IntN(10000))
+}
+
 // CreateMigration writes a timestamped migration pair under dir and
 // returns the resulting [Migration] (with paths + bodies populated).
 //
-// The version is the current UTC time formatted as "20060102150405".
+// The version is the current UTC time formatted as "20060102150405",
+// then four random digits, so that migrations created in the same second
+// on different branches are unlikely to share a version.
 // If the down.sql write fails after up.sql succeeded, up.sql is removed
 // best-effort so the caller doesn't see a partial pair on disk.
 //
@@ -66,19 +80,21 @@ func CreateMigration(dir, name string, opts *CreateMigrationOptions) (Migration,
 	if opts != nil && opts.Now != nil {
 		now = opts.Now
 	}
-	version := now().UTC().Format("20060102150405")
+	stamp := now().UTC().Format(versionTimeLayout)
 	// Two creates within the same second (or a clock behind the newest
-	// migration) would otherwise reuse or precede an existing version;
-	// versions must be unique and increase in creation order.
-	if latest, err := latestMigrationVersion(dir); err != nil {
+	// migration) could otherwise reuse or precede an existing version;
+	// versions in a directory must be unique and increase in creation
+	// order, so the timestamp moves past the newest one.
+	if latest, err := latestMigrationTimestamp(dir); err != nil {
 		return Migration{}, err
-	} else if latest != "" && version <= latest {
-		t, err := time.Parse("20060102150405", latest)
+	} else if latest != "" && stamp <= latest {
+		t, err := time.Parse(versionTimeLayout, latest)
 		if err != nil {
 			return Migration{}, fmt.Errorf("parse migration version %q: %w", latest, err)
 		}
-		version = t.Add(time.Second).Format("20060102150405")
+		stamp = t.Add(time.Second).Format(versionTimeLayout)
 	}
+	version := stamp + randomVersionSuffix()
 
 	upSQL := fmt.Sprintf(CreateMigrationUpTemplate, name)
 	downSQL := fmt.Sprintf(CreateMigrationDownTemplate, name)
@@ -115,25 +131,30 @@ func CreateMigration(dir, name string, opts *CreateMigrationOptions) (Migration,
 	}, nil
 }
 
-// latestMigrationVersion returns the largest 14-digit version prefix
-// among the migration files in dir ("" when there are none).
-func latestMigrationVersion(dir string) (string, error) {
+// latestMigrationTimestamp returns the largest timestamp among the
+// versions of the migration files in dir ("" when there are none). It
+// reads versions with and without the random digits; others, such as
+// counters, are skipped.
+func latestMigrationTimestamp(dir string) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", fmt.Errorf("read migrations dir: %w", err)
 	}
+	stampLen := len(versionTimeLayout)
 	latest := ""
 	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || len(name) < 15 || name[14] != '_' || !strings.HasSuffix(name, ".sql") {
+		v, _, ok := strings.Cut(e.Name(), "_")
+		if e.IsDir() || !ok || !strings.HasSuffix(e.Name(), ".sql") {
 			continue
 		}
-		v := name[:14]
+		if len(v) != stampLen && len(v) != stampLen+versionSuffixDigits {
+			continue
+		}
 		if strings.Trim(v, "0123456789") != "" {
 			continue
 		}
-		if v > latest {
-			latest = v
+		if stamp := v[:stampLen]; stamp > latest {
+			latest = stamp
 		}
 	}
 	return latest, nil

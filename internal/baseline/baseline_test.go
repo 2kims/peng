@@ -53,9 +53,10 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// versionRE matches peng's 14-digit timestamp versions, which differ
+// versionRE matches the versions peng generates (a 14-digit timestamp,
+// with four random digits from `peng create`), which differ
 // on every run.
-var versionRE = regexp.MustCompile(`\d{14}`)
+var versionRE = regexp.MustCompile(`\d{14}(\d{4})?`)
 
 func normalize(s string) string { return versionRE.ReplaceAllString(s, "<VERSION>") }
 
