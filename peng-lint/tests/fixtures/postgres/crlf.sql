@@ -1,0 +1,2 @@
+ALTER TABLE users ADD COLUMN a int NOT NULL;
+CREATE INDEX i ON users (a);

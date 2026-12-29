@@ -1,0 +1,9 @@
+# peng-lint findings on soft-serve at e87b6c01725c, reviewed in tests/corpus/REVIEW.md.
+pkg/db/migrate/0001_create_tables_sqlite.up.sql:18 sqlite-foreign-key-without-index
+pkg/db/migrate/0001_create_tables_sqlite.up.sql:30 sqlite-foreign-key-without-index
+pkg/db/migrate/0001_create_tables_sqlite.up.sql:47 sqlite-foreign-key-without-index
+pkg/db/migrate/0001_create_tables_sqlite.up.sql:65 sqlite-foreign-key-without-index
+pkg/db/migrate/0001_create_tables_sqlite.up.sql:79 sqlite-foreign-key-without-index
+pkg/db/migrate/0001_create_tables_sqlite.up.sql:98 sqlite-foreign-key-without-index
+pkg/db/migrate/0002_webhooks_sqlite.up.sql:29 sqlite-foreign-key-without-index
+pkg/db/migrate/0002_webhooks_sqlite.up.sql:30 sqlite-primary-key-allows-null

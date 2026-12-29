@@ -14,11 +14,13 @@ bin/
 
 # Rust build artifacts
 /peng-tui/target/
+/peng-lint/target/
 
 # Local bundling work-dirs (graphviz source + build, staged dot binary).
 # Release pipelines re-produce these from scratch.
 /build/
 /dist-tui/
+/dist-lint/
 /dist-dot/
 
 # Test coverage

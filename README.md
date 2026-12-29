@@ -15,9 +15,9 @@ Migration tools usually treat seeds as an afterthought — a bash script, an ad-
 
 ## Install
 
-The GitHub release archives ship `peng`, `peng-tui`, and bundled
-Graphviz `dot` binaries together. Keep them in the same directory so
-`peng tui` can find its companion tools.
+The GitHub release archives ship `peng`, `peng-tui`, `peng-lint` and
+bundled Graphviz `dot` binaries together. Keep them in the same directory
+so `peng tui` and `peng lint` can find their companion tools.
 
 ```sh
 # Option 1 — install script (prebuilt release, checksum verified)
@@ -163,6 +163,29 @@ your-project/
 
 `.peng/` is its own self-contained Go module (`module peng-cli`); it exists so `peng build` has somewhere to compile the seed-runner against pinned dependencies. Your application's `go.mod` doesn't depend on peng or on `.peng/`.
 
+## Lint migrations
+
+`peng-lint` checks migrations before they run, for Postgres and SQLite,
+in CI or before a commit: statements that lock busy tables, break
+deployed code, or fail on the database. Postgres findings are
+[squawk](https://squawkhq.com)'s, from squawk's own linter; SQLite rules
+are peng-lint's own, checked against a replay of the migrations. It works
+on any project's SQL files, and in a peng project it also knows peng's
+transactions, directives and file rules. See
+[docs/lint.md](docs/lint.md).
+
+```sh
+peng lint                                          # a peng project's migrations
+peng-lint --dialect postgres --since origin/main db/migrations
+```
+
+```yaml
+# GitHub Actions: annotate the pull request
+- uses: actions/checkout@v5
+  with: { fetch-depth: 0 }
+- uses: 2kims/peng/peng-lint@vX.Y.Z   # a peng release tag
+```
+
 ## CLI
 
 | Command | Purpose |
@@ -191,6 +214,7 @@ your-project/
 | `peng generate` | Regenerate sqlc.yaml and query.sql.go |
 | `peng watch` | Regenerate on file change |
 | `peng validate` | Run `sqlc compile` against `.peng/sqlc.yaml` |
+| `peng lint` | Lint migrations with peng-lint ([docs/lint.md](docs/lint.md)) |
 | `peng mcp` | Serve the MCP stdio protocol |
 | `peng tui` | Visualize the schema (TUI if peng-tui installed) |
 | `peng version` | Print version |

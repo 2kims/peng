@@ -2,3 +2,5 @@
 corpus/** -text
 # The Rust tests compare the contract's DDL block byte for byte.
 docs/rust-compat-contract.md text eol=lf
+# peng-lint fixtures include CRLF files; keep their bytes.
+peng-lint/tests/fixtures/** -text

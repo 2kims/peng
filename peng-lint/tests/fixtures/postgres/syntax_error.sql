@@ -1,0 +1,2 @@
+ALTER TABLE users ADD COLUMN;
+CREATE INDEX i ON users (email);

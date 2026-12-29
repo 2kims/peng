@@ -46,6 +46,12 @@ archives:
       - src: 'dist-tui/{{ .Os }}_{{ .Arch }}/peng-tui'
         dst: '.'
         strip_parent: true
+      # peng-lint, the migration linter, also lands next to peng: `peng
+      # lint` finds it there (cli/lint.go). Built per-arch by the
+      # build-lint matrix in release.yml.
+      - src: 'dist-lint/{{ .Os }}_{{ .Arch }}/peng-lint'
+        dst: '.'
+        strip_parent: true
       # Statically-built Graphviz `dot` for Diagram-mode rendering.
       # peng-tui's locate_dot() prefers a sibling binary over PATH,
       # so dropping it here makes Diagram mode work without a separate
@@ -75,6 +81,7 @@ homebrew_casks:
     binaries:
       - peng
       - peng-tui
+      - peng-lint
       - dot
     url:
       verified: github.com/2kims/peng/releases/download

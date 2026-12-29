@@ -103,13 +103,16 @@ fi
 mkdir -p "$tmp/extract"
 tar -xzf "$tmp/$asset" -C "$tmp/extract"
 
-for bin in peng peng-tui dot; do
+bins="peng peng-tui dot"
+# peng-lint ships from the release that added it; older archives lack it.
+[ -f "$tmp/extract/peng-lint" ] && bins="$bins peng-lint"
+for bin in $bins; do
 	[ -f "$tmp/extract/$bin" ] || die "$asset did not contain $bin"
 	chmod +x "$tmp/extract/$bin"
 done
 
 mkdir -p "$bindir"
-for bin in peng peng-tui dot; do
+for bin in $bins; do
 	cp "$tmp/extract/$bin" "$bindir/$bin"
 	chmod +x "$bindir/$bin"
 done

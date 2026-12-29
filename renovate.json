@@ -1,0 +1,20 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Only squawk's crates in peng-lint/ are managed here (docs/lint-design.md). The peng-lint workflow's squawk differential test gates each bump; if a new squawk needs a newer Rust, bump peng-lint/rust-toolchain.toml and rust-version in the same PR.",
+  "enabledManagers": ["cargo"],
+  "includePaths": ["peng-lint/**"],
+  "dependencyDashboard": false,
+  "packageRules": [
+    {
+      "matchManagers": ["cargo"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["squawk-linter", "squawk-syntax"],
+      "enabled": true,
+      "groupName": "squawk",
+      "rangeStrategy": "bump"
+    }
+  ]
+}
