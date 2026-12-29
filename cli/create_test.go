@@ -50,11 +50,11 @@ func TestRunCreate_WritesUpAndDownFilesWithTimestampPrefix(t *testing.T) {
 		if strings.HasSuffix(e.Name(), "_add_users.down.sql") {
 			hasDown = true
 		}
-		// Timestamp prefix is 14 digits (YYYYMMDDHHMMSS).
+		// The version is YYYYMMDDHHMMSS and four random digits.
 		stem := strings.TrimSuffix(strings.TrimSuffix(e.Name(), ".up.sql"), ".down.sql")
 		stem = strings.TrimSuffix(stem, "_add_users")
-		if len(stem) != 14 {
-			continue
+		if len(stem) != 18 {
+			t.Errorf("version prefix %q has %d digits, want 18", stem, len(stem))
 		}
 		for _, r := range stem {
 			if r < '0' || r > '9' {
