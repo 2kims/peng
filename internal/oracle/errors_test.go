@@ -4,6 +4,7 @@ package oracle
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -449,8 +450,18 @@ func errorSiteCases() []siteCase {
 			name: "cancelled-during-body", category: CatCancelled,
 			run: func(t *testing.T, p *project) (map[string]any, string) {
 				p.mig("1", "slow", "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 1000000000) SELECT count(*) FROM c;\n", "SELECT 1;\n")
+				// Cancel once the run is past its setup: a fixed 300ms
+				// from launch landed in "ensure tables" on a slow Windows
+				// runner. The body counts to 10^9, far longer than the
+				// second given to it after the tables appear.
+				dbPath := p.dbPath()
 				ctx, cancel := context.WithCancel(context.Background())
-				time.AfterFunc(300*time.Millisecond, cancel)
+				defer cancel()
+				go func() {
+					waitForBookkeeping(dbPath, 30*time.Second)
+					time.Sleep(time.Second)
+					cancel()
+				}()
 				r := runCtx(t, ctx, p.args("up")...)
 				wantIDs(t, "applied", r.obj["applied"])
 				return r.errObj(), r.raw
@@ -493,6 +504,29 @@ func errorSiteCases() []siteCase {
 			},
 			fields: fixed(map[string]any{"message": "revert 1_a: disable foreign keys: sql: connection is already closed"}),
 		},
+	}
+}
+
+// waitForBookkeeping polls until peng_migrations exists in the database
+// at path, or until limit passes. It runs beside an up, so it opens the
+// file only once it exists and only reads; every error (no file yet, a
+// busy database) means "not yet". It never fails the test: the caller's
+// checks do.
+func waitForBookkeeping(path string, limit time.Duration) {
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		db, err := sql.Open(sqlite.DriverName, path)
+		if err != nil {
+			continue
+		}
+		var n int
+		err = db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'peng_migrations'`).Scan(&n)
+		_ = db.Close()
+		if err == nil && n == 1 {
+			return
+		}
 	}
 }
 
