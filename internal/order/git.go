@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -28,6 +29,61 @@ type Plan struct {
 	// Changed reports whether the branch changes any migration file, a
 	// deleted one included (PlanBranch only).
 	Changed bool
+	// Rebased is Pending as a rebase merge of the branch would add it, by
+	// commit. It is nil when that is the same order (PlanBranch only).
+	Rebased []Entry
+}
+
+// CutBroken shortens Pending to the migrations before the first whose
+// files cannot be used, and returns what is wrong with that one. Without
+// it, one such migration fails the replay of all.
+//
+// A .down.sql without an .up.sql is not a migration and has no place: it
+// is left out of the replay and reported when nothing else is wrong.
+func (p *Plan) CutBroken() error {
+	inFile := map[string]bool{}
+	for _, e := range p.Lines {
+		inFile[e.ID()] = true
+	}
+	var orphans []string
+	for name := range p.Files {
+		id, ok := strings.CutSuffix(name, ".down.sql")
+		if !ok || inFile[id] || !upFilePattern.MatchString(id+".up.sql") {
+			continue
+		}
+		if _, ok := p.Files[id+".up.sql"]; !ok {
+			orphans = append(orphans, id)
+		}
+	}
+	sort.Strings(orphans)
+	for _, id := range orphans {
+		delete(p.Files, id+".down.sql")
+	}
+	byVersion := map[string]string{}
+	for _, e := range p.Lines {
+		byVersion[e.Version] = e.ID()
+	}
+	for i, e := range p.Pending {
+		var err error
+		if other, ok := byVersion[e.Version]; ok {
+			err = fmt.Errorf("migration %s has the same version as %s (every migration needs its own version)", e.ID(), other)
+		} else if _, ok := p.Files[e.ID()+".down.sql"]; !ok {
+			err = fmt.Errorf("migration %s is missing its .down.sql file (every migration must have both files)", e.ID())
+		}
+		if err != nil {
+			for _, cut := range p.Pending[i:] {
+				delete(p.Files, cut.ID()+".up.sql")
+				delete(p.Files, cut.ID()+".down.sql")
+			}
+			p.Pending = p.Pending[:i]
+			return err
+		}
+		byVersion[e.Version] = e.ID()
+	}
+	if len(orphans) > 0 {
+		return fmt.Errorf("migration %s is missing its .up.sql file", orphans[0])
+	}
+	return nil
 }
 
 var upFilePattern = regexp.MustCompile(`^((\d+)_([a-zA-Z0-9_]+))\.up\.sql$`)
@@ -38,7 +94,7 @@ type repo struct{ dir string }
 func (r repo) git(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.dir
-	cmd.Env = append(gitEnv(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS=0")
+	cmd.Env = append(gitEnv(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0")
 	cmd.Stdin = stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -179,8 +235,16 @@ func (r repo) changes(ctx context.Context, commit string) (map[string]bool, erro
 // time. The options spell out what a user's Git settings (log.diffMerges,
 // log.showRoot) could otherwise change.
 func (r repo) arrival(ctx context.Context, commit string) (map[string]int, error) {
-	out, err := r.git(ctx, nil, "log", "--first-parent", "--diff-merges=first-parent", "--root", "--no-renames", "--no-ext-diff", "--diff-filter=A", "--reverse",
-		"--relative", "--format=tformat:commit", "--name-only", commit, "--", "*.up.sql")
+	return r.additions(ctx, "--first-parent", "--diff-merges=first-parent", commit)
+}
+
+// additions returns the place of each migration in the order the commits
+// that git log selects added them.
+func (r repo) additions(ctx context.Context, selection ...string) (map[string]int, error) {
+	args := []string{"log", "--root", "--no-renames", "--no-ext-diff", "--diff-filter=A", "--reverse",
+		"--relative", "--format=tformat:commit", "--name-only"}
+	args = append(append(args, selection...), "--", "*.up.sql")
+	out, err := r.git(ctx, nil, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +470,37 @@ func PlanBranch(ctx context.Context, dir, base string) (*Plan, error) {
 		}
 	}
 	sortByVersion(added)
-	p.Pending = append(waiting, added...)
+	p.Pending = append(waiting[:len(waiting):len(waiting)], added...)
+
+	// A rebase drops merge commits. Uncommitted migrations come last.
+	place, err := r.additions(ctx, "--no-merges", "--topo-order", baseCommit+"..HEAD")
+	if err != nil {
+		return nil, err
+	}
+	// One waiting on base that the branch deleted and added again moves
+	// too; one that base got from this branch by a squash does not.
+	var stay, moved []Entry
+	var atFork map[string][]byte
+	for _, e := range waiting {
+		if place[e.ID()] != 0 && atFork == nil {
+			if atFork, err = r.files(ctx, fork); err != nil {
+				return nil, err
+			}
+		}
+		if _, ok := atFork[e.ID()+".up.sql"]; ok && place[e.ID()] != 0 {
+			moved = append(moved, e)
+		} else {
+			stay = append(stay, e)
+		}
+	}
+	rebased := append(moved, added...)
+	sort.SliceStable(rebased, func(i, j int) bool {
+		a, b := place[rebased[i].ID()], place[rebased[j].ID()]
+		return a != 0 && (b == 0 || a < b)
+	})
+	if rebased = append(stay, rebased...); !slices.Equal(rebased, p.Pending) {
+		p.Rebased = rebased
+	}
 	return p, nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	flag "github.com/spf13/pflag"
 	"gopkg.in/yaml.v3"
 
@@ -60,6 +61,16 @@ func runOrderVerifyTo(ctx context.Context, w io.Writer, args []string) error {
 		}
 		return fmt.Errorf("order verify: %w", err)
 	}
+	if plan.Rebased != nil {
+		rebased := *plan
+		rebased.Pending = plan.Rebased
+		if n, err := replayPlan(ctx, cfg, &rebased, *scratch); err != nil {
+			if e, ok := failedMigration(&rebased, n, err); ok && !roleExists(err) {
+				return fmt.Errorf("order verify: this branch's migrations work in version order but not in the order of its commits, which a rebase merge would use; commit them in version order: %s: %w", e.ID(), err)
+			}
+			return fmt.Errorf("order verify: %w", err)
+		}
+	}
 	if len(plan.Branch) == 0 {
 		fmt.Fprintf(w, "✓  No new migrations; the others still work with this branch's changes.\n")
 		return nil
@@ -97,7 +108,12 @@ func runOrderAppendTo(ctx context.Context, w io.Writer, args []string) error {
 		return nil
 	}
 
-	n, replayErr := replayPlan(ctx, cfg, plan, *scratch)
+	total := len(plan.Pending)
+	broken := plan.CutBroken()
+	n, replayErr := len(plan.Lines), error(nil)
+	if len(plan.Pending) > 0 {
+		n, replayErr = replayPlan(ctx, cfg, plan, *scratch)
+	}
 	added := plan.Pending[:max(0, n-len(plan.Lines))]
 	if len(added) > 0 && !*dryRun {
 		if err := order.Append(cfg.MigrationsDir, added); err != nil {
@@ -111,18 +127,21 @@ func runOrderAppendTo(ctx context.Context, w io.Writer, args []string) error {
 	for _, e := range added {
 		fmt.Fprintf(w, "  ✓  %s %s\n", verb, e.ID())
 	}
+	wait := ""
+	if blocked := total - len(added) - 1; blocked > 0 {
+		wait = fmt.Sprintf(" (%d migration(s) after it wait)", blocked)
+	}
 	if replayErr == nil {
+		if broken != nil {
+			return fmt.Errorf("order append: %w%s", broken, wait)
+		}
 		return nil
 	}
 	if e, ok := failedMigration(plan, n, replayErr); ok {
 		if n < len(plan.Lines) {
 			return fmt.Errorf("order append: %s, which is already in the order file, fails on an empty database: %w", e.ID(), replayErr)
 		}
-		msg := ""
-		if blocked := len(plan.Pending) - len(added) - 1; blocked > 0 {
-			msg = fmt.Sprintf(" (%d migration(s) after it wait)", blocked)
-		}
-		return fmt.Errorf("order append: %s fails%s: %w", e.ID(), msg, replayErr)
+		return fmt.Errorf("order append: %s fails%s: %w", e.ID(), wait, replayErr)
 	}
 	return fmt.Errorf("order append: %w", replayErr)
 }
@@ -222,10 +241,29 @@ func replayPlan(ctx context.Context, cfg *fileConfig, plan *order.Plan, scratchD
 		return n, fmt.Errorf("the replay was interrupted: %w", ctx.Err())
 	}
 	if err != nil {
-		err = &replayError{text: strings.ReplaceAll(err.Error(), migDir, cfg.MigrationsDir), err: err}
+		text := strings.ReplaceAll(err.Error(), migDir, cfg.MigrationsDir)
+		if roleExists(err) {
+			text += roleHint
+		}
+		err = &replayError{text: text, err: err}
 	}
 	return n, err
 }
+
+// roleExists reports whether err is a CREATE ROLE of a role that exists.
+func roleExists(err error) bool {
+	var pgErr *pgconn.PgError
+	// Routine, unlike the message, is not translated.
+	return errors.As(err, &pgErr) && pgErr.Code == "42710" && pgErr.Routine == "CreateRole"
+}
+
+const roleHint = `
+Roles belong to the whole Postgres server, not to one database, so an earlier replay
+or another database can have created this one. Create it only if it is missing:
+  DO $$ BEGIN
+    CREATE ROLE ...;
+  EXCEPTION WHEN duplicate_object THEN NULL;
+  END $$;`
 
 // replayError is a replay's error, naming the project's files instead of
 // the temporary copies.

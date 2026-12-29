@@ -126,7 +126,9 @@ append step repeats the replay, so a merge queue is useful, not required.
    full history (`fetch-depth: 0`).
 2. Replay the existing order on a scratch database, then each new one.
 3. Append a line for each success. **Stop at the first failure**, exit
-   non-zero, and leave it and everything after it unordered.
+   non-zero, and leave it and everything after it unordered. A migration
+   with a missing `.down.sql` or a version already in use counts as a
+   failure at its place.
 4. Commit and push. If main moved, fetch and start again. The GitHub
    Action does this step (`peng-order/append.sh`); the command itself only
    writes the file.
@@ -142,12 +144,14 @@ gives it a new place, and so does moving the migrations directory.
 
 `verify` replays a branch's new migrations in version order. That is also
 the order `append` finds after a merge commit or a squash. A rebase merge
-keeps the branch's commits, so there the commit order counts; `append`
-replays again, so a difference that matters fails there.
+keeps the branch's commits, so there the commit order counts: when it
+differs, `verify` replays that order too, and both must work.
 
 Roles and tablespaces belong to the Postgres server, so dropping the
 temporary database leaves them behind. A migration that creates one must
 check that it does not exist yet, or the next replay on that server fails.
+For a role, the error explains this. peng does not drop such roles itself: on a shared
+server it could drop one that somebody else just created.
 
 This relies on main moving only by merging pull requests (merge, squash or
 rebase) and by CI's own push. Fast-forwarding main to a branch that had
