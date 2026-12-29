@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Conformance shim (coordinator-owned, frozen in R-0): implements the CLI
+// Conformance shim (first written in R-0): implements the CLI
 // contract of docs/rust-compat-contract.md (sections 1, 2 and 7) on top of
 // the napi add-on, so every suite that drives `peng-migrate` can drive the
 // add-on too (plan C6). The add-on is loaded from $PENG_NODE_ADDON (a
@@ -89,14 +89,15 @@ function parseFlags (command, args) {
   if ('out-of-order' in flags && !['error', 'warn'].includes(flags['out-of-order'])) {
     fail(command, '--out-of-order must be error or warn', 2)
   }
+  // As peng-migrate: digits that fit a u64, checked after --out-of-order
+  // and before --newer and --checksum-changed, so the same error wins.
+  if ('lock-timeout-ms' in flags && (!/^[0-9]+$/.test(flags['lock-timeout-ms']) || BigInt(flags['lock-timeout-ms']) > 18446744073709551615n)) {
+    fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
+  }
   for (const name of ['newer', 'checksum-changed']) {
     if (name in flags && !['error', 'warn'].includes(flags[name])) {
       fail(command, `--${name} must be error or warn, not ${JSON.stringify(flags[name])}`, 2)
     }
-  }
-  // As peng-migrate: digits that fit a u64.
-  if ('lock-timeout-ms' in flags && (!/^[0-9]+$/.test(flags['lock-timeout-ms']) || BigInt(flags['lock-timeout-ms']) > 18446744073709551615n)) {
-    fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
   }
   if (command === 'adopt') {
     // As peng-migrate: exactly one of the two; --through is a migration

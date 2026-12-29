@@ -162,6 +162,16 @@ test('the shim treats an empty --dir or --file as missing, as peng-migrate does'
     assert.equal(out.error.category, 'usage')
     assert.equal(out.error.message, want)
   }
+  // Which error wins, as peng-migrate.
+  for (const [args, want] of [
+    [['up', '--dsn', dsn, '--dir', '', '--stdin'], 'flags --dir and --stdin are exclusive: give exactly one'],
+    [['up', '--dir', ''], 'missing required flag --dsn'],
+    [['up', '--dsn', dsn, '--dir', base, '--newer', '', '--lock-timeout-ms', ''], '--lock-timeout-ms must be a non-negative integer']
+  ]) {
+    const u = await shim(args, '{')
+    assert.equal(u.code, 2, `${args.join(' ')}: ${u.stdout}`)
+    assert.equal(JSON.parse(u.stdout).error.message, want)
+  }
   // Nothing was created: the refusal comes before the engine runs.
   assert.equal(fs.existsSync(dsn), false)
   assert.equal(fs.existsSync(dsn + '.peng-lock'), false)
