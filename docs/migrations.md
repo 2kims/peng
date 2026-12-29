@@ -151,8 +151,7 @@ For `squash`, the existing versions are the active files (the ones the squash ar
 
 ## The order file
 
-> Work in progress: peng does not add lines by itself yet, and `squash`,
-> `adopt`, `peng-lint`'s replay, sqlc's schema order and the Rust engine
+> Work in progress: `squash`, `adopt`, `peng-lint`'s replay, sqlc's schema order and the Rust engine
 > do not support the file. Design:
 > [migration-order-design-WIP.md](migration-order-design-WIP.md).
 
@@ -173,6 +172,51 @@ By default peng applies migrations in version order, so a migration that merges 
 - `peng schema dump` needs a database whose applied migrations are exactly the first lines of the file. `peng schema apply` records the lines up to the snapshot's head.
 
 The checksum covers the exact bytes of the `.up.sql` file, so a checkout that rewrites line endings breaks it. `peng order init` therefore writes a `.gitattributes` with `*.sql -text` in the migrations directory, unless there is one already; add the line to it then.
+
+### Checking and recording the order
+
+Nobody edits the file by hand. Two commands keep it, and both also run on a laptop:
+
+- **On a branch, `peng order verify`** replays main's migrations and then the branch's new ones on an empty temporary database. It reads main through Git (`--base`, default `origin/main`), so the branch does not have to be up to date; run `git fetch origin main` first. Uncommitted files count. It also fails if the branch edits the order file, or changes or deletes a migration that has a line.
+- **On main, in CI, `peng order append`** replays the migrations that have no line, in the order they reached main, and adds a line for each. It stops at the first that fails, exits non-zero, and leaves that one and everything after it without a line until a new pull request fixes it. `--dry-run` prints the lines without writing them, to reproduce a CI failure locally.
+
+Neither touches the project's database. SQLite needs no setup. For Postgres, set `PENG_SCRATCH_DSN` (or `--scratch-dsn`) to a `postgres://` URL of a development or CI server; peng creates a temporary database there and drops it afterwards.
+
+Both read the Git history, so CI needs a full clone (`fetch-depth: 0`). With the GitHub Action:
+
+```yaml
+name: migrations
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: 2kims/peng/peng-order@vX.Y.Z # the peng release to use
+        with: { mode: verify }
+  append:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    concurrency: { group: peng-order }
+    outputs:
+      sha: ${{ steps.order.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: 2kims/peng/peng-order@vX.Y.Z
+        id: order
+        with: { mode: append }
+```
+
+For Postgres, add a service container and pass its URL as `scratch-dsn`. `append` pushes a commit to main, so the job must be allowed to push there. A push made with the default `GITHUB_TOKEN` does not start other workflows: deploy from a job that `needs: append`, and check out `needs.append.outputs.sha`.
+
+Main should move only by merging pull requests and by this push. Fast-forwarding main to a branch that had merged main changes the history the order comes from.
 
 ## Failure scenarios
 

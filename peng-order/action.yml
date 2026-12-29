@@ -1,0 +1,129 @@
+name: peng-order
+description: Check a pull request's migrations against the latest base branch, or record the order migrations reached main.
+author: 2kims
+branding:
+  icon: list
+  color: green
+
+inputs:
+  mode:
+    description: >
+      verify (on pull requests): `peng order verify` against the base branch.
+      append (on pushes to main): `peng order append`, then commit and push
+      the order file; needs `permissions: contents: write`. Both need
+      actions/checkout with fetch-depth: 0.
+    required: true
+  base:
+    description: "verify: what to check against. Default: the pull request's base branch, fetched now."
+    default: ''
+  scratch-dsn:
+    description: "Postgres: a server where peng may create and drop a temporary database, such as a service container."
+    default: ''
+  version:
+    description: >
+      The peng release to download (a tag such as vX.Y.Z). Default: the tag
+      this action is used at, else the latest release.
+    default: ''
+  binary:
+    description: A peng already on the runner; skips the download.
+    default: ''
+  working-directory:
+    description: The directory that holds .peng.
+    default: '.'
+
+outputs:
+  sha:
+    description: "append: the commit whose order file is up to date. Deploy this one."
+    value: ${{ steps.append.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install peng
+      shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_BINARY: ${{ inputs.binary }}
+        ACTION_REF: ${{ github.action_ref }}
+        ACTION_PATH: ${{ github.action_path }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+        case "$INPUT_MODE" in
+          verify|append) ;;
+          *) echo "::error::mode must be verify or append, not '$INPUT_MODE'"; exit 2 ;;
+        esac
+        if [ -n "$INPUT_BINARY" ]; then
+          echo "PENG_BIN=$INPUT_BINARY" >> "$GITHUB_ENV"
+          exit 0
+        fi
+        case "$RUNNER_OS_NAME" in
+          Linux) os=linux ;;
+          macOS) os=darwin ;;
+          *) echo "::error::this action downloads peng for Linux and macOS runners, not $RUNNER_OS_NAME"; exit 2 ;;
+        esac
+        case "$RUNNER_ARCH_NAME" in
+          X64) arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "::error::no peng release binary for $RUNNER_ARCH_NAME"; exit 2 ;;
+        esac
+        tag="$INPUT_VERSION"
+        # github.action_ref can be empty in a composite action, so also read
+        # it from the checkout path: …/_actions/2kims/peng/<ref>/peng-order.
+        path_ref=$(basename "$(dirname "${ACTION_PATH:-.}")")
+        for ref in "$ACTION_REF" "$path_ref"; do
+          if [ -z "$tag" ]; then
+            case "$ref" in
+              v[0-9]*) tag="$ref" ;;
+            esac
+          fi
+        done
+        if [ -z "$tag" ]; then
+          tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/2kims/peng/releases/latest | sed 's#.*/tag/##')
+        fi
+        case "$tag" in
+          v[0-9]*) ;;
+          *) echo "::error::cannot tell which peng release to use (got '$tag'); set the version input"; exit 2 ;;
+        esac
+        asset="peng_${tag#v}_${os}_${arch}.tar.gz"
+        base="https://github.com/2kims/peng/releases/download/$tag"
+        dir="$RUNNER_TEMP/peng-$tag"
+        mkdir -p "$dir"
+        curl -fsSL -o "$dir/$asset" "$base/$asset"
+        curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt"
+        (cd "$dir" && grep "  $asset\$" checksums.txt | shasum -a 256 -c -)
+        tar -xzf "$dir/$asset" -C "$dir" peng
+        echo "PENG_BIN=$dir/peng" >> "$GITHUB_ENV"
+
+    - name: peng order verify
+      if: inputs.mode == 'verify'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PENG_SCRATCH_DSN: ${{ inputs.scratch-dsn }}
+        INPUT_BASE: ${{ inputs.base }}
+        BASE_REF: ${{ github.base_ref }}
+      run: |
+        set -euo pipefail
+        base="$INPUT_BASE"
+        if [ -z "$base" ]; then
+          if [ -z "$BASE_REF" ]; then
+            echo "::error::not a pull request: set the base input"; exit 2
+          fi
+          git fetch --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          base="origin/$BASE_REF"
+        fi
+        "$PENG_BIN" order verify --base "$base"
+
+    - name: peng order append
+      id: append
+      if: inputs.mode == 'append'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PENG_SCRATCH_DSN: ${{ inputs.scratch-dsn }}
+        BRANCH: ${{ github.ref_name }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: '"$ACTION_PATH/append.sh"'

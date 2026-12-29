@@ -18,8 +18,10 @@ SQLite can line up.
   `status`, `drift` and schema snapshots then follow its order instead of
   the versions. `up` refuses migrations that are not in the file, and
   databases that did not follow it; `up --dev` and `redo --dev` apply them
-  on a development database. Not supported yet: adding lines
-  automatically, `squash`, `adopt`, `peng-lint`'s replay, sqlc's schema
+  on a development database. `peng order verify` checks a branch's new
+  migrations on top of the latest main, and `peng order append` adds
+  merged migrations to the file in CI; the `peng-order` GitHub Action
+  runs both. Not supported yet: `squash`, `adopt`, `peng-lint`'s replay, sqlc's schema
   order and the Rust engine.
 
 ### Changed

@@ -127,7 +127,9 @@ append step repeats the replay, so a merge queue is useful, not required.
 2. Replay the existing order on a scratch database, then each new one.
 3. Append a line for each success. **Stop at the first failure**, exit
    non-zero, and leave it and everything after it unordered.
-4. Commit and push. If main moved, fetch and start again.
+4. Commit and push. If main moved, fetch and start again. The GitHub
+   Action does this step (`peng-order/append.sh`); the command itself only
+   writes the file.
 
 `peng order append --dry-run` does steps 1 and 2 and prints the lines it
 would add, without writing. Use it to reproduce a CI failure locally. Only
@@ -143,9 +145,9 @@ merged main changes main's first-parent history, and unordered migrations
 could then be sorted differently. Lines already in the file never move.
 
 SQLite replays in a temporary file, so both commands need no setup.
-Postgres needs an empty scratch database (`--scratch-dsn` or
-`PENG_SCRATCH_DSN`): a service container in CI, a local container on a
-laptop.
+Postgres needs a server where peng may create and drop a temporary
+database (`--scratch-dsn` or `PENG_SCRATCH_DSN`): a service container in
+CI, a local container on a laptop.
 
 ### Deploys
 
@@ -244,15 +246,16 @@ each shared database up to date first.
    scenarios. **Done**, except the corpus scenarios, which move to step 4
    because the corpus runs both engines. `squash` and `adopt` refuse a
    project with an order file until step 5.
-3. `order verify` and `order append` (with `--dry-run`), SQLite then Postgres, with a GitHub
-   Action.
+3. `order verify` and `order append` (with `--dry-run`) for both dialects,
+   and the `peng-order` GitHub Action, which does the commit and push.
+   **Done.**
 4. The Rust engine and in-memory sources.
 5. `squash`, `adopt`, `peng-lint` and the sqlc schema. (MCP, the server and
    the TUI already use the shared order.)
 6. The shared-tables comment.
 
 Until step 4 ships, the Rust engine would ignore an order file and use
-version order, and nothing adds lines. Steps 2 to 5 should therefore ship
+version order. Steps 2 to 5 should therefore ship
 in one release.
 
 ## Decisions (2026-12-28)

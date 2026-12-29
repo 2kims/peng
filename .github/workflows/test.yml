@@ -87,6 +87,48 @@ jobs:
           done
           exit $fail
 
+  # The GitHub Action (peng-order/action.yml), run from this checkout with a
+  # freshly built binary. Its append mode pushes, so cli's
+  # TestOrderAppendScript covers that against a local remote.
+  order-action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.12'
+      - run: go build -o "$RUNNER_TEMP/peng" ./cmd/peng
+      - name: Fixture
+        run: |
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          git init -q -b main
+          git config user.name t && git config user.email t@example.invalid
+          "$RUNNER_TEMP/peng" init --dialect=sqlite
+          echo 'CREATE TABLE a (id INTEGER);' > .peng/migrations/1000_a.up.sql
+          echo 'DROP TABLE a;' > .peng/migrations/1000_a.down.sql
+          "$RUNNER_TEMP/peng" order init
+          git add -A && git commit -q -m base
+          echo 'CREATE TABLE b (id INTEGER);' > .peng/migrations/1001_b.up.sql
+          echo 'DROP TABLE b;' > .peng/migrations/1001_b.down.sql
+      - name: A working migration passes
+        uses: ./peng-order
+        with:
+          mode: verify
+          base: main
+          binary: ${{ runner.temp }}/peng
+          working-directory: ${{ runner.temp }}/app
+      - run: echo 'CREATE TABLE a (id INTEGER);' > "$RUNNER_TEMP/app/.peng/migrations/1001_b.up.sql"
+      - name: A conflicting migration fails the step
+        id: conflict
+        continue-on-error: true
+        uses: ./peng-order
+        with:
+          mode: verify
+          base: main
+          binary: ${{ runner.temp }}/peng
+          working-directory: ${{ runner.temp }}/app
+      - run: test "${{ steps.conflict.outcome }}" = failure
+
   vuln:
     runs-on: ubuntu-latest
     steps:

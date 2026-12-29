@@ -91,15 +91,19 @@ func runOrder(ctx context.Context, args []string) error {
 	return runOrderTo(ctx, os.Stdout, args)
 }
 
-func runOrderTo(_ context.Context, w io.Writer, args []string) error {
+func runOrderTo(ctx context.Context, w io.Writer, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("order: subcommand required (init)")
+		return fmt.Errorf("order: subcommand required (init | verify | append)")
 	}
 	switch args[0] {
 	case "init":
 		return runOrderInitTo(w, args[1:])
+	case "verify":
+		return runOrderVerifyTo(ctx, w, args[1:])
+	case "append":
+		return runOrderAppendTo(ctx, w, args[1:])
 	default:
-		return fmt.Errorf("order: unknown subcommand %q (expected init)", args[0])
+		return fmt.Errorf("order: unknown subcommand %q (expected init | verify | append)", args[0])
 	}
 }
 
