@@ -19,6 +19,8 @@ import (
 	"github.com/2kims/peng/server/handlers"
 	"github.com/2kims/peng/transport/httpx"
 	"github.com/2kims/peng/transport/ipc"
+
+	"gopkg.in/yaml.v3"
 )
 
 // serveOpenProvider builds the provider for `peng serve`. It is
@@ -144,6 +146,7 @@ func runServe(ctx context.Context, args []string) error {
 			DatabaseURL:   dsn,
 			MigrationsDir: migrationsDir,
 			QueriesDir:    queriesDir,
+			RequireOrder:  requireOrderFor(configPath, migrationsDir),
 		})
 		if err != nil {
 			return err
@@ -351,4 +354,22 @@ func stdoutIsPipe() bool {
 		return false
 	}
 	return (fi.Mode() & os.ModeCharDevice) == 0
+}
+
+// requireOrderFor returns require_order from the peng.yaml at configPath,
+// for `serve --live-dsn`, which does not read the rest of it. It applies
+// only if that config is about the same migrations directory.
+func requireOrderFor(configPath, migrationsDir string) bool {
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return false
+	}
+	var cfg fileConfig
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return false
+	}
+	cfg.applyDefaults()
+	a, errA := filepath.Abs(cfg.MigrationsDir)
+	b, errB := filepath.Abs(migrationsDir)
+	return errA == nil && errB == nil && a == b && cfg.RequireOrder
 }

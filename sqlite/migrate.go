@@ -111,8 +111,10 @@ func (p *Provider) CheckUp(ctx context.Context, unordered bool) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.planOrdered(set, applied, unordered)
-	return err
+	if _, _, err := set.PlanUp(applied, unordered, p.outOfOrder == peng.OutOfOrderWarn); err != nil {
+		return fmt.Errorf("peng/sqlite: %w", err)
+	}
+	return nil
 }
 
 // planByVersion returns the pending migrations of a project without an

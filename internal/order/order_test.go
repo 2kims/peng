@@ -71,12 +71,16 @@ func TestParse(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("round trip = %v, %v", got, err)
 	}
+	if got, err := Parse("order", "\uFEFF"+Format(want)); err != nil || len(got) != 2 {
+		t.Fatalf("with a byte order mark = %v, %v", got, err)
+	}
 	line := strings.TrimPrefix(Format(want[:1]), header)
 	for name, content := range map[string]string{
 		"conflict marker": "<<<<<<< HEAD\n" + line,
 		"no checksum":     "1005_b\n",
 		"short checksum":  "1005_b sha256:abc\n",
 		"duplicate":       line + line,
+		"CR-only lines":   strings.ReplaceAll(Format(want), "\n", "\r"),
 	} {
 		if _, err := Parse("order", content); err == nil {
 			t.Errorf("%s: no error", name)
@@ -243,7 +247,72 @@ func TestNewer(t *testing.T) {
 	if got := s.Newer(records("1005", "1000", "900")); got == nil || got.Version != "900" {
 		t.Errorf("newer = %+v, want 900", got)
 	}
+	if got := s.Newer(records("2000")); got == nil || got.Version != "2000" {
+		t.Errorf("nothing known applied: newer = %+v, want 2000", got)
+	}
+	tie := records("1005", "900")
+	tie[1].AppliedAt = tie[0].AppliedAt
+	if got := s.Newer(tie); got == nil || got.Version != "900" {
+		t.Errorf("equal times: newer = %+v, want 900", got)
+	}
 	if got := s.Newer(records("2000", "1005")); got != nil {
 		t.Errorf("newer = %+v, want none", got)
+	}
+}
+
+// Down does not guess when an applied line's files are renamed or gone.
+func TestDownTarget_LineWithoutFiles(t *testing.T) {
+	for name, rename := range map[string]string{"renamed": "1000_renamed", "gone": ""} {
+		t.Run(name, func(t *testing.T) {
+			s := load(t, []string{"1000_a", "1005_b"}, nil)
+			dir := filepath.Dir(s.path)
+			for _, suffix := range []string{".up.sql", ".down.sql"} {
+				if err := os.Remove(filepath.Join(dir, "1000_a"+suffix)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if rename != "" {
+				write(t, dir, rename, "up 1000_a")
+			}
+			s, err := Load(peng.Config{MigrationsDir: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m, err := s.DownTarget(records("1000", "1005")); err == nil || !strings.Contains(err.Error(), "1000_a") {
+				t.Fatalf("target = %+v, %v; want an error naming 1000_a", m, err)
+			}
+			// A line that is not applied does not matter.
+			if m, err := s.DownTarget(records("1005")); err != nil || m == nil || m.Version != "1005" {
+				t.Fatalf("target = %+v, %v; want 1005", m, err)
+			}
+		})
+	}
+}
+
+func TestMismatches_CRLF(t *testing.T) {
+	dir := t.TempDir()
+	e := Entry{Version: "1", Name: "a", Checksum: checksum("SELECT 1;\n")}
+	write(t, dir, "1_a", "SELECT 1;\r\n")
+	if err := os.WriteFile(Path(dir), []byte(Format([]Entry{e})), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(peng.Config{MigrationsDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Mismatches(); len(got) != 1 || !strings.Contains(got[0].Detail, "CRLF") {
+		t.Fatalf("mismatches = %+v", got)
+	}
+}
+
+// A directory named order is not an order file.
+func TestLoad_OrderDirectory(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "1_a", "x")
+	if err := os.Mkdir(Path(dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Load(peng.Config{MigrationsDir: dir}); err != nil || s.HasFile || len(s.Migrations) != 1 {
+		t.Fatalf("set = %+v, %v", s, err)
 	}
 }

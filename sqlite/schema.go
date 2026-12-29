@@ -47,7 +47,7 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*peng.Snapshot, 
 	if err != nil {
 		return nil, err
 	}
-	set, err := order.Load(p.cfg)
+	set, err := order.LoadEntries(p.cfg)
 	if err != nil {
 		return nil, err
 	}

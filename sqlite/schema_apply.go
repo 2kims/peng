@@ -56,7 +56,7 @@ func (p *Provider) SchemaApply(ctx context.Context, snap *peng.Snapshot) error {
 
 		inSnapshot, err := snapshotMigrations(p.cfg, snap.HeadVersion)
 		if err != nil {
-			return fmt.Errorf("peng/sqlite: %w", err)
+			return err
 		}
 
 		conn, err := db.Conn(ctx)
@@ -95,7 +95,11 @@ func snapshotMigrations(cfg peng.Config, head string) ([]peng.Migration, error) 
 		return nil, err
 	}
 	if set.HasFile {
-		return set.ThroughHead(head)
+		out, err := set.ThroughHead(head)
+		if err != nil {
+			return nil, fmt.Errorf("peng/sqlite: %w", err)
+		}
+		return out, nil
 	}
 	var out []peng.Migration
 	for _, m := range set.Migrations {

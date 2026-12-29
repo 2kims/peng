@@ -195,11 +195,23 @@ func (s *mcpServer) handleMigrateVersion(ctx context.Context, _ mcp.CallToolRequ
 }
 
 func (s *mcpServer) handleMigrateUp(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	applied, err := up(ctx, s.provider, mcp.ParseBoolean(req, "dev", false))
+	dev := mcp.ParseBoolean(req, "dev", false)
+	var late []string
+	if dev {
+		var err error
+		if late, err = lateWarnings(ctx, s.provider); err != nil {
+			return mcp.NewToolResultErrorFromErr("up", err), nil
+		}
+	}
+	applied, err := up(ctx, s.provider, dev)
 	if err != nil {
 		return mcp.NewToolResultErrorFromErr("up", err), nil
 	}
-	return mcp.NewToolResultJSON(map[string]any{"applied": migrationsToOut(applied), "count": len(applied)})
+	out := map[string]any{"applied": migrationsToOut(applied), "count": len(applied)}
+	if len(late) > 0 {
+		out["warnings"] = late
+	}
+	return mcp.NewToolResultJSON(out)
 }
 
 func (s *mcpServer) handleMigrateDown(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -231,17 +243,28 @@ func (s *mcpServer) handleMigrateRedo(ctx context.Context, req mcp.CallToolReque
 	if err := checkUp(ctx, s.provider, dev); err != nil {
 		return mcp.NewToolResultErrorFromErr("redo", err), nil
 	}
+	var late []string
+	if dev {
+		var err error
+		if late, err = lateWarnings(ctx, s.provider); err != nil {
+			return mcp.NewToolResultErrorFromErr("redo", err), nil
+		}
+	}
 	reverted, err := s.provider.Down(ctx)
 	if err != nil {
 		return mcp.NewToolResultErrorFromErr("revert step of redo", err), nil
+	}
+	if reverted == nil {
+		// Nothing to redo; Up would apply every pending migration.
+		return mcp.NewToolResultJSON(map[string]any{"reapplied": []migrationOut{}})
 	}
 	reapplied, err := up(ctx, s.provider, dev)
 	if err != nil {
 		return mcp.NewToolResultErrorFromErr("reapply step of redo", err), nil
 	}
-	out := map[string]any{"reapplied": migrationsToOut(reapplied)}
-	if reverted != nil {
-		out["reverted"] = migrationToOut(*reverted)
+	out := map[string]any{"reapplied": migrationsToOut(reapplied), "reverted": migrationToOut(*reverted)}
+	if len(late) > 0 {
+		out["warnings"] = late
 	}
 	return mcp.NewToolResultJSON(out)
 }

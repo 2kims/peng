@@ -113,8 +113,10 @@ func (p *Provider) CheckUp(ctx context.Context, unordered bool) error {
 		if err != nil {
 			return fmt.Errorf("list applied: %w", err)
 		}
-		_, err = p.planOrdered(set, applied, unordered)
-		return err
+		if _, _, err := set.PlanUp(applied, unordered, p.outOfOrder == peng.OutOfOrderWarn); err != nil {
+			return fmt.Errorf("peng/pg: %w", err)
+		}
+		return nil
 	})
 }
 

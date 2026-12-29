@@ -137,6 +137,11 @@ No shared database has run an unordered migration, so a failed one is fixed
 by editing it in a new pull request. It keeps its place, because the place
 comes from when the file was first added.
 
+This relies on main moving only by merging pull requests (merge, squash or
+rebase) and by CI's own push. Fast-forwarding main to a branch that had
+merged main changes main's first-parent history, and unordered migrations
+could then be sorted differently. Lines already in the file never move.
+
 SQLite replays in a temporary file, so both commands need no setup.
 Postgres needs an empty scratch database (`--scratch-dsn` or
 `PENG_SCRATCH_DSN`): a service container in CI, a local container on a
@@ -185,7 +190,7 @@ belong in one migration, which runs in one transaction.
 
 | Feature | Today | With an order file |
 |---|---|---|
-| `down`, `redo`, `reset` | Revert the highest version | Revert the last applied line. With `--dev`, unordered ones go first, newest `applied_at` first |
+| `down`, `redo`, `reset` | Revert the highest version | Revert unordered ones first, newest `applied_at` first, then the last applied line |
 | `status` | Sorted by version | File order, then unordered ones, marked as such |
 | `drift` | `out_of_order` means below the highest applied version | `out_of_order` means a gap |
 | `schema dump` / `apply` | Records every migration `<=` the head version as applied, which would skip a late arrival | Records the lines up to and including the head |

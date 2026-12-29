@@ -7,7 +7,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
+	"strings"
 
 	flag "github.com/spf13/pflag"
 	"gopkg.in/yaml.v3"
@@ -49,6 +51,13 @@ func up(ctx context.Context, p Provider, dev bool) ([]peng.Migration, error) {
 // lateWarnings describes the migrations `up --dev` applies after ones
 // they come before in the order file.
 func lateWarnings(ctx context.Context, p Provider) ([]string, error) {
+	c, ok := p.(interface{ Config() peng.Config })
+	if !ok {
+		return nil, nil
+	}
+	if has, err := order.Exists(c.Config().MigrationsDir); err != nil || !has {
+		return nil, err
+	}
 	statuses, err := p.Status(ctx)
 	if err != nil {
 		return nil, err
@@ -125,6 +134,11 @@ func runOrderInitTo(w io.Writer, args []string) error {
 	if dir == "" {
 		dir = peng.DefaultMigrationsDir
 	}
+	// CollectMigrations takes a missing directory as empty; here it is more
+	// likely a mistyped migrations_dir.
+	if _, err := os.Stat(dir); err != nil {
+		return fmt.Errorf("order init: migrations directory: %w", err)
+	}
 	migs, err := peng.CollectMigrations(dir)
 	if err != nil {
 		return fmt.Errorf("order init: %w", err)
@@ -134,9 +148,6 @@ func runOrderInitTo(w io.Writer, args []string) error {
 		entries[i] = order.EntryFor(m)
 	}
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("order init: %w", err)
-	}
 	path := order.Path(dir)
 	if err := writeNewFile(path, order.Format(entries)); err != nil {
 		if errors.Is(err, errFileExists) {
@@ -151,8 +162,18 @@ func runOrderInitTo(w io.Writer, args []string) error {
 
 	fmt.Fprintf(w, "  ✓  Created %s with %d migration(s)\n", path, len(entries))
 	fmt.Fprintf(w, "  ✓  Set require_order: true in %s\n", defaultConfigPath)
+	// The lines hold checksums of the exact bytes.
+	attributes := filepath.Join(dir, ".gitattributes")
+	switch err := writeNewFile(attributes, "# The order file has checksums of these files: keep their bytes.\n*.sql -text\n"); {
+	case errors.Is(err, errFileExists):
+		fmt.Fprintf(w, "  •  %s exists: make sure it has the line `*.sql -text`\n", attributes)
+	case err != nil:
+		fmt.Fprintf(w, "  ⚠  Could not write %s (%v): add the line `*.sql -text` to it\n", attributes, err)
+	default:
+		fmt.Fprintf(w, "  ✓  Created %s, so Git does not convert line endings\n", attributes)
+	}
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Commit both files. `peng up` now follows the order file and refuses")
+	fmt.Fprintln(w, "Commit these files. `peng up` now follows the order file and refuses")
 	fmt.Fprintln(w, "migrations that are not in it; on a development database, use `peng up --dev`.")
 	return nil
 }
@@ -176,20 +197,23 @@ func writeNewFile(path, content string) error {
 	return nil
 }
 
-var requireOrderLine = regexp.MustCompile(`(?m)^require_order:.*$`)
+var requireOrderLine = regexp.MustCompile(`(?m)^require_order:[^\r\n]*`)
 
 // requireOrderInYAML returns config with require_order: true, keeping its
 // comments and formatting.
 func requireOrderInYAML(config []byte) ([]byte, error) {
 	const line = "require_order: true"
-	out := string(config)
+	out, eol := string(config), "\n"
+	if strings.Contains(out, "\r\n") {
+		eol = "\r\n"
+	}
 	if requireOrderLine.MatchString(out) {
 		out = requireOrderLine.ReplaceAllString(out, line)
 	} else {
 		if out != "" && out[len(out)-1] != '\n' {
-			out += "\n"
+			out += eol
 		}
-		out += "\n# `peng up` fails if the migration order file is missing.\n" + line + "\n"
+		out += eol + "# `peng up` fails if the migration order file is missing." + eol + line + eol
 	}
 	var cfg fileConfig
 	if err := yaml.Unmarshal([]byte(out), &cfg); err != nil || !cfg.RequireOrder {

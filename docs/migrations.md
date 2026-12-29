@@ -172,7 +172,7 @@ By default peng applies migrations in version order, so a migration that merges 
 - `peng status` lists migrations in that order and marks those without a line. `peng drift` reports lines that do not match the files as `order_mismatch`.
 - `peng schema dump` needs a database whose applied migrations are exactly the first lines of the file. `peng schema apply` records the lines up to the snapshot's head.
 
-The checksum covers the exact bytes of the `.up.sql` file, so a checkout that rewrites line endings breaks it.
+The checksum covers the exact bytes of the `.up.sql` file, so a checkout that rewrites line endings breaks it. `peng order init` therefore writes a `.gitattributes` with `*.sql -text` in the migrations directory, unless there is one already; add the line to it then.
 
 ## Failure scenarios
 

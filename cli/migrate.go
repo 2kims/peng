@@ -84,6 +84,13 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 			if late, err = lateWarnings(ctx, p); err != nil {
 				return err
 			}
+			if !skipInteractive {
+				// Show them before the preview asks.
+				for _, msg := range late {
+					fmt.Fprintf(w, "  ⚠  %s\n", msg)
+				}
+				late = nil
+			}
 		}
 		// With nothing pending the preview stops before Up, but --newer
 		// and --checksum-changed are checked by Up: run it, applying

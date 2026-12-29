@@ -156,3 +156,41 @@ func TestOrder_SnapshotThenLateMerge(t *testing.T) {
 		t.Fatalf("up after snapshot = %v, want the late migration", got)
 	}
 }
+
+func TestOrder_DownDriftAndDump(t *testing.T) {
+	ctx := context.Background()
+	pool := integtest.StartPostgres(t)
+	dir := t.TempDir()
+	p, err := pg.NewProvider(peng.Config{Dialect: peng.DialectPostgres, MigrationsDir: dir}, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeMigration(t, dir, "1000", "a", "CREATE TABLE a (id INT);", "DROP TABLE a;")
+	writeMigration(t, dir, "1005", "b", "CREATE TABLE b (id INT);", "DROP TABLE b;")
+	writeOrder(t, dir, "1005")
+	if _, err := p.UpUnordered(ctx); err != nil {
+		t.Fatal(err)
+	}
+	statuses, err := p.Status(ctx)
+	if err != nil || len(statuses) != 2 || !statuses[1].Unordered {
+		t.Fatalf("status = %+v, %v", statuses, err)
+	}
+	if _, err := p.SchemaDump(ctx, connStringFromPool(pool)); err == nil || !strings.Contains(err.Error(), "first lines") {
+		t.Fatalf("dump of a database with an unordered migration: %v", err)
+	}
+	if m, err := p.Down(ctx); err != nil || m == nil || m.Version != "1000" {
+		t.Fatalf("down = %+v, %v; want the unordered 1000", m, err)
+	}
+	writeMigration(t, dir, "1005", "b", "SELECT 1;", "DROP TABLE b;")
+	report, err := p.Drift(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mismatch := false
+	for _, x := range report.Issues {
+		mismatch = mismatch || x.Kind == peng.DriftOrderMismatch
+	}
+	if !mismatch {
+		t.Fatalf("drift = %+v, want order_mismatch", report.Issues)
+	}
+}

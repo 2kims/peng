@@ -314,4 +314,16 @@ func TestOrderedMigrationIsReadOnly(t *testing.T) {
 	if _, err := os.Stat(m.UpPath); err != nil {
 		t.Errorf("file was removed: %v", err)
 	}
+
+	// Writing back the SQL the line was made from repairs an edited file.
+	if err := os.WriteFile(m.UpPath, []byte("edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	restore, err := json.Marshal(map[string]string{"up_sql": m.UpSQL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := mux.Dispatch(context.Background(), "PUT", "/migrations/"+m.Version, nil, nil, restore); res.Status != 200 {
+		t.Errorf("restoring PUT status: %d, body: %+v", res.Status, res.Body)
+	}
 }

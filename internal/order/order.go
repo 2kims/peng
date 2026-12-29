@@ -51,13 +51,17 @@ func id(m peng.Migration) string { return m.Version + "_" + m.Name }
 // Path returns the order file's path for a migrations directory.
 func Path(dir string) string { return filepath.Join(dir, FileName) }
 
-// Exists reports whether dir has an order file.
+// Exists reports whether dir has an order file. Something else with that
+// name, such as a directory, is not one.
 func Exists(dir string) (bool, error) {
-	_, err := os.Lstat(Path(dir))
+	info, err := os.Stat(Path(dir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	return info.Mode().IsRegular(), nil
 }
 
 // Format returns the content of an order file holding entries.
@@ -77,9 +81,13 @@ func Parse(path, content string) ([]Entry, error) {
 	var entries []Entry
 	seen := map[string]int{}
 	n := 0
+	content = strings.TrimPrefix(content, "\uFEFF")
 	for line := range strings.SplitSeq(content, "\n") {
 		n++
 		line = strings.TrimSpace(line)
+		if strings.Contains(line, "\r") {
+			return nil, fmt.Errorf("%s:%d: carriage return inside a line; lines must end with a newline", path, n)
+		}
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -118,28 +126,21 @@ func Load(cfg peng.Config) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	path := Path(cfg.MigrationsDir)
-	content, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		if cfg.RequireOrder {
-			return nil, fmt.Errorf("the migration order file %s is missing, and require_order is set: ship it with the migrations, or run `peng order init` if the project never had one", path)
-		}
-		return &Set{Migrations: all, path: path}, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read migration order file: %w", err)
-	}
-	entries, err := Parse(path, string(content))
+	s, err := LoadEntries(cfg)
 	if err != nil {
 		return nil, err
 	}
+	if !s.HasFile {
+		s.Migrations = all
+		return s, nil
+	}
 
-	s := &Set{HasFile: true, Entries: entries, path: path, ordered: map[string]bool{}}
+	s.ordered = map[string]bool{}
 	byID := make(map[string]peng.Migration, len(all))
 	for _, m := range all {
 		byID[id(m)] = m
 	}
-	for _, e := range entries {
+	for _, e := range s.Entries {
 		if m, ok := byID[e.ID()]; ok {
 			s.Migrations = append(s.Migrations, m)
 			s.ordered[m.Version] = true
@@ -151,6 +152,31 @@ func Load(cfg peng.Config) (*Set, error) {
 		}
 	}
 	return s, nil
+}
+
+// LoadEntries reads only the order file, not the migrations: the Set has
+// no Migrations, and only HasFile, Entries and SnapshotHead may be used.
+func LoadEntries(cfg peng.Config) (*Set, error) {
+	path := Path(cfg.MigrationsDir)
+	has, err := Exists(cfg.MigrationsDir)
+	if err != nil {
+		return nil, fmt.Errorf("read migration order file: %w", err)
+	}
+	if !has {
+		if cfg.RequireOrder {
+			return nil, fmt.Errorf("the migration order file %s is missing, and require_order is set: ship it with the migrations, or run `peng order init` if the project never had one", path)
+		}
+		return &Set{path: path}, nil
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read migration order file: %w", err)
+	}
+	entries, err := Parse(path, string(content))
+	if err != nil {
+		return nil, err
+	}
+	return &Set{HasFile: true, Entries: entries, path: path}, nil
 }
 
 // Unordered reports whether a migration on disk has no line.
@@ -169,6 +195,9 @@ func (s *Set) Mismatches() []peng.DriftIssue {
 			detail = "in the order file, but its files are missing"
 		} else if checksum(m.UpSQL) != e.Checksum {
 			detail = "its .up.sql changed after it was added to the order file"
+			if checksum(strings.ReplaceAll(m.UpSQL, "\r\n", "\n")) == e.Checksum {
+				detail = "its .up.sql has CRLF line endings, but had LF when it was added to the order file; if Git converts line endings at checkout, add `*.sql -text` to .gitattributes and check the files out again"
+			}
 		}
 		if detail != "" {
 			issues = append(issues, peng.DriftIssue{Kind: peng.DriftOrderMismatch, Version: e.Version, Name: e.Name, Detail: detail})
@@ -253,6 +282,18 @@ func (s *Set) DownTarget(applied []peng.MigrationRecord) (*peng.Migration, error
 		unknown[r.Version] = r
 	}
 
+	// An applied line whose files are gone or renamed: the directory does
+	// not match the file, so do not guess what to revert.
+	onDisk := make(map[string]bool, len(s.Migrations))
+	for _, m := range s.Migrations {
+		onDisk[id(m)] = true
+	}
+	for _, e := range s.Entries {
+		if _, ok := records[e.Version]; ok && !onDisk[e.ID()] {
+			return nil, fmt.Errorf("migration %s is recorded as applied but its files are missing from %s", e.ID(), filepath.Dir(s.path))
+		}
+	}
+
 	var target *peng.Migration
 	var rec peng.MigrationRecord
 	for i := range s.Migrations {
@@ -266,13 +307,6 @@ func (s *Set) DownTarget(applied []peng.MigrationRecord) (*peng.Migration, error
 		// on equal times the higher version wins.
 		if target == nil || !s.Unordered(m.Version) || !s.Unordered(target.Version) || !r.AppliedAt.Before(rec.AppliedAt) {
 			target, rec = m, r
-		}
-	}
-	for _, e := range s.Entries {
-		// A line whose files are gone: its place is known, so do not revert
-		// one before it.
-		if _, ok := unknown[e.Version]; ok {
-			return nil, fmt.Errorf("migration %s is recorded as applied but its files are missing from %s", e.ID(), filepath.Dir(s.path))
 		}
 	}
 	for _, r := range applied {

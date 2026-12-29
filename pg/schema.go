@@ -44,7 +44,7 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*peng.Snapshot, 
 		if err != nil {
 			return fmt.Errorf("list applied: %w", err)
 		}
-		set, err := order.Load(p.cfg)
+		set, err := order.LoadEntries(p.cfg)
 		if err != nil {
 			return err
 		}
@@ -482,7 +482,11 @@ func snapshotMigrations(cfg peng.Config, head string) ([]peng.Migration, error) 
 		return nil, err
 	}
 	if set.HasFile {
-		return set.ThroughHead(head)
+		out, err := set.ThroughHead(head)
+		if err != nil {
+			return nil, fmt.Errorf("peng/pg: %w", err)
+		}
+		return out, nil
 	}
 	var out []peng.Migration
 	for _, m := range set.Migrations {
@@ -542,7 +546,7 @@ func (p *Provider) SchemaApply(ctx context.Context, snap *peng.Snapshot) error {
 
 		inSnapshot, err := snapshotMigrations(p.cfg, snap.HeadVersion)
 		if err != nil {
-			return fmt.Errorf("peng/pg: %w", err)
+			return err
 		}
 		backfilled := 0
 		for _, m := range inSnapshot {

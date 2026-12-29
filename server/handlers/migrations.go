@@ -228,7 +228,7 @@ func handleUpdateMigration(req *server.Request, d *Deps) server.Response {
 	}
 
 	if body.UpSQL != nil {
-		if resp, refused := refuseOrdered(d, version); refused {
+		if resp, refused := refuseOrdered(d, version, body.UpSQL); refused {
 			return resp
 		}
 	}
@@ -293,7 +293,7 @@ func handleDeleteMigration(req *server.Request, d *Deps) server.Response {
 			}
 		}
 	}
-	if resp, refused := refuseOrdered(d, version); refused {
+	if resp, refused := refuseOrdered(d, version, nil); refused {
 		return resp
 	}
 	migs, err := peng.CollectMigrations(d.MigrationsDir)
@@ -321,14 +321,19 @@ func handleDeleteMigration(req *server.Request, d *Deps) server.Response {
 
 // refuseOrdered refuses to change a migration that is in the migration
 // order file: shared databases may have applied it, and `peng up` checks
-// its file against the line.
-func refuseOrdered(d *Deps, version string) (server.Response, bool) {
-	set, err := order.Load(peng.Config{MigrationsDir: d.MigrationsDir})
+// its file against the line. newUpSQL is the SQL to write, nil for a
+// delete; writing back what the line has a checksum of is allowed.
+func refuseOrdered(d *Deps, version string, newUpSQL *string) (server.Response, bool) {
+	cfg := peng.Config{MigrationsDir: d.MigrationsDir}
+	if c, ok := d.Provider.(interface{ Config() peng.Config }); ok {
+		cfg.RequireOrder = c.Config().RequireOrder
+	}
+	set, err := order.LoadEntries(cfg)
 	if err != nil {
 		return server.Problem(500, "read migrations", err.Error()), true
 	}
 	for _, e := range set.Entries {
-		if e.Version == version {
+		if e.Version == version && (newUpSQL == nil || sha256Hex(*newUpSQL) != e.Checksum) {
 			return server.Problem(409, "migration is in the order file",
 				"shared databases may already have applied it; create a new migration instead"), true
 		}

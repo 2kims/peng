@@ -1,5 +1,5 @@
 === drift_check
-Detect drift: applied migrations whose .up.sql file was modified after apply (checksum_changed), applied rows whose .up.sql is missing (orphaned), or pending migrations older than the current head (out_of_order). Returns an issues array.
+Detect drift: applied migrations whose .up.sql file was modified after apply (checksum_changed), applied rows whose .up.sql is missing (orphaned), pending migrations older than the current head (out_of_order), or lines of the migration order file that do not match the files (order_mismatch). Returns an issues array.
 {
   "properties": {},
   "required": [],
@@ -47,6 +47,10 @@ DESTRUCTIVE. Revert the most recent migration, then reapply it. Useful when iter
     "confirm": {
       "description": "Must be true. The revert step runs the down SQL.",
       "type": "boolean"
+    },
+    "dev": {
+      "description": "Development databases only: also apply migrations that are not in the migration order file yet.",
+      "type": "boolean"
     }
   },
   "required": [
@@ -76,9 +80,14 @@ List every migration in the migrations directory with its applied state, applied
   "type": "object"
 }
 === migrate_up
-Apply every pending migration in version order. Each migration runs in its own transaction along with its bookkeeping row.
+Apply every pending migration in version order or, with a migration order file, in the order of that file. Each migration runs in its own transaction along with its bookkeeping row.
 {
-  "properties": {},
+  "properties": {
+    "dev": {
+      "description": "Development databases only: also apply migrations that are not in the migration order file yet.",
+      "type": "boolean"
+    }
+  },
   "required": [],
   "type": "object"
 }

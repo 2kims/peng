@@ -188,3 +188,57 @@ func TestOrder_GuardsAndPreview(t *testing.T) {
 		t.Fatalf("preview = %q, %v", diff, err)
 	}
 }
+
+func TestOrder_DriftAndStatus(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	m1005 := orderMigration(t, e.migDir, "1005", "CREATE TABLE t1005 (id INTEGER);\n")
+	m1000 := orderMigration(t, e.migDir, "1000", "CREATE TABLE t1000 (id INTEGER);\n")
+	writeOrder(t, e.migDir, m1000)
+	p := e.provider()
+	if _, err := p.UpUnordered(ctx); err != nil {
+		t.Fatal(err)
+	}
+	statuses, err := p.Status(ctx)
+	if err != nil || len(statuses) != 2 || statuses[0].Unordered || !statuses[1].Unordered {
+		t.Fatalf("status = %+v, %v", statuses, err)
+	}
+
+	// 1001 is added before the applied 1005, and 1000 is edited.
+	m1001 := orderMigration(t, e.migDir, "1001", "CREATE TABLE t1001 (id INTEGER);\n")
+	writeOrder(t, e.migDir, m1000, m1001, m1005)
+	if err := os.WriteFile(m1000.UpPath, []byte("SELECT 1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := p.Drift(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[peng.DriftKind]string{}
+	for _, x := range report.Issues {
+		got[x.Kind] = x.Version
+	}
+	want := map[peng.DriftKind]string{peng.DriftChecksumChanged: "1000", peng.DriftOutOfOrder: "1001", peng.DriftOrderMismatch: "1000"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("drift = %+v", report.Issues)
+	}
+}
+
+// Without an order file, a dump reads only the database, so an unfinished
+// migration on disk does not stop it.
+func TestSchemaDump_UnfinishedMigrationOnDisk(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	orderMigration(t, e.migDir, "1000", "CREATE TABLE t1000 (id INTEGER);\n")
+	p := e.provider()
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.migDir, "1001_wip.up.sql"), []byte("SELECT 1;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := p.SchemaDump(ctx, e.dsn)
+	if err != nil || snap.HeadVersion != "1000" {
+		t.Fatalf("dump = %+v, %v", snap, err)
+	}
+}
