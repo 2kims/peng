@@ -74,21 +74,36 @@ async function abortMidStatement (t, firstLine) {
   const timer = setInterval(() => { ticks++ }, 10)
   let r
   try {
-    const pending = peng.up({ dsn, migrations: [simple('1'), slow] }, ac.signal)
     // Abort only once migration 1 has committed and the endless body is
-    // running: a fixed delay raced migration 1 on slow CI runners.
-    const deadline = Date.now() + 20000
-    for (;;) {
-      const st = await peng.status({ dsn, migrations: [simple('1'), slow] })
-      if (st.ok && st.migrations[0].applied) break
-      if (Date.now() > deadline) throw new Error('migration 1 never applied')
-      await delay(20)
+    // running. A fixed delay raced migration 1 on slow CI runners, and
+    // polling status raced too: once the endless insert spills SQLite's
+    // cache, the writer holds the file exclusively and status is busy. The
+    // migration_started event for version 2 comes after 1 committed.
+    let started
+    const bodyStarted = new Promise(resolve => { started = resolve })
+    const pending = peng.up({
+      dsn,
+      migrations: [simple('1'), slow],
+      onProgress: e => { if (e.event === 'migration_started' && e.version === '2') started() }
+    }, ac.signal)
+    let waitTimer
+    const timeout = new Promise((resolve, reject) => {
+      waitTimer = setTimeout(() => reject(new Error('migration 2 never started')), 20000)
+    })
+    const endedEarly = pending.then(res => { throw new Error(`up ended early: ${JSON.stringify(res)}`) })
+    endedEarly.catch(() => {}) // only the race below reports it
+    try {
+      await Promise.race([bodyStarted, timeout, endedEarly])
+    } finally {
+      clearTimeout(waitTimer)
     }
     await delay(200)
     ac.abort()
     r = await pending
   } finally {
-    // Even when up rejects: a live interval would keep the run alive.
+    // Even when the wait fails: an endless up would run until the job's
+    // limit, and a live interval would keep the run alive.
+    ac.abort()
     clearInterval(timer)
   }
   // The JavaScript thread kept running while SQLite worked.
