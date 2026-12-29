@@ -66,8 +66,11 @@ func Exists(dir string) (bool, error) {
 
 // Format returns the content of an order file holding entries.
 func Format(entries []Entry) string {
+	return header + formatLines(entries)
+}
+
+func formatLines(entries []Entry) string {
 	var sb strings.Builder
-	sb.WriteString(header)
 	for _, e := range entries {
 		fmt.Fprintf(&sb, "%s sha256:%s\n", e.ID(), e.Checksum)
 	}

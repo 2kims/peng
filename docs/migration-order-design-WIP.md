@@ -1,6 +1,6 @@
 # Migration order: design (WIP)
 
-> **Status:** design agreed 2026-12-28. Steps 1 and 2 of the build
+> **Status:** design agreed 2026-12-28. Steps 1 to 3 of the build
 > plan are implemented; the rest is not. Names in later steps are
 > provisional.
 
@@ -127,7 +127,9 @@ append step repeats the replay, so a merge queue is useful, not required.
 2. Replay the existing order on a scratch database, then each new one.
 3. Append a line for each success. **Stop at the first failure**, exit
    non-zero, and leave it and everything after it unordered.
-4. Commit and push. If main moved, fetch and start again.
+4. Commit and push. If main moved, fetch and start again. The GitHub
+   Action does this step (`peng-order/append.sh`); the command itself only
+   writes the file.
 
 `peng order append --dry-run` does steps 1 and 2 and prints the lines it
 would add, without writing. Use it to reproduce a CI failure locally. Only
@@ -135,7 +137,17 @@ CI runs it without `--dry-run`.
 
 No shared database has run an unordered migration, so a failed one is fixed
 by editing it in a new pull request. It keeps its place, because the place
-comes from when the file was first added.
+comes from when the file was added. Deleting it and adding it again later
+gives it a new place, and so does moving the migrations directory.
+
+`verify` replays a branch's new migrations in version order. That is also
+the order `append` finds after a merge commit or a squash. A rebase merge
+keeps the branch's commits, so there the commit order counts; `append`
+replays again, so a difference that matters fails there.
+
+Roles and tablespaces belong to the Postgres server, so dropping the
+temporary database leaves them behind. A migration that creates one must
+check that it does not exist yet, or the next replay on that server fails.
 
 This relies on main moving only by merging pull requests (merge, squash or
 rebase) and by CI's own push. Fast-forwarding main to a branch that had
@@ -143,9 +155,9 @@ merged main changes main's first-parent history, and unordered migrations
 could then be sorted differently. Lines already in the file never move.
 
 SQLite replays in a temporary file, so both commands need no setup.
-Postgres needs an empty scratch database (`--scratch-dsn` or
-`PENG_SCRATCH_DSN`): a service container in CI, a local container on a
-laptop.
+Postgres needs a server where peng may create and drop a temporary
+database (`--scratch-dsn` or `PENG_SCRATCH_DSN`): a service container in
+CI, a local container on a laptop.
 
 ### Deploys
 
@@ -178,6 +190,9 @@ It runs on an empty database, so it does not see:
 - constraints that only existing rows violate;
 - a wrong but valid order of data changes, as above;
 - a column that still exists but changed meaning;
+- what the project's database has beyond its migrations: connection
+  parameters in `database_url` (`search_path`, SQLite pragmas), roles and
+  extensions created by hand;
 - errors inside Postgres function bodies that surface only when called;
 - application queries that no longer match the schema.
 
@@ -244,15 +259,16 @@ each shared database up to date first.
    scenarios. **Done**, except the corpus scenarios, which move to step 4
    because the corpus runs both engines. `squash` and `adopt` refuse a
    project with an order file until step 5.
-3. `order verify` and `order append` (with `--dry-run`), SQLite then Postgres, with a GitHub
-   Action.
+3. `order verify` and `order append` (with `--dry-run`) for both dialects,
+   and the `peng-order` GitHub Action, which does the commit and push.
+   **Done.**
 4. The Rust engine and in-memory sources.
 5. `squash`, `adopt`, `peng-lint` and the sqlc schema. (MCP, the server and
    the TUI already use the shared order.)
 6. The shared-tables comment.
 
 Until step 4 ships, the Rust engine would ignore an order file and use
-version order, and nothing adds lines. Steps 2 to 5 should therefore ship
+version order. Steps 2 to 5 should therefore ship
 in one release.
 
 ## Decisions (2026-12-28)
