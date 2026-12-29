@@ -10,6 +10,7 @@ import (
 
 	"github.com/2kims/peng"
 	"github.com/2kims/peng/eventbus"
+	"github.com/2kims/peng/internal/order"
 	"github.com/2kims/peng/server"
 )
 
@@ -92,7 +93,8 @@ func handleMigrationsHead(req *server.Request, d *Deps) server.Response {
 	var head *peng.MigrationStatus
 	for i := range statuses {
 		s := &statuses[i]
-		if s.Applied && (head == nil || s.Migration.Version > head.Migration.Version) {
+		// Status lists migrations in the order Up applies them.
+		if s.Applied {
 			head = s
 		}
 	}
@@ -225,6 +227,12 @@ func handleUpdateMigration(req *server.Request, d *Deps) server.Response {
 			fmt.Sprintf("no migration with version %q", version))
 	}
 
+	if body.UpSQL != nil {
+		if resp, refused := refuseOrdered(d, version); refused {
+			return resp
+		}
+	}
+
 	// Drift guard: refuse to update an applied migration whose on-disk
 	// content already matches the recorded checksum (i.e. nothing has
 	// drifted yet). Editing it would silently create the "checksum
@@ -285,6 +293,9 @@ func handleDeleteMigration(req *server.Request, d *Deps) server.Response {
 			}
 		}
 	}
+	if resp, refused := refuseOrdered(d, version); refused {
+		return resp
+	}
 	migs, err := peng.CollectMigrations(d.MigrationsDir)
 	if err != nil {
 		return server.Problem(500, "collect migrations", err.Error())
@@ -307,6 +318,23 @@ func handleDeleteMigration(req *server.Request, d *Deps) server.Response {
 }
 
 // --- helpers -----------------------------------------------------------
+
+// refuseOrdered refuses to change a migration that is in the migration
+// order file: shared databases may have applied it, and `peng up` checks
+// its file against the line.
+func refuseOrdered(d *Deps, version string) (server.Response, bool) {
+	set, err := order.Load(peng.Config{MigrationsDir: d.MigrationsDir})
+	if err != nil {
+		return server.Problem(500, "read migrations", err.Error()), true
+	}
+	for _, e := range set.Entries {
+		if e.Version == version {
+			return server.Problem(409, "migration is in the order file",
+				"shared databases may already have applied it; create a new migration instead"), true
+		}
+	}
+	return server.Response{}, false
+}
 
 func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))

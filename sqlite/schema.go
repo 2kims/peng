@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/2kims/peng"
+	"github.com/2kims/peng/internal/order"
 )
 
 // SchemaModel introspects the database and returns its structural
@@ -46,10 +47,20 @@ func (p *Provider) SchemaDump(ctx context.Context, dsn string) (*peng.Snapshot, 
 	if err != nil {
 		return nil, err
 	}
+	set, err := order.Load(p.cfg)
+	if err != nil {
+		return nil, err
+	}
 	headVersion := ""
-	for _, r := range applied {
-		if r.Version > headVersion {
-			headVersion = r.Version
+	if set.HasFile {
+		if headVersion, err = set.SnapshotHead(applied); err != nil {
+			return nil, fmt.Errorf("peng/sqlite: %w", err)
+		}
+	} else {
+		for _, r := range applied {
+			if r.Version > headVersion {
+				headVersion = r.Version
+			}
 		}
 	}
 

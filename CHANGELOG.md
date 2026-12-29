@@ -10,6 +10,18 @@ SQLite can line up.
 
 ## [Unreleased]
 
+### Added
+
+- **Migration order file** (Go engine; see
+  [docs/migrations.md](docs/migrations.md#the-order-file)).
+  `peng order init` writes `.peng/migrations/order`, and `up`, `down`,
+  `status`, `drift` and schema snapshots then follow its order instead of
+  the versions. `up` refuses migrations that are not in the file, and
+  databases that did not follow it; `up --dev` and `redo --dev` apply them
+  on a development database. Not supported yet: adding lines
+  automatically, `squash`, `adopt`, `peng-lint`'s replay, sqlc's schema
+  order and the Rust engine.
+
 ### Changed
 
 - `peng create` (also over MCP and the REST API) adds four random digits

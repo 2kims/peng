@@ -61,7 +61,8 @@ func (s *mcpServer) registerTools(srv *server.MCPServer) {
 	)
 	srv.AddTool(
 		mcp.NewTool("migrate_up",
-			mcp.WithDescription("Apply every pending migration in version order. Each migration runs in its own transaction along with its bookkeeping row."),
+			mcp.WithDescription("Apply every pending migration in version order or, with a migration order file, in the order of that file. Each migration runs in its own transaction along with its bookkeeping row."),
+			mcp.WithBoolean("dev", mcp.Description("Development databases only: also apply migrations that are not in the migration order file yet.")),
 		),
 		s.handleMigrateUp,
 	)
@@ -76,6 +77,7 @@ func (s *mcpServer) registerTools(srv *server.MCPServer) {
 		mcp.NewTool("migrate_redo",
 			mcp.WithDescription("DESTRUCTIVE. Revert the most recent migration, then reapply it. Useful when iterating on a migration's SQL. Requires confirm:true."),
 			mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Must be true. The revert step runs the down SQL.")),
+			mcp.WithBoolean("dev", mcp.Description("Development databases only: also apply migrations that are not in the migration order file yet.")),
 		),
 		s.handleMigrateRedo,
 	)
@@ -131,7 +133,7 @@ func (s *mcpServer) registerTools(srv *server.MCPServer) {
 	)
 	srv.AddTool(
 		mcp.NewTool("drift_check",
-			mcp.WithDescription("Detect drift: applied migrations whose .up.sql file was modified after apply (checksum_changed), applied rows whose .up.sql is missing (orphaned), or pending migrations older than the current head (out_of_order). Returns an issues array."),
+			mcp.WithDescription("Detect drift: applied migrations whose .up.sql file was modified after apply (checksum_changed), applied rows whose .up.sql is missing (orphaned), pending migrations older than the current head (out_of_order), or lines of the migration order file that do not match the files (order_mismatch). Returns an issues array."),
 		),
 		s.handleDriftCheck,
 	)
@@ -192,8 +194,8 @@ func (s *mcpServer) handleMigrateVersion(ctx context.Context, _ mcp.CallToolRequ
 	return mcp.NewToolResultJSON(map[string]any{"current_version": current})
 }
 
-func (s *mcpServer) handleMigrateUp(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	applied, err := s.provider.Up(ctx)
+func (s *mcpServer) handleMigrateUp(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	applied, err := up(ctx, s.provider, mcp.ParseBoolean(req, "dev", false))
 	if err != nil {
 		return mcp.NewToolResultErrorFromErr("up", err), nil
 	}
@@ -225,11 +227,15 @@ func (s *mcpServer) handleMigrateRedo(ctx context.Context, req mcp.CallToolReque
 	if s.provider == nil {
 		return mcp.NewToolResultError("provider not initialized"), nil
 	}
+	dev := mcp.ParseBoolean(req, "dev", false)
+	if err := checkUp(ctx, s.provider, dev); err != nil {
+		return mcp.NewToolResultErrorFromErr("redo", err), nil
+	}
 	reverted, err := s.provider.Down(ctx)
 	if err != nil {
 		return mcp.NewToolResultErrorFromErr("revert step of redo", err), nil
 	}
-	reapplied, err := s.provider.Up(ctx)
+	reapplied, err := up(ctx, s.provider, dev)
 	if err != nil {
 		return mcp.NewToolResultErrorFromErr("reapply step of redo", err), nil
 	}

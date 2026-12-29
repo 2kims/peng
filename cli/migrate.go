@@ -46,6 +46,7 @@ func runUp(ctx context.Context, args []string) error {
 //	--diff              preview as a synthesized schema diff instead of
 //	                    raw SQL; requires --scratch-dsn
 //	--scratch-dsn=<dsn> empty database used to compute the diff
+//	--dev               also apply migrations not in the order file yet
 func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error {
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
 	fs.SetOutput(w)
@@ -53,6 +54,7 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 	noPreview := fs.Bool("no-preview", false, "skip preview + confirmation; apply immediately (CI/scripts)")
 	useDiff := fs.Bool("diff", false, "preview as a synthesized schema diff (before/after) instead of raw SQL")
 	scratchDSN := fs.String("scratch-dsn", "", "explicit scratch DB DSN for --diff; if omitted, peng creates and drops a temporary scratch DB on the same server (requires CREATEDB privilege)")
+	dev := fs.Bool("dev", false, "development database: also apply migrations that are not in the migration order file yet")
 	guards := addUpGuardFlags(fs, true)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -69,6 +71,19 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 	return withProvider(ctx, func(p Provider) error {
 		if err := guards.apply(p); err != nil {
 			return err
+		}
+		if !skipInteractive {
+			// Up checks this too; fail before the preview asks.
+			if err := checkUp(ctx, p, *dev); err != nil {
+				return err
+			}
+		}
+		var late []string
+		if *dev {
+			var err error
+			if late, err = lateWarnings(ctx, p); err != nil {
+				return err
+			}
 		}
 		// With nothing pending the preview stops before Up, but --newer
 		// and --checksum-changed are checked by Up: run it, applying
@@ -101,7 +116,8 @@ func runUpTo(ctx context.Context, w io.Writer, r io.Reader, args []string) error
 			}
 		}
 
-		applied, runErr := p.Up(ctx)
+		applied, runErr := up(ctx, p, *dev)
+		guards.warnings = append(guards.warnings, late...)
 		if *asJSON {
 			// The JSON carries the error for the caller; returning it
 			// too makes the process exit 1 when a migration fails.
@@ -338,8 +354,8 @@ func runStatusTo(ctx context.Context, w io.Writer, args []string) error {
 			fmt.Fprintln(w, "No migrations.")
 			return nil
 		}
-		fmt.Fprintln(w, "  status   version          name                            flags")
-		fmt.Fprintln(w, "  ──────   ──────────────   ────────────────────────────   ──────────────")
+		fmt.Fprintln(w, "  status   version              name                            flags")
+		fmt.Fprintln(w, "  ──────   ──────────────────   ────────────────────────────   ──────────────")
 		applied, pending, drifted := 0, 0, 0
 		for _, s := range statuses {
 			marker := "•"
@@ -358,7 +374,10 @@ func runStatusTo(ctx context.Context, w io.Writer, args []string) error {
 				flags = "⊘ out_of_order"
 				drifted++
 			}
-			fmt.Fprintf(w, "  %s        %-14s   %-30s   %s\n", marker, s.Migration.Version, s.Migration.Name, flags)
+			if s.Unordered {
+				flags = strings.TrimSpace(flags + " ◌ not in the order file")
+			}
+			fmt.Fprintf(w, "  %s        %-18s   %-30s   %s\n", marker, s.Migration.Version, s.Migration.Name, flags)
 		}
 		fmt.Fprintf(w, "\n%d migration(s) — %d applied, %d pending", len(statuses), applied, pending)
 		if drifted > 0 {
@@ -377,11 +396,17 @@ func runRedo(ctx context.Context, args []string) error {
 func runRedoTo(ctx context.Context, w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("redo", flag.ContinueOnError)
 	fs.SetOutput(w)
+	dev := fs.Bool("dev", false, "development database: also apply migrations that are not in the migration order file yet")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
 	return withProvider(ctx, func(p Provider) error {
+		// Up refuses a database or directory that does not match the order
+		// file; find out before reverting.
+		if err := checkUp(ctx, p, *dev); err != nil {
+			return fmt.Errorf("redo: %w", err)
+		}
 		reverted, err := p.Down(ctx)
 		if err != nil {
 			return fmt.Errorf("revert step of redo: %w", err)
@@ -392,7 +417,7 @@ func runRedoTo(ctx context.Context, w io.Writer, args []string) error {
 		}
 		fmt.Fprintf(w, "  ↩  Reverted %s_%s\n", reverted.Version, reverted.Name)
 
-		applied, err := p.Up(ctx)
+		applied, err := up(ctx, p, *dev)
 		if err != nil {
 			return fmt.Errorf("reapply step of redo: %w", err)
 		}

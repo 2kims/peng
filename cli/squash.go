@@ -201,6 +201,9 @@ func runSquashMarkAppliedTo(ctx context.Context, w io.Writer, r io.Reader, args 
 		return err
 	}
 	cfg.applyDefaults()
+	if err := refuseOrderFile("squash", cfg.MigrationsDir); err != nil {
+		return err
+	}
 	migs, err := peng.CollectMigrations(cfg.MigrationsDir)
 	if err != nil {
 		return err
@@ -273,6 +276,9 @@ func withSquashContext(ctx context.Context, fn func(*fileConfig, Provider, squas
 		return err
 	}
 	cfg.applyDefaults()
+	if err := refuseOrderFile("squash", cfg.MigrationsDir); err != nil {
+		return err
+	}
 	p, err := openProvider(ctx, cfg)
 	if err != nil {
 		return err

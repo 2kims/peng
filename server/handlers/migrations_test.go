@@ -12,6 +12,7 @@ import (
 
 	"github.com/2kims/peng"
 	"github.com/2kims/peng/eventbus"
+	"github.com/2kims/peng/internal/order"
 	"github.com/2kims/peng/server"
 )
 
@@ -288,5 +289,29 @@ func TestHeadAndDrift(t *testing.T) {
 	report := res.Body.(peng.DriftReport)
 	if len(report.Issues) != 1 {
 		t.Errorf("issues: %d", len(report.Issues))
+	}
+}
+
+// A migration in the order file is read-only whether or not this database
+// has applied it: a shared one may have.
+func TestOrderedMigrationIsReadOnly(t *testing.T) {
+	dir := t.TempDir()
+	m, err := peng.CreateMigration(dir, "x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(order.Path(dir), []byte(order.Format([]order.Entry{order.EntryFor(m)})), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mux := newTestMux(t, &Deps{MigrationsDir: dir, Bus: eventbus.New(), Provider: &fakeProvider{}})
+	patch := []byte(`{"up_sql":"SELECT 1;"}`)
+	if res := mux.Dispatch(context.Background(), "PUT", "/migrations/"+m.Version, nil, nil, patch); res.Status != 409 {
+		t.Errorf("PUT status: %d, body: %+v", res.Status, res.Body)
+	}
+	if res := mux.Dispatch(context.Background(), "DELETE", "/migrations/"+m.Version, nil, nil, nil); res.Status != 409 {
+		t.Errorf("DELETE status: %d, body: %+v", res.Status, res.Body)
+	}
+	if _, err := os.Stat(m.UpPath); err != nil {
+		t.Errorf("file was removed: %v", err)
 	}
 }

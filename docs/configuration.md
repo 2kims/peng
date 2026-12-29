@@ -24,6 +24,7 @@ generic `DATABASE_URL` — see "Env expansion" below.
 | `database_url` | yes (after env expansion) | — |
 | `migrations_dir` | no | `.peng/migrations` |
 | `seeds_dir` | no | `.peng/seeds` |
+| `require_order` | no | `false`. When `true`, a missing [order file](migrations.md#the-order-file) is an error; set by `peng order init` |
 
 ### Env expansion
 

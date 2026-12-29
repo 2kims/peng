@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/2kims/peng"
+	"github.com/2kims/peng/internal/order"
 )
 
 // SchemaApply recreates a snapshot's schema (from SchemaDump) in the
@@ -53,9 +54,9 @@ func (p *Provider) SchemaApply(ctx context.Context, snap *peng.Snapshot) error {
 			return fmt.Errorf("peng/sqlite: refusing to apply snapshot to %s: the database already has a schema (tables, indexes, views or triggers); apply it to a new database", p.path)
 		}
 
-		all, err := peng.CollectMigrations(p.cfg.MigrationsDir)
+		inSnapshot, err := snapshotMigrations(p.cfg, snap.HeadVersion)
 		if err != nil {
-			return err
+			return fmt.Errorf("peng/sqlite: %w", err)
 		}
 
 		conn, err := db.Conn(ctx)
@@ -70,10 +71,7 @@ func (p *Provider) SchemaApply(ctx context.Context, snap *peng.Snapshot) error {
 				}
 			}
 			backfilled := 0
-			for _, m := range all {
-				if m.Version > snap.HeadVersion {
-					continue
-				}
+			for _, m := range inSnapshot {
 				if err := p.store.InsertMigration(ctx, tx, m.Version, m.Name, 0, ""); err != nil {
 					return fmt.Errorf("backfill bookkeeping for %s_%s: %w", m.Version, m.Name, err)
 				}
@@ -86,4 +84,24 @@ func (p *Provider) SchemaApply(ctx context.Context, snap *peng.Snapshot) error {
 			return nil
 		})
 	})
+}
+
+// snapshotMigrations returns the migrations a snapshot with the given
+// head contains: those up to it in the migration order file or, without
+// one, those with a version up to it.
+func snapshotMigrations(cfg peng.Config, head string) ([]peng.Migration, error) {
+	set, err := order.Load(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if set.HasFile {
+		return set.ThroughHead(head)
+	}
+	var out []peng.Migration
+	for _, m := range set.Migrations {
+		if m.Version <= head {
+			out = append(out, m)
+		}
+	}
+	return out, nil
 }

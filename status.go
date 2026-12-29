@@ -47,10 +47,16 @@ type MigrationStatus struct {
 	// version is older than the current head (the largest applied
 	// version). Indicates a rebase or branch-merge-out-of-order
 	// situation.
+	//
+	// With a migration order file: the migration is pending although one
+	// after it in the file is applied.
 	OutOfOrder bool
+	// Unordered is true when the project has a migration order file and
+	// this migration is not in it yet.
+	Unordered bool
 }
 
-// DriftKind discriminates the three drift conditions peng detects.
+// DriftKind discriminates the drift conditions peng detects.
 type DriftKind int
 
 const (
@@ -61,8 +67,12 @@ const (
 	// matching .up.sql on disk.
 	DriftOrphaned
 	// DriftOutOfOrder: a pending migration's version is older than
-	// the current head.
+	// the current head or, with a migration order file, a migration
+	// after it in the file is applied.
 	DriftOutOfOrder
+	// DriftOrderMismatch: a line of the migration order file has no
+	// files, or its .up.sql changed since the line was added.
+	DriftOrderMismatch
 )
 
 // String returns the snake_case name of the drift kind, suitable for
@@ -75,6 +85,8 @@ func (k DriftKind) String() string {
 		return "orphaned"
 	case DriftOutOfOrder:
 		return "out_of_order"
+	case DriftOrderMismatch:
+		return "order_mismatch"
 	default:
 		return "unknown"
 	}

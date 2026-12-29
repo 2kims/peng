@@ -1,7 +1,8 @@
 # Migration order: design (WIP)
 
-> **Status:** design agreed 2026-12-28. Step 1 of the build plan is
-> implemented; the rest is not. Command and flag names are provisional.
+> **Status:** design agreed 2026-12-28. Steps 1 and 2 of the build
+> plan are implemented; the rest is not. Names in later steps are
+> provisional.
 
 ## Problem
 
@@ -191,6 +192,7 @@ belong in one migration, which runs in one transaction.
 | `squash` | Archives files, writes a baseline | Also replaces the order file with the baseline's line |
 | `adopt` | Imports or writes a baseline | Run it before `order init` |
 | `peng-lint` replay | Version, then name | File order, then unordered ones |
+| sqlc schema (`peng generate`) | A `*.up.sql` glob, read in version order | The files listed in file order, then unordered ones |
 | MCP, `peng serve`, TUI | Use the version order | Use the shared ordering code |
 
 `peng_migrations` does not change. The file holds the order, so the
@@ -234,15 +236,19 @@ each shared database up to date first.
 1. Random digits in versions from `peng create`. **Done.**
 2. Order file parsing, `order init`, and the new rules for `up`, `down`,
    `status`, `drift` and snapshots, in Go for both dialects, with corpus
-   scenarios.
+   scenarios. **Done**, except the corpus scenarios, which move to step 4
+   because the corpus runs both engines. `squash` and `adopt` refuse a
+   project with an order file until step 5.
 3. `order verify` and `order append` (with `--dry-run`), SQLite then Postgres, with a GitHub
    Action.
 4. The Rust engine and in-memory sources.
-5. `squash`, `peng-lint`, MCP, server and TUI.
+5. `squash`, `adopt`, `peng-lint` and the sqlc schema. (MCP, the server and
+   the TUI already use the shared order.)
 6. The shared-tables comment.
 
 Until step 4 ships, the Rust engine would ignore an order file and use
-version order. Steps 2 to 5 should therefore ship in one release.
+version order, and nothing adds lines. Steps 2 to 5 should therefore ship
+in one release.
 
 ## Decisions (2026-12-28)
 
