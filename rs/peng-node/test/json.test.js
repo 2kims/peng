@@ -272,6 +272,24 @@ test('the shim adopts migrations from --stdin as peng-migrate does', async t => 
   assert.deepEqual(out.adopted, [])
   assert.equal(fs.existsSync(fresh), false)
 
+  // As peng-migrate: adopt refuses an order on stdin as it does an order
+  // file, rather than dropping it and going by version order.
+  const ordered = path.join(base, 'ordered')
+  assert.equal((await shim(['up', '--dsn', ordered, '--stdin'], '[]')).code, 0)
+  for (const order of ['', `1_a sha256:${'0'.repeat(64)}\n`]) {
+    const o = await shim(['adopt', '--dsn', ordered, '--stdin', '--through', '1'], JSON.stringify({ migrations: migs, order }))
+    assert.equal(o.code, 2, o.stdout + o.stderr)
+    const e = JSON.parse(o.stdout)
+    assert.equal(e.error.category, 'usage')
+    assert.ok(e.error.message.includes('a migration order file is not supported yet'), e.error.message)
+    assert.deepEqual(e.adopted, [])
+  }
+  const bad = await shim(['adopt', '--dsn', ordered, '--stdin', '--through', '1'], JSON.stringify({ migrations: migs, order: 'x\n' }))
+  assert.equal(bad.code, 1, bad.stdout)
+  assert.equal(JSON.parse(bad.stdout).error.category, 'migration_order')
+  const after = JSON.parse((await shim(['status', '--dsn', ordered, '--dir', dir])).stdout)
+  assert.deepEqual(after.migrations.map(m => m.applied), [false, false], JSON.stringify(after))
+
   // As peng-migrate: a bad command line is a usage error, checked before
   // stdin is read, so bad stdin does not change it.
   for (const [args, want] of [

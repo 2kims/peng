@@ -113,8 +113,9 @@ function parseFlags (command, args) {
   return flags
 }
 
-// As peng-migrate's --stdin: one JSON array of { version, name, up or
-// up_b64, down or down_b64 } on stdin, with the same messages; any problem
+// As peng-migrate's --stdin: a JSON array of { version, name, up or
+// up_b64, down or down_b64 } on stdin, or an object with that array as
+// "migrations" and an "order", with the same messages; any problem
 // fails the operation (migrations_dir, exit 1) before the database is
 // opened.
 class StdinError extends Error {}

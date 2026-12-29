@@ -199,7 +199,8 @@ peng-migrate adopt --dsn sqlite:app.db --dir migrations --from-user-version
 peng-migrate up    --dsn sqlite:app.db --dir migrations
 ```
 
-Both take `--stdin` in place of `--dir`; pipe the same array to each.
+Both take `--stdin` in place of `--dir`; pipe the same array to each
+(not an object with an `order`, which `adopt` refuses: see below).
 
 ```js
 await peng.adopt({ dsn, migrations: bundledMigrations, fromUserVersion: true })

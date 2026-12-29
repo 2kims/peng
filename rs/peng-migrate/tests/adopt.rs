@@ -6,7 +6,7 @@ mod support;
 
 use std::path::Path;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use support::{Output, assert_usage, run, run_in, run_with_stdin};
 
 /// A case root with migrations `0001_a..0003_c` under `m/`.
@@ -337,4 +337,45 @@ fn adopt_with_bad_stdin_fails_and_leaves_the_database_alone() {
     let before = std::fs::read(r.join("db/app.db")).unwrap();
     bad(r);
     assert_eq!(std::fs::read(r.join("db/app.db")).unwrap(), before);
+}
+
+#[test]
+fn adopt_from_stdin_refuses_an_order_as_it_does_an_order_file() {
+    // Adopt does not support a migration order yet: an
+    // order on stdin is refused as an order file in --dir is, never
+    // dropped so that adopt goes by version order.
+    let list: Value = serde_json::from_slice(&fixture_json()).unwrap();
+    let line = format!("0001_a sha256:{}\n", "0".repeat(64));
+    for order in ["", line.as_str()] {
+        let input = serde_json::to_vec(&json!({"migrations": list, "order": order})).unwrap();
+        for how in [&["--from-user-version"][..], &["--through", "0002"]] {
+            let root = fixture();
+            let r = root.path();
+            built(r);
+            let before = std::fs::read(r.join("db/app.db")).unwrap();
+            let out = piped(r, "adopt", how, &input);
+            assert_eq!(out.exit, 2, "{order:?} {how:?}: {}", out.stdout);
+            assert_eq!(out.json["error"]["category"], "usage", "{}", out.stdout);
+            let msg = out.json["error"]["message"].as_str().unwrap();
+            assert!(
+                msg.contains("a migration order file is not supported yet"),
+                "{msg}"
+            );
+            assert_eq!(out.json["adopted"], json!([]), "{}", out.stdout);
+            assert_eq!(std::fs::read(r.join("db/app.db")).unwrap(), before);
+        }
+    }
+    // A malformed order fails as the order, before adopt looks at it.
+    let root = fixture();
+    let r = root.path();
+    built(r);
+    let input = serde_json::to_vec(&json!({"migrations": list, "order": "x\n"})).unwrap();
+    let out = piped(r, "adopt", &["--through", "0002"], &input);
+    assert_eq!(out.exit, 1, "{}", out.stdout);
+    assert_eq!(
+        out.json["error"]["category"], "migration_order",
+        "{}",
+        out.stdout
+    );
+    assert_eq!(out.json["adopted"], json!([]), "{}", out.stdout);
 }
