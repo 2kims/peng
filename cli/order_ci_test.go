@@ -258,6 +258,7 @@ func TestOrderVerify_CommitOrder(t *testing.T) {
 // before them is still added.
 func TestOrderAppend_BrokenFiles(t *testing.T) {
 	for name, tc := range map[string]struct{ version, err string }{
+		"mispaired down": {"1001", "1001_broken is missing its .down.sql"},
 		"missing down":   {"1001", "1001_broken is missing its .down.sql"},
 		"shared version": {"1000", "1000_broken has the same version as 1000_tags"},
 	} {
@@ -266,6 +267,11 @@ func TestOrderAppend_BrokenFiles(t *testing.T) {
 			writeSQLiteMigration(t, migDir, "1000", "tags", addTags)
 			commitProject(t, root, "tags")
 			writeSQLiteMigration(t, migDir, tc.version, "broken", "CREATE TABLE broken (id INTEGER);\n")
+			if name == "mispaired down" {
+				if err := os.Rename(filepath.Join(migDir, "1001_broken.down.sql"), filepath.Join(migDir, "1001_brokn.down.sql")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if name == "missing down" {
 				if err := os.Remove(filepath.Join(migDir, "1001_broken.down.sql")); err != nil {
 					t.Fatal(err)
@@ -286,6 +292,19 @@ func TestOrderAppend_BrokenFiles(t *testing.T) {
 				commitProjectIfChanged(t, root)
 			}
 		})
+	}
+}
+
+func TestOrderAppend_DownWithoutUp(t *testing.T) {
+	root, migDir := gitOrderProject(t)
+	writeSQLiteMigration(t, migDir, "1000", "tags", addTags)
+	if err := os.WriteFile(filepath.Join(migDir, "1001_x.down.sql"), []byte("SELECT 1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitProject(t, root, "tags")
+	out, err := runOrderCmd("append")
+	if err == nil || !strings.HasSuffix(err.Error(), "1001_x is missing its .up.sql file") || !strings.Contains(out, "Added 1000_tags") {
+		t.Fatalf("append: %v\n%s", err, out)
 	}
 }
 

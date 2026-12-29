@@ -255,6 +255,27 @@ func TestPlanBranch_Changes(t *testing.T) {
 	}
 }
 
+// The branch was squash-merged, and its migrations wait on main: they keep
+// main's place, although the branch's own commits still add them.
+func TestPlanBranch_SquashedAndWaiting(t *testing.T) {
+	g := newGitRepo(t)
+	g.order()
+	g.commit()
+	g.git("checkout", "-q", "-b", "feature")
+	g.commit("1000_a")
+	g.git("checkout", "-q", "main")
+	g.git("merge", "-q", "--squash", "feature")
+	g.git("commit", "-q", "-m", "squash")
+	g.commit("1001_b")
+	g.git("checkout", "-q", "feature")
+	g.commit("1002_c")
+	p, err := PlanBranch(context.Background(), g.dir, "main")
+	if err != nil || p.Rebased != nil {
+		t.Fatalf("plan = %+v, %v", p, err)
+	}
+	wantIDs(t, p.Pending, "1000_a", "1001_b", "1002_c")
+}
+
 // The branch was squash-merged and ordered; it still has its own copy.
 func TestPlanBranch_AlreadyMerged(t *testing.T) {
 	ctx := context.Background()
@@ -415,6 +436,20 @@ func TestPlanBranch_Rebased(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantIDs(t, after.Pending, entryIDs(p.Rebased)...)
+
+	// Deleting a waiting migration and adding it again moves it.
+	g.git("checkout", "-q", "-b", "readd")
+	g.commit("1010_h")
+	g.remove("0900_waiting")
+	g.commit()
+	g.commit("0900_waiting")
+	if p, err = PlanBranch(ctx, g.dir, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(p.Rebased); n == 0 || p.Rebased[n-1].ID() != "0900_waiting" || p.Pending[0].ID() != "0900_waiting" {
+		t.Fatalf("pending = %v, rebased = %v", entryIDs(p.Pending), entryIDs(p.Rebased))
+	}
+	g.git("checkout", "-q", "main")
 
 	// The usual case has only one order.
 	g.git("checkout", "-q", "-b", "usual")

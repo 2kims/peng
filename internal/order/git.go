@@ -37,7 +37,28 @@ type Plan struct {
 // CutBroken shortens Pending to the migrations before the first whose
 // files cannot be used, and returns what is wrong with that one. Without
 // it, one such migration fails the replay of all.
+//
+// A .down.sql without an .up.sql is not a migration and has no place: it
+// is left out of the replay and reported when nothing else is wrong.
 func (p *Plan) CutBroken() error {
+	inFile := map[string]bool{}
+	for _, e := range p.Lines {
+		inFile[e.ID()] = true
+	}
+	var orphans []string
+	for name := range p.Files {
+		id, ok := strings.CutSuffix(name, ".down.sql")
+		if !ok || inFile[id] || !upFilePattern.MatchString(id+".up.sql") {
+			continue
+		}
+		if _, ok := p.Files[id+".up.sql"]; !ok {
+			orphans = append(orphans, id)
+		}
+	}
+	sort.Strings(orphans)
+	for _, id := range orphans {
+		delete(p.Files, id+".down.sql")
+	}
 	byVersion := map[string]string{}
 	for _, e := range p.Lines {
 		byVersion[e.Version] = e.ID()
@@ -59,6 +80,9 @@ func (p *Plan) CutBroken() error {
 		}
 		byVersion[e.Version] = e.ID()
 	}
+	if len(orphans) > 0 {
+		return fmt.Errorf("migration %s is missing its .up.sql file", orphans[0])
+	}
 	return nil
 }
 
@@ -70,7 +94,7 @@ type repo struct{ dir string }
 func (r repo) git(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.dir
-	cmd.Env = append(gitEnv(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS=0")
+	cmd.Env = append(gitEnv(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0")
 	cmd.Stdin = stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -453,13 +477,29 @@ func PlanBranch(ctx context.Context, dir, base string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	rebased := append([]Entry{}, added...)
+	// One waiting on base that the branch deleted and added again moves
+	// too; one that base got from this branch by a squash does not.
+	var stay, moved []Entry
+	var atFork map[string][]byte
+	for _, e := range waiting {
+		if place[e.ID()] != 0 && atFork == nil {
+			if atFork, err = r.files(ctx, fork); err != nil {
+				return nil, err
+			}
+		}
+		if _, ok := atFork[e.ID()+".up.sql"]; ok && place[e.ID()] != 0 {
+			moved = append(moved, e)
+		} else {
+			stay = append(stay, e)
+		}
+	}
+	rebased := append(moved, added...)
 	sort.SliceStable(rebased, func(i, j int) bool {
 		a, b := place[rebased[i].ID()], place[rebased[j].ID()]
 		return a != 0 && (b == 0 || a < b)
 	})
-	if !slices.Equal(rebased, added) {
-		p.Rebased = append(waiting[:len(waiting):len(waiting)], rebased...)
+	if rebased = append(stay, rebased...); !slices.Equal(rebased, p.Pending) {
+		p.Rebased = rebased
 	}
 	return p, nil
 }

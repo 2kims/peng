@@ -65,7 +65,7 @@ func runOrderVerifyTo(ctx context.Context, w io.Writer, args []string) error {
 		rebased := *plan
 		rebased.Pending = plan.Rebased
 		if n, err := replayPlan(ctx, cfg, &rebased, *scratch); err != nil {
-			if e, ok := failedMigration(&rebased, n, err); ok {
+			if e, ok := failedMigration(&rebased, n, err); ok && !roleExists(err) {
 				return fmt.Errorf("order verify: this branch's migrations work in version order but not in the order of its commits, which a rebase merge would use; commit them in version order: %s: %w", e.ID(), err)
 			}
 			return fmt.Errorf("order verify: %w", err)
@@ -242,14 +242,19 @@ func replayPlan(ctx context.Context, cfg *fileConfig, plan *order.Plan, scratchD
 	}
 	if err != nil {
 		text := strings.ReplaceAll(err.Error(), migDir, cfg.MigrationsDir)
-		// Routine, unlike the message, is not translated.
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "42710" && pgErr.Routine == "CreateRole" {
+		if roleExists(err) {
 			text += roleHint
 		}
 		err = &replayError{text: text, err: err}
 	}
 	return n, err
+}
+
+// roleExists reports whether err is a CREATE ROLE of a role that exists.
+func roleExists(err error) bool {
+	var pgErr *pgconn.PgError
+	// Routine, unlike the message, is not translated.
+	return errors.As(err, &pgErr) && pgErr.Code == "42710" && pgErr.Routine == "CreateRole"
 }
 
 const roleHint = `
