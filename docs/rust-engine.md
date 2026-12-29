@@ -80,8 +80,8 @@ peng-migrate status --dsn sqlite:app.db --dir migrations
 peng-migrate up --dsn sqlite:app.db --stdin < migrations.json
 ```
 
-`--stdin` replaces `--dir` for `up`, `down`, `status` and `drift`: it
-reads JSON from standard input, an array of the same shape as peng-node's
+`--stdin` replaces `--dir` for `up`, `down`, `adopt`, `status` and
+`drift`: it reads JSON from standard input, an array of the same shape as peng-node's
 `MigrationInput[]` (or an object that adds the migration order, see below), so an app that packs its migrations into an archive
 (Electron's asar) can pipe them to the process instead of shipping the
 folder loose:
@@ -199,6 +199,10 @@ peng-migrate adopt --dsn sqlite:app.db --dir migrations --from-user-version
 peng-migrate up    --dsn sqlite:app.db --dir migrations
 ```
 
+Both take `--stdin` in place of `--dir`; pipe the same array to each.
+An object with an `order` is not for a project that still adopts: see
+below.
+
 ```js
 await peng.adopt({ dsn, migrations: bundledMigrations, fromUserVersion: true })
 await peng.up({ dsn, migrations: bundledMigrations })
@@ -218,7 +222,11 @@ when peng already manages the database, or when N is 0, so the pair can run
 on every start, and a crash between them is safe to retry. Contract section
 5.11 has the details.
 
-`adopt` does not support a migration order file yet and refuses one. Do not
+`adopt` does not support a migration order file yet and refuses one
+whenever it has something to adopt. It does not get that far on a missing
+or empty database, one peng already manages, or one with `user_version` 0
+under `--from-user-version`: those succeed with the order, so a test on a
+fresh install does not show the refusal. Do not
 leave `order` out just to get past that: `adopt` then goes by version order,
 and a later `up` with the order file may refuse the database. Until it is
 supported, an app that still has databases to adopt should not start an

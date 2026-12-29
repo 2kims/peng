@@ -14,7 +14,7 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 <engine> up            --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--out-of-order error|warn] [--lock-timeout-ms N] [--progress]
                        [--require-dir] [--newer error|warn] [--checksum-changed error|warn] [--atomic] [--dev] [--require-order]
 <engine> down          --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--lock-timeout-ms N] [--require-order]
-<engine> adopt         --dsn <dsn> --dir <path> [--base-dir <p>] (--from-user-version | --through <version>) [--lock-timeout-ms N]
+<engine> adopt         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] (--from-user-version | --through <version>) [--lock-timeout-ms N]
 <engine> status        --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--require-dir] [--require-order]
 <engine> drift         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--exit-code] [--require-order]
 <engine> validate      --label <label> --file <path>
@@ -53,12 +53,16 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   stand in for `"up"` / `"down"`, exactly one of each pair. Other keys
   are refused. Instead of the array, an object `{"migrations": [...],
   "order": "..."}` also gives the content of the migration order file
-  (5.12); `order` may be absent. Input that cannot be read, is not UTF-8 JSON or has
+  (5.12); `order` may be absent. `adopt` does not support an order yet
+  and refuses one only when it gets that far (5.11 step 6). Input that cannot be read, is not UTF-8 JSON or has
   another shape fails the operation with category `migrations_dir` (as a
   directory that cannot be read), without `path`, exit 1. It is read
   before the database is opened, so nothing is created; `up` still
-  carries `applied: []` and `down` `reverted: null`. Those messages are
-  informational. The list then goes through the in-memory source rules
+  carries `applied: []`, `down` `reverted: null` and `adopt`
+  `adopted: []`. Those messages are informational. For `adopt` the read
+  comes before the steps of 5.11, so bad input fails even when the
+  database file is missing, and good input is read to its end even when
+  there is nothing to adopt. The list then goes through the in-memory source rules
   of 5.2: ids are checked in the order given (the same error as
   peng-node), then pairing, order and checksums are those of a directory
   holding the same bytes. Labels (`file` in `empty_migration`,
@@ -457,8 +461,13 @@ project versioned with counters (`--from-user-version`: migrations `1`, `2`,
 5. `--from-user-version` only: N is `PRAGMA main.user_version`. A negative
    user_version fails. N = 0: success, `adopted: []`, nothing written (not
    even the bookkeeping tables).
-6. Collect the migrations (5.2; collection errors are reported as for up).
-   The target version is:
+6. If the migrations come with an order (5.12: an order file in the
+   directory, or `order` on stdin, even empty), refuse it: adopt does not
+   support an order yet. An order that cannot be read or parsed fails as
+   it would for up (category `migration_order`, exit 1) instead. So an
+   order changes nothing when steps 1, 4 or 5 already ended adopt.
+   Otherwise collect the migrations (5.2; collection errors are reported
+   as for up). The target version is:
    - `--through`: the given version, which must be exactly the version of
      one of the migrations (byte for byte: `0084` is not `84`). There are no
      other checks on the versions: any naming works. `0` is a version like
@@ -482,8 +491,9 @@ messages (both engines produce them byte for byte, though usage messages
 are not compared by the corpus):
 
 - `peng/sqlite: adopt: through "<v>" is not a migration version (one or more ASCII digits)` (step 0; the library and Node API only, `<v>` as given, unescaped)
+- `peng/sqlite: adopt: PRAGMA user_version is <n>; adopt needs a version of 0 or more` (`--from-user-version`)
+- ``peng/sqlite: adopt: a migration order file is not supported yet; adopt the database before running `peng order init` `` (step 6, both options, also for an `order` on stdin)
 - `peng/sqlite: adopt: no migration has version <v>` (`--through`)
-- `peng/sqlite: adopt: PRAGMA user_version is <n>; adopt needs a version of 0 or more`
 - `peng/sqlite: adopt: migration <v>_<n> has version <v>, which does not fit in a 32-bit signed integer; adopt needs counter versions 1, 2, 3, …` (the first such migration in version order, unless a counter of N or more comes before it: see step 6)
 - `peng/sqlite: adopt: migrations <v>_<a> and <w>_<b> are out of numeric order: up applies them in byte order (<v> sorts before <w>), so counter versions must be zero-padded to one width` (the first adjacent pair in version order whose integer decreases, among the versions read in step 6; for example `10` and `2` among unpadded counters 1..12, or `0003` and `2`). Checked in the same pass as the previous one, migration by migration in version order
 - `peng/sqlite: adopt: version <N> is beyond the highest migration, <v>_<n>`, or `… beyond the highest migration: there are no migrations`
@@ -491,8 +501,8 @@ are not compared by the corpus):
 - `peng/sqlite: adopt: migrations <v>_<a> and <w>_<b> are both version <k>; adopt needs one migration per counter value` (for example `0002` and `2`)
 - `peng/sqlite: adopt: no migration has version <k>; adopt needs migrations 1 to <N> without gaps` (the smallest missing k)
 
-The messages from `PRAGMA user_version is …` on apply to
-`--from-user-version` only.
+The messages from `… does not fit in a 32-bit signed integer …` on apply
+to `--from-user-version` only.
 Versions are compared as integers only there: up still orders them
 byte-wise (5.2), which is why the counter shortcut refuses a set whose byte
 order is not its numeric order. Mixed widths that sort correctly (`0002`,

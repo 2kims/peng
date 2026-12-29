@@ -67,6 +67,49 @@ test('adopt through a timestamp version, then up applies the rest', { skip: !Dat
   assert.deepEqual(versions(ok(await peng.up({ dsn, migrations: stamped })).applied), ['20260103120000'])
 })
 
+test('adopt refuses an order only when it has something to adopt', { skip: !DatabaseSync && 'no node:sqlite' }, async t => {
+  const root = tmpdir(t)
+  const line = `0001_m sha256:${'0'.repeat(64)}\n`
+  // The no-op steps come first: there an order, even a malformed one, is
+  // not looked at.
+  const missing = path.join(root, 'missing', 'app.db')
+  for (const order of ['', line, 'x\n']) {
+    for (const how of [{ fromUserVersion: true }, { through: '0002' }]) {
+      const r = ok(await peng.adopt({ dsn: `sqlite:${missing}`, migrations, order, ...how }))
+      assert.deepEqual(r.adopted, [])
+    }
+  }
+  assert.equal(fs.existsSync(path.dirname(missing)), false)
+  const empty = path.join(root, 'empty.db')
+  fs.writeFileSync(empty, '')
+  assert.deepEqual(ok(await peng.adopt({ dsn: `sqlite:${empty}`, migrations, order: 'x\n', through: '0002' })).adopted, [])
+  const zero = path.join(root, 'zero.db')
+  let db = new DatabaseSync(zero)
+  db.exec('CREATE TABLE t0001 (id INTEGER PRIMARY KEY);')
+  db.close()
+  assert.deepEqual(ok(await peng.adopt({ dsn: `sqlite:${zero}`, migrations, order: 'x\n', fromUserVersion: true })).adopted, [])
+  const managed = path.join(root, 'managed.db')
+  ok(await peng.up({ dsn: `sqlite:${managed}`, migrations }))
+  assert.deepEqual(ok(await peng.adopt({ dsn: `sqlite:${managed}`, migrations, order: 'x\n', through: '0002' })).adopted, [])
+
+  // A database with something to adopt: refused, and left as it was.
+  const built = path.join(root, 'built.db')
+  db = new DatabaseSync(built)
+  db.exec('CREATE TABLE t0001 (id INTEGER PRIMARY KEY); CREATE TABLE t0002 (id INTEGER PRIMARY KEY); PRAGMA user_version = 2;')
+  db.close()
+  const before = fs.readFileSync(built)
+  for (const how of [{ fromUserVersion: true }, { through: '0002' }]) {
+    for (const order of ['', line]) {
+      const r = failed(await peng.adopt({ dsn: `sqlite:${built}`, migrations, order, ...how }), 'usage')
+      assert.equal(r.error.message, 'peng/sqlite: adopt: a migration order file is not supported yet; adopt the database before running `peng order init`')
+      assert.deepEqual(r.adopted, [])
+    }
+    const r = failed(await peng.adopt({ dsn: `sqlite:${built}`, migrations, order: 'x\n', ...how }), 'migration_order')
+    assert.deepEqual(r.adopted, [])
+  }
+  assert.deepEqual(fs.readFileSync(built), before)
+})
+
 test('adopt misuse rejects with a TypeError', async t => {
   const dsn = `sqlite:${path.join(tmpdir(t), 'app.db')}`
   for (const extra of [

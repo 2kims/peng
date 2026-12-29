@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Conformance shim (coordinator-owned, frozen in R-0): implements the CLI
+// Conformance shim (first written in R-0): implements the CLI
 // contract of docs/rust-compat-contract.md (sections 1, 2 and 7) on top of
 // the napi add-on, so every suite that drives `peng-migrate` can drive the
 // add-on too (plan C6). The add-on is loaded from $PENG_NODE_ADDON (a
@@ -29,7 +29,7 @@ function fail (command, message, code) {
 const COMMANDS = {
   up: ['dsn', 'dir', 'stdin', 'base-dir', 'out-of-order', 'lock-timeout-ms', 'require-dir', 'newer', 'checksum-changed', 'atomic', 'dev', 'require-order'],
   down: ['dsn', 'dir', 'stdin', 'base-dir', 'lock-timeout-ms', 'require-order'],
-  adopt: ['dsn', 'dir', 'base-dir', 'from-user-version', 'through', 'lock-timeout-ms'],
+  adopt: ['dsn', 'dir', 'stdin', 'base-dir', 'from-user-version', 'through', 'lock-timeout-ms'],
   status: ['dsn', 'dir', 'stdin', 'base-dir', 'require-dir', 'require-order'],
   drift: ['dsn', 'dir', 'stdin', 'base-dir', 'exit-code', 'require-order'],
   validate: ['label', 'file'],
@@ -76,27 +76,46 @@ function parseFlags (command, args) {
   if ('dir' in flags && 'stdin' in flags) {
     fail(command, 'flags --dir and --stdin are exclusive: give exactly one', 2)
   }
+  // As peng-migrate (contract 1): an empty --dir or --file is missing too;
+  // an empty --dsn reaches the engine (dsn_invalid) and an empty --label
+  // is a label.
   for (const r of REQUIRED[command]) {
     if (r === 'dir' && 'stdin' in flags) continue
-    if (r === 'dir' && !(r in flags) && allowed.includes('stdin')) fail(command, 'missing required flag: one of --dir or --stdin', 2)
-    if (!(r in flags)) fail(command, `missing required flag --${r}`, 2)
+    const missing = !(r in flags) || (flags[r] === '' && (r === 'dir' || r === 'file'))
+    if (!missing) continue
+    if (r === 'dir' && allowed.includes('stdin')) fail(command, 'missing required flag: one of --dir or --stdin', 2)
+    fail(command, `missing required flag --${r}`, 2)
   }
   if ('out-of-order' in flags && !['error', 'warn'].includes(flags['out-of-order'])) {
     fail(command, '--out-of-order must be error or warn', 2)
+  }
+  // As peng-migrate: digits that fit a u64, checked after --out-of-order
+  // and before --newer and --checksum-changed, so the same error wins.
+  if ('lock-timeout-ms' in flags && (!/^[0-9]+$/.test(flags['lock-timeout-ms']) || BigInt(flags['lock-timeout-ms']) > 18446744073709551615n)) {
+    fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
   }
   for (const name of ['newer', 'checksum-changed']) {
     if (name in flags && !['error', 'warn'].includes(flags[name])) {
       fail(command, `--${name} must be error or warn, not ${JSON.stringify(flags[name])}`, 2)
     }
   }
-  if ('lock-timeout-ms' in flags && !/^[0-9]+$/.test(flags['lock-timeout-ms'])) {
-    fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
+  if (command === 'adopt') {
+    // As peng-migrate: exactly one of the two; --through is a migration
+    // version (one or more ASCII digits). Checked here, with the other
+    // flags, so a bad command line is a usage error before --stdin is read.
+    const fromUV = 'from-user-version' in flags
+    if (fromUV && 'through' in flags) fail(command, 'adopt: --from-user-version and --through cannot be used together', 2)
+    if (!fromUV && !('through' in flags)) fail(command, 'adopt: give --from-user-version or --through <version>', 2)
+    if (!fromUV && !/^[0-9]+$/.test(flags.through)) {
+      fail(command, `adopt: --through must be a migration version (one or more ASCII digits), not ${JSON.stringify(flags.through)}`, 2)
+    }
   }
   return flags
 }
 
-// As peng-migrate's --stdin: one JSON array of { version, name, up or
-// up_b64, down or down_b64 } on stdin, with the same messages; any problem
+// As peng-migrate's --stdin: a JSON array of { version, name, up or
+// up_b64, down or down_b64 } on stdin, or an object with that array as
+// "migrations" and an "order", with the same messages; any problem
 // fails the operation (migrations_dir, exit 1) before the database is
 // opened.
 class StdinError extends Error {}
@@ -175,11 +194,10 @@ function options (command, flags) {
   if ('dev' in flags) o.dev = true
   if ('require-order' in flags) o.requireOrder = true
   if ('lock-timeout-ms' in flags) {
-    // As peng-migrate: digits that fit a u64. Above 2^53-1 ms (285,000
-    // years) the wait is unbounded either way, so the add-on gets the
-    // largest exact JS integer.
+    // parseFlags checked it fits a u64. Above 2^53-1 ms (285,000 years)
+    // the wait is unbounded either way, so the add-on gets the largest
+    // exact JS integer.
     const ms = BigInt(flags['lock-timeout-ms'])
-    if (ms > 18446744073709551615n) fail(command, '--lock-timeout-ms must be a non-negative integer', 2)
     o.lockTimeoutMs = ms > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(ms)
   }
   return o
@@ -215,6 +233,7 @@ async function main () {
       if (!(e instanceof StdinError)) throw e
       const out = { schema: 1, command, ok: false, error: { category: 'migrations_dir', message: e.message } }
       if (command === 'up') out.applied = []
+      if (command === 'adopt') out.adopted = []
       if (command === 'down') out.reverted = null
       print(out)
       return 1
@@ -224,19 +243,11 @@ async function main () {
     case 'up': result = await addon.up(options(command, flags)); break
     case 'down': result = await addon.down(options(command, flags)); break
     case 'adopt': {
-      // As peng-migrate: exactly one of the two; --through is a migration
-      // version (one or more ASCII digits). Engine refusals are usage (exit 2).
+      // parseFlags checked --from-user-version and --through. Engine
+      // refusals are usage (exit 2).
       const o = options(command, flags)
-      const fromUV = 'from-user-version' in flags
-      if (fromUV && 'through' in flags) fail(command, 'adopt: --from-user-version and --through cannot be used together', 2)
-      if (!fromUV && !('through' in flags)) fail(command, 'adopt: give --from-user-version or --through <version>', 2)
-      if (fromUV) {
-        o.fromUserVersion = true
-      } else {
-        const v = flags.through
-        if (!/^[0-9]+$/.test(v)) fail(command, `adopt: --through must be a migration version (one or more ASCII digits), not ${JSON.stringify(v)}`, 2)
-        o.through = v
-      }
+      if ('from-user-version' in flags) o.fromUserVersion = true
+      else o.through = flags.through
       result = await addon.adopt(o)
       print(result)
       return result.ok ? 0 : (result.error.category === 'usage' ? 2 : 1)

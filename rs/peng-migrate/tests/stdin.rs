@@ -1,5 +1,6 @@
-//! `--stdin`: migrations as one JSON array on standard input (issue #17),
-//! the shape of peng-node's `MigrationInput[]`. Every output goes through
+//! `--stdin`: migrations as JSON on standard input (issues #17 and #26),
+//! an array of the shape of peng-node's `MigrationInput[]`, or an object
+//! that adds the migration order. Every output goes through
 //! `support::run_with_stdin`, which checks it against the JSON Schema.
 
 mod support;
@@ -9,7 +10,16 @@ use std::path::Path;
 use serde_json::{Value, json};
 use support::{Output, assert_usage, run, run_in, run_with_stdin};
 
-const ENGINE_COMMANDS: [&str; 4] = ["up", "down", "status", "drift"];
+const ENGINE_COMMANDS: [&str; 5] = ["up", "down", "adopt", "status", "drift"];
+
+/// The flags `cmd` needs besides its source and DSN: adopt must be told how.
+fn how(cmd: &str) -> &'static [&'static str] {
+    if cmd == "adopt" {
+        &["--from-user-version"]
+    } else {
+        &[]
+    }
+}
 
 fn path_str(p: &Path) -> &str {
     p.to_str().expect("UTF-8 temp path")
@@ -77,6 +87,7 @@ fn dir_and_stdin_are_exclusive_and_one_is_required() {
             vec![cmd, "--dsn", "d", "--stdin="],
             vec![cmd, "--stdin"],
         ] {
+            let args = [&args[..], how(cmd)].concat();
             let root = tempfile::tempdir().unwrap();
             let o = run_with_stdin(&args, root.path(), &[], Some(b"[]"));
             assert_usage(&o, cmd);
@@ -86,7 +97,7 @@ fn dir_and_stdin_are_exclusive_and_one_is_required() {
     }
     // Neither source: the message names both (exit 2).
     for cmd in ENGINE_COMMANDS {
-        let o = run(&[cmd, "--dsn", "d"]);
+        let o = run(&[&[cmd, "--dsn", "d"][..], how(cmd)].concat());
         assert_usage(&o, cmd);
         assert_eq!(
             o.json["error"]["message"],
@@ -188,7 +199,12 @@ fn bad_json_and_wrong_shapes_fail_as_migrations_dir() {
     for cmd in ENGINE_COMMANDS {
         for (input, want) in &cases {
             let root = tempfile::tempdir().unwrap();
-            let o = engine(root.path(), cmd, &["--stdin"], Some(input));
+            let o = engine(
+                root.path(),
+                cmd,
+                &[&["--stdin"][..], how(cmd)].concat(),
+                Some(input),
+            );
             assert_eq!(o.exit, 1, "{cmd} {input:?}: {}", o.stdout);
             let e = &o.json["error"];
             assert_eq!(e["category"], "migrations_dir", "{}", o.stdout);

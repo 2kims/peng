@@ -12,6 +12,11 @@ SQLite can line up.
 
 ### Added
 
+- `peng-migrate adopt --stdin` reads the migrations from standard input, as
+  `up`, `down`, `status` and `drift` already do, so an app that packs its
+  migrations into an archive can run `adopt` then `up` without shipping the
+  folder loose. The Node shim accepts it too
+  ([#26](https://github.com/2kims/peng/issues/26)).
 - **Migration order file** (both engines; see
   [docs/migrations.md](docs/migrations.md#the-order-file)).
   `peng order init` writes `.peng/migrations/order`, and `up`, `down`,

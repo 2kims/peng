@@ -12,6 +12,12 @@ const { promisify } = require('node:util')
 
 const { peng, tmpdir, writeMigrations, ok, failed, simple, versions } = require('./helpers')
 
+// node:sqlite sets user_version for adopt (Node 22.5 and later).
+let DatabaseSync
+try {
+  ({ DatabaseSync } = require('node:sqlite'))
+} catch {}
+
 const SHIM = path.join(__dirname, '..', '..', 'node-shim', 'cli.js')
 
 // Runs the conformance shim on this package; resolves with the exit code
@@ -142,6 +148,49 @@ test('a migration id a directory could not hold is refused before any migration 
   }
 })
 
+test('the shim treats an empty --dir or --file as missing, as peng-migrate does', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  const dirMissing = 'missing required flag: one of --dir or --stdin'
+  for (const [args, want] of [
+    [['up', '--dsn', dsn, '--dir', ''], dirMissing],
+    [['up', '--dsn', dsn, '--dir='], dirMissing],
+    [['down', '--dsn', dsn, '--dir', ''], dirMissing],
+    [['status', '--dsn', dsn, '--dir', ''], dirMissing],
+    [['drift', '--dsn', dsn, '--dir', ''], dirMissing],
+    [['adopt', '--dsn', dsn, '--dir', '', '--from-user-version'], dirMissing],
+    [['validate', '--label', 'l', '--file', ''], 'missing required flag --file'],
+    [['validate', '--label', 'l', '--file='], 'missing required flag --file']
+  ]) {
+    const u = await shim(args)
+    assert.equal(u.code, 2, `${args.join(' ')}: ${u.stdout}`)
+    const out = JSON.parse(u.stdout)
+    assert.equal(out.error.category, 'usage')
+    assert.equal(out.error.message, want)
+  }
+  // Which error wins, as peng-migrate.
+  for (const [args, want] of [
+    [['up', '--dsn', dsn, '--dir', '', '--stdin'], 'flags --dir and --stdin are exclusive: give exactly one'],
+    [['up', '--dir', ''], 'missing required flag --dsn'],
+    [['up', '--dsn', dsn, '--dir', base, '--newer', '', '--lock-timeout-ms', ''], '--lock-timeout-ms must be a non-negative integer']
+  ]) {
+    const u = await shim(args, '{')
+    assert.equal(u.code, 2, `${args.join(' ')}: ${u.stdout}`)
+    assert.equal(JSON.parse(u.stdout).error.message, want)
+  }
+  // Nothing was created: the refusal comes before the engine runs.
+  assert.equal(fs.existsSync(dsn), false)
+  assert.equal(fs.existsSync(dsn + '.peng-lock'), false)
+
+  // An empty --label is a label, and an empty --dsn reaches the engine.
+  const file = path.join(base, 'x.sql')
+  fs.writeFileSync(file, 'SELECT 1;\n')
+  assert.equal((await shim(['validate', '--label', '', '--file', file])).code, 0)
+  const e = await shim(['status', '--dsn', '', '--dir', base])
+  assert.equal(e.code, 1, e.stdout)
+  assert.equal(JSON.parse(e.stdout).error.category, 'dsn_invalid')
+})
+
 test('the shim reports an unreadable validate --file as Go does', async t => {
   const missing = path.join(tmpdir(t), 'missing.sql')
   const r = await shim(['validate', '--label', 'l', '--file', missing])
@@ -172,15 +221,11 @@ test('the shim reads migrations from --stdin as peng-migrate does', async t => {
     assert.equal(JSON.parse(u.stdout).error.category, 'usage')
   }
 
-  for (const cmd of ['up', 'down', 'status', 'drift']) {
-    const u = await shim([cmd, '--dsn', dsn])
+  for (const args of [['up'], ['down'], ['status'], ['drift'], ['adopt', '--from-user-version']]) {
+    const u = await shim([...args, '--dsn', dsn])
     assert.equal(u.code, 2, u.stdout)
     assert.equal(JSON.parse(u.stdout).error.message, 'missing required flag: one of --dir or --stdin')
   }
-  // adopt takes no --stdin, so its message names --dir only, as peng-migrate's.
-  const a = await shim(['adopt', '--dsn', dsn, '--from-user-version'])
-  assert.equal(a.code, 2, a.stdout)
-  assert.equal(JSON.parse(a.stdout).error.message, 'missing required flag --dir')
 
   const fresh = path.join(base, 'fresh', 'db')
   for (const [bad, want] of [
@@ -202,5 +247,83 @@ test('the shim reads migrations from --stdin as peng-migrate does', async t => {
     assert.ok(out.error.message.startsWith(want), out.error.message)
     assert.deepEqual(out.applied, [])
     assert.equal(fs.existsSync(fresh), false)
+  }
+})
+
+test('the shim adopts migrations from --stdin as peng-migrate does', async t => {
+  const base = tmpdir(t)
+  const dsn = path.join(base, 'db')
+  const dir = path.join(base, 'm')
+  const migs = [
+    { version: '1', name: 'a', up: 'CREATE TABLE a (x);\n', down: 'DROP TABLE a;\n' },
+    { version: '2', name: 'b', up: 'CREATE TABLE b (x);\n', down: 'DROP TABLE b;\n' }
+  ]
+  writeMigrations(dir, migs)
+  const input = JSON.stringify(migs)
+  // An existing database with nothing recorded: up with no migrations creates it.
+  assert.equal((await shim(['up', '--dsn', dsn, '--stdin'], '[]')).code, 0)
+
+  const r = await shim(['adopt', '--dsn', dsn, '--stdin', '--through', '1'], input)
+  assert.equal(r.code, 0, r.stdout + r.stderr)
+  assert.deepEqual(JSON.parse(r.stdout).adopted, [{ version: '1', name: 'a' }])
+  const status = JSON.parse((await shim(['status', '--dsn', dsn, '--dir', dir])).stdout)
+  assert.deepEqual(status.migrations.map(m => [m.version, m.applied]), [['1', true], ['2', false]], JSON.stringify(status))
+
+  // Bad input fails the operation before the database is opened.
+  const fresh = path.join(base, 'fresh', 'db')
+  const f = await shim(['adopt', '--dsn', fresh, '--stdin', '--through', '1'], '{')
+  assert.equal(f.code, 1, f.stdout)
+  const out = JSON.parse(f.stdout)
+  assert.equal(out.error.category, 'migrations_dir')
+  assert.deepEqual(out.adopted, [])
+  assert.equal(fs.existsSync(fresh), false)
+
+  // As peng-migrate: adopt refuses an order on stdin as it does an order
+  // file, rather than dropping it and going by version order.
+  // It gets that far only with something to adopt: with user_version 0,
+  // --from-user-version succeeds without looking at the order.
+  const ordered = path.join(base, 'ordered')
+  assert.equal((await shim(['up', '--dsn', ordered, '--stdin'], '[]')).code, 0)
+  const noop = await shim(['adopt', '--dsn', ordered, '--stdin', '--from-user-version'], JSON.stringify({ migrations: migs, order: 'x\n' }))
+  assert.equal(noop.code, 0, noop.stdout + noop.stderr)
+  assert.deepEqual(JSON.parse(noop.stdout).adopted, [])
+  const hows = [['--through', '1']]
+  if (DatabaseSync) {
+    const db = new DatabaseSync(ordered)
+    db.exec('PRAGMA user_version = 1;')
+    db.close()
+    hows.push(['--from-user-version'])
+  }
+  for (const how of hows) {
+    for (const order of ['', `1_a sha256:${'0'.repeat(64)}\n`]) {
+      const o = await shim(['adopt', '--dsn', ordered, '--stdin', ...how], JSON.stringify({ migrations: migs, order }))
+      assert.equal(o.code, 2, o.stdout + o.stderr)
+      const e = JSON.parse(o.stdout)
+      assert.equal(e.error.category, 'usage')
+      assert.ok(e.error.message.includes('a migration order file is not supported yet'), e.error.message)
+      assert.deepEqual(e.adopted, [])
+    }
+    const bad = await shim(['adopt', '--dsn', ordered, '--stdin', ...how], JSON.stringify({ migrations: migs, order: 'x\n' }))
+    assert.equal(bad.code, 1, bad.stdout)
+    assert.equal(JSON.parse(bad.stdout).error.category, 'migration_order')
+    assert.deepEqual(JSON.parse(bad.stdout).adopted, [])
+  }
+  const after = JSON.parse((await shim(['status', '--dsn', ordered, '--dir', dir])).stdout)
+  assert.deepEqual(after.migrations.map(m => m.applied), [false, false], JSON.stringify(after))
+
+  // As peng-migrate: a bad command line is a usage error, checked before
+  // stdin is read, so bad stdin does not change it.
+  for (const [args, want] of [
+    [[], 'adopt: give --from-user-version or --through <version>'],
+    [['--through', '1', '--from-user-version'], 'adopt: --from-user-version and --through cannot be used together'],
+    [['--through', 'abc'], 'adopt: --through must be a migration version (one or more ASCII digits), not "abc"'],
+    [['--through', '1', '--lock-timeout-ms', '99999999999999999999'], '--lock-timeout-ms must be a non-negative integer']
+  ]) {
+    const u = await shim(['adopt', '--dsn', fresh, '--stdin', ...args], '{')
+    assert.equal(u.code, 2, u.stdout)
+    const e = JSON.parse(u.stdout)
+    assert.equal(e.error.category, 'usage')
+    assert.equal(e.error.message, want)
+    assert.equal(e.adopted, undefined)
   }
 })
