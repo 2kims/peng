@@ -150,7 +150,7 @@ differs, `verify` replays that order too, and both must work.
 Roles and tablespaces belong to the Postgres server, so dropping the
 temporary database leaves them behind. A migration that creates one must
 check that it does not exist yet, or the next replay on that server fails.
-The error explains this. peng does not drop such roles itself: on a shared
+For a role, the error explains this. peng does not drop such roles itself: on a shared
 server it could drop one that somebody else just created.
 
 This relies on main moving only by merging pull requests (merge, squash or
