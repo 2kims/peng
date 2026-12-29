@@ -85,6 +85,10 @@ func runAdoptTo(ctx context.Context, w io.Writer, r io.Reader, args []string) er
 		migDir = peng.DefaultMigrationsDir
 	}
 
+	if err := refuseOrderFile("adopt", migDir); err != nil {
+		return err
+	}
+
 	// "Start fresh": refuse to adopt on top of existing peng migrations
 	// unless the user insists.
 	existing, err := peng.CollectMigrations(migDir)

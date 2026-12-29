@@ -149,6 +149,31 @@ For `squash`, the existing versions are the active files (the ones the squash ar
 
 `squash plan` prints the version `squash create` will write. `peng adopt --version` applies only to a baseline: with `--mode=import`, or when `--mode=auto` imports the source, it is an error.
 
+## The order file
+
+> Work in progress: peng does not add lines by itself yet, and `squash`,
+> `adopt`, `peng-lint`'s replay, sqlc's schema order and the Rust engine
+> do not support the file. Design:
+> [migration-order-design-WIP.md](migration-order-design-WIP.md).
+
+By default peng applies migrations in version order, so a migration that merges after a newer one was applied is refused. With an order file, the order is written down instead:
+
+```text
+# .peng/migrations/order
+1005_rename_email sha256:a81f...
+1000_add_tags sha256:c03d...
+```
+
+`peng order init` creates it from the current migrations in version order and sets `require_order: true` in `peng.yaml`. It does not open the database. From then on:
+
+- `peng up` applies the lines from top to bottom. Before applying anything, it fails if a line does not match its files, if a migration has no line, or if the database has a later line applied but not an earlier one.
+- `peng up --dev` is for your own database: it also applies migrations that have no line yet, after the others. If main has since added lines before something you already applied, it applies them and warns; rebuild the database to match the shared ones.
+- `peng down` reverts migrations without a line first, newest first, then the last applied line. `peng redo` takes `--dev` too.
+- `peng status` lists migrations in that order and marks those without a line. `peng drift` reports lines that do not match the files as `order_mismatch`.
+- `peng schema dump` needs a database whose applied migrations are exactly the first lines of the file. `peng schema apply` records the lines up to the snapshot's head.
+
+The checksum covers the exact bytes of the `.up.sql` file, so a checkout that rewrites line endings breaks it. `peng order init` therefore writes a `.gitattributes` with `*.sql -text` in the migrations directory, unless there is one already; add the line to it then.
+
 ## Failure scenarios
 
 - **Migration N succeeds, N+1 fails mid-run.** `Up` returns the partial success list along with the error. N is committed; N+1 is rolled back. Run `up` again after fixing N+1 to continue.

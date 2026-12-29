@@ -177,7 +177,7 @@ paths:
       tags: [migrations]
       summary: Create a migration (with or without SQL body)
       description: |
-        Allocates a 14-digit UTC-timestamp version. `up_sql` / `down_sql`
+        Allocates a version: a 14-digit UTC timestamp and 4 random digits. `up_sql` / `down_sql`
         are optional; omitted means empty template files. Mapped to a
         hoisted `peng.CreateMigration` library helper.
       operationId: createMigration
@@ -1029,7 +1029,7 @@ components:
       name: version
       required: true
       schema: { type: string, pattern: '^[0-9]+$' }
-      description: 14-digit UTC timestamp.
+      description: Digits; peng generates a UTC timestamp and 4 random digits.
     SeedName:
       in: path
       name: name
@@ -1094,6 +1094,7 @@ components:
         applied_checksum: { type: string, nullable: true }
         checksum_changed: { type: boolean }
         out_of_order: { type: boolean }
+        unordered: { type: boolean }
 
     MigrationContent:
       type: object
@@ -1138,7 +1139,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [checksum_changed, orphaned, out_of_order]
+          enum: [checksum_changed, orphaned, out_of_order, order_mismatch]
         version: { type: string }
         name: { type: string }
         detail: { type: string }
