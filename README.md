@@ -197,7 +197,10 @@ peng-lint --dialect postgres --since origin/main db/migrations
 | `peng redo` | Down then up |
 | `peng reset` | Revert every applied migration |
 | `peng status` | Show migration state (text or `--json`) |
-| `peng drift` | Detect checksum / orphan / out-of-order drift |
+| `peng order init` | Start a [migration order file](docs/migrations.md#the-order-file) (work in progress) |
+| `peng order verify` | Check this branch's new migrations on top of the latest main, locally or in CI |
+| `peng order append` | In CI on main: add merged migrations to the order file (`--dry-run` to preview) |
+| `peng drift` | Detect checksum / orphan / out-of-order / order-file drift |
 | `peng schema dump` | Snapshot the current schema to `peng/schema.sql` |
 | `peng schema apply` | Apply a snapshot to a fresh database, then `up` |
 | `peng schema diff` | Diff the live database against cumulative migrations |

@@ -76,6 +76,8 @@ func driftMarker(k peng.DriftKind) string {
 		return "✗"
 	case peng.DriftOutOfOrder:
 		return "⊘"
+	case peng.DriftOrderMismatch:
+		return "≠"
 	default:
 		return "•"
 	}

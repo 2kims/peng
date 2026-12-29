@@ -36,6 +36,7 @@ func openPostgresProvider(ctx context.Context, cfg *fileConfig) (Provider, error
 		MigrationsDir: cfg.MigrationsDir,
 		SeedsDir:      cfg.SeedsDir,
 		QueriesDir:    cfg.QueriesDir,
+		RequireOrder:  cfg.RequireOrder,
 	}, pool, opts...)
 	if err != nil {
 		pool.Close()

@@ -22,6 +22,7 @@ type fileConfig struct {
 	MigrationsDir string `yaml:"migrations_dir,omitempty"`
 	SeedsDir      string `yaml:"seeds_dir,omitempty"`
 	QueriesDir    string `yaml:"queries_dir,omitempty"`
+	RequireOrder  bool   `yaml:"require_order,omitempty"`
 }
 
 func loadFileConfig(path string) (*fileConfig, error) {

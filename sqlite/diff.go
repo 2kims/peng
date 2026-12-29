@@ -280,7 +280,8 @@ func requireEmptyScratch(ctx context.Context, scratch string) error {
 	return nil
 }
 
-// upScratch applies the pending migrations to the scratch database
+// upScratch applies the pending migrations, those not in the order file
+// yet included, to the scratch database
 // with a Provider of its own, configured like p. It takes the
 // scratch's own file lock, never live's.
 func (p *Provider) upScratch(ctx context.Context, scratch string) error {
@@ -293,7 +294,7 @@ func (p *Provider) upScratch(ctx context.Context, scratch string) error {
 		return fmt.Errorf("scratch provider: %w", err)
 	}
 	defer sp.Close()
-	_, err = sp.Up(ctx)
+	_, err = sp.UpUnordered(ctx)
 	return err
 }
 

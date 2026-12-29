@@ -47,6 +47,9 @@ type Config struct {
 	MigrationsDir string
 	SeedsDir      string
 	QueriesDir    string
+	// RequireOrder makes a missing migration order file (the file named
+	// "order" in MigrationsDir) an error instead of version order.
+	RequireOrder bool
 }
 
 // ApplyDefaults fills in default values for unset Config fields.

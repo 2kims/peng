@@ -27,6 +27,7 @@ type entryOut struct {
 	DurationMs      int64     `json:"duration_ms,omitempty"`
 	ChecksumChanged bool      `json:"checksum_changed,omitempty"`
 	OutOfOrder      bool      `json:"out_of_order,omitempty"`
+	Unordered       bool      `json:"unordered,omitempty"`
 }
 
 // seedRunOut is the JSON shape for one item in a seed_apply response.
@@ -63,6 +64,7 @@ func statusesToOut(ss []peng.MigrationStatus) []entryOut {
 			DurationMs:      s.DurationMs,
 			ChecksumChanged: s.ChecksumChanged,
 			OutOfOrder:      s.OutOfOrder,
+			Unordered:       s.Unordered,
 		}
 	}
 	return out

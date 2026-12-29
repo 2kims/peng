@@ -78,7 +78,7 @@ Targeting a specific version is not part of v1 — deliberate goose-style choice
 func CreateMigration(dir, name string) (Migration, error)
 
 type Migration struct {
-    Version  string  // "20260605143022" (UTC timestamp, 14 digits)
+    Version  string  // "202606051430224821" (UTC timestamp, then 4 random digits)
     Name     string  // the name you passed
     UpSQL    string  // template body that was written
     DownSQL  string  // template body that was written

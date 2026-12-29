@@ -230,15 +230,6 @@ func mustContain(t *testing.T, what, out string, wants ...string) {
 	}
 }
 
-// waitForNextVersion blocks until `peng create` would stamp a version
-// other than prev. Versions have one-second resolution, and two
-// migrations created in the same second get the same version.
-func waitForNextVersion(prev string) {
-	for time.Now().UTC().Format("20060102150405") == prev {
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
 // newMigratedSQLiteProject runs the scaffold steps a user runs on a
 // new SQLite project: `peng init --dialect=sqlite`, two `peng create`
 // migrations (widgets, and widget_parts with a foreign key to it), and
@@ -258,7 +249,6 @@ func newMigratedSQLiteProject(t *testing.T) *e2eProject {
 
 	p.must(t, "create", "create_widgets")
 	widgetsUp := p.glob(t, ".peng/migrations/*_create_widgets.up.sql")
-	waitForNextVersion(strings.SplitN(filepath.Base(widgetsUp), "_", 2)[0])
 	p.must(t, "create", "create_widget_parts")
 	partsUp := p.glob(t, ".peng/migrations/*_create_widget_parts.up.sql")
 
