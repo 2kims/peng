@@ -199,8 +199,9 @@ peng-migrate adopt --dsn sqlite:app.db --dir migrations --from-user-version
 peng-migrate up    --dsn sqlite:app.db --dir migrations
 ```
 
-Both take `--stdin` in place of `--dir`; pipe the same array to each
-(not an object with an `order`, which `adopt` refuses: see below).
+Both take `--stdin` in place of `--dir`; pipe the same array to each.
+An object with an `order` is not for a project that still adopts: see
+below.
 
 ```js
 await peng.adopt({ dsn, migrations: bundledMigrations, fromUserVersion: true })
@@ -221,7 +222,11 @@ when peng already manages the database, or when N is 0, so the pair can run
 on every start, and a crash between them is safe to retry. Contract section
 5.11 has the details.
 
-`adopt` does not support a migration order file yet and refuses one. Do not
+`adopt` does not support a migration order file yet and refuses one
+whenever it has something to adopt. It does not get that far on a missing
+or empty database, one peng already manages, or one with `user_version` 0
+under `--from-user-version`: those succeed with the order, so a test on a
+fresh install does not show the refusal. Do not
 leave `order` out just to get past that: `adopt` then goes by version order,
 and a later `up` with the order file may refuse the database. Until it is
 supported, an app that still has databases to adopt should not start an

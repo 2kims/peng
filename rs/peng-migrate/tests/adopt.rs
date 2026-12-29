@@ -365,7 +365,8 @@ fn adopt_from_stdin_refuses_an_order_as_it_does_an_order_file() {
             assert_eq!(std::fs::read(r.join("db/app.db")).unwrap(), before);
         }
     }
-    // A malformed order fails as the order, before adopt looks at it.
+    // On a database with something to adopt, a malformed order fails as
+    // the order, before the refusal.
     let root = fixture();
     let r = root.path();
     built(r);
@@ -378,4 +379,38 @@ fn adopt_from_stdin_refuses_an_order_as_it_does_an_order_file() {
         out.stdout
     );
     assert_eq!(out.json["adopted"], json!([]), "{}", out.stdout);
+}
+
+#[test]
+fn adopt_from_stdin_ignores_an_order_when_there_is_nothing_to_adopt() {
+    // The no-op steps come before the order is looked at, so even a
+    // malformed order succeeds there: a missing or empty database, one
+    // peng manages, and user_version 0 with --from-user-version.
+    let list: Value = serde_json::from_slice(&fixture_json()).unwrap();
+    let input = serde_json::to_vec(&json!({"migrations": list, "order": "x\n"})).unwrap();
+    let noop = |r: &Path, how: &[&str]| {
+        let out = piped(r, "adopt", how, &input);
+        assert_eq!(out.exit, 0, "{how:?}: {}", out.stdout);
+        assert_eq!(out.json["adopted"], json!([]), "{}", out.stdout);
+    };
+    for how in [&["--from-user-version"][..], &["--through", "0002"]] {
+        let root = fixture();
+        let r = root.path();
+        noop(r, how);
+        assert!(!r.join("db").exists());
+        std::fs::create_dir(r.join("db")).unwrap();
+        std::fs::write(r.join("db/app.db"), b"").unwrap();
+        noop(r, how);
+        let root = fixture();
+        let r = root.path();
+        assert_eq!(piped(r, "up", &[], &fixture_json()).exit, 0);
+        noop(r, how);
+    }
+    let root = fixture();
+    let r = root.path();
+    std::fs::create_dir(r.join("db")).unwrap();
+    let c = rusqlite::Connection::open(r.join("db/app.db")).unwrap();
+    c.execute_batch("CREATE TABLE a (x);").unwrap();
+    drop(c);
+    noop(r, &["--from-user-version"]);
 }

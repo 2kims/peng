@@ -12,6 +12,12 @@ const { promisify } = require('node:util')
 
 const { peng, tmpdir, writeMigrations, ok, failed, simple, versions } = require('./helpers')
 
+// node:sqlite sets user_version for adopt (Node 22.5 and later).
+let DatabaseSync
+try {
+  ({ DatabaseSync } = require('node:sqlite'))
+} catch {}
+
 const SHIM = path.join(__dirname, '..', '..', 'node-shim', 'cli.js')
 
 // Runs the conformance shim on this package; resolves with the exit code
@@ -274,19 +280,34 @@ test('the shim adopts migrations from --stdin as peng-migrate does', async t => 
 
   // As peng-migrate: adopt refuses an order on stdin as it does an order
   // file, rather than dropping it and going by version order.
+  // It gets that far only with something to adopt: with user_version 0,
+  // --from-user-version succeeds without looking at the order.
   const ordered = path.join(base, 'ordered')
   assert.equal((await shim(['up', '--dsn', ordered, '--stdin'], '[]')).code, 0)
-  for (const order of ['', `1_a sha256:${'0'.repeat(64)}\n`]) {
-    const o = await shim(['adopt', '--dsn', ordered, '--stdin', '--through', '1'], JSON.stringify({ migrations: migs, order }))
-    assert.equal(o.code, 2, o.stdout + o.stderr)
-    const e = JSON.parse(o.stdout)
-    assert.equal(e.error.category, 'usage')
-    assert.ok(e.error.message.includes('a migration order file is not supported yet'), e.error.message)
-    assert.deepEqual(e.adopted, [])
+  const noop = await shim(['adopt', '--dsn', ordered, '--stdin', '--from-user-version'], JSON.stringify({ migrations: migs, order: 'x\n' }))
+  assert.equal(noop.code, 0, noop.stdout + noop.stderr)
+  assert.deepEqual(JSON.parse(noop.stdout).adopted, [])
+  const hows = [['--through', '1']]
+  if (DatabaseSync) {
+    const db = new DatabaseSync(ordered)
+    db.exec('PRAGMA user_version = 1;')
+    db.close()
+    hows.push(['--from-user-version'])
   }
-  const bad = await shim(['adopt', '--dsn', ordered, '--stdin', '--through', '1'], JSON.stringify({ migrations: migs, order: 'x\n' }))
-  assert.equal(bad.code, 1, bad.stdout)
-  assert.equal(JSON.parse(bad.stdout).error.category, 'migration_order')
+  for (const how of hows) {
+    for (const order of ['', `1_a sha256:${'0'.repeat(64)}\n`]) {
+      const o = await shim(['adopt', '--dsn', ordered, '--stdin', ...how], JSON.stringify({ migrations: migs, order }))
+      assert.equal(o.code, 2, o.stdout + o.stderr)
+      const e = JSON.parse(o.stdout)
+      assert.equal(e.error.category, 'usage')
+      assert.ok(e.error.message.includes('a migration order file is not supported yet'), e.error.message)
+      assert.deepEqual(e.adopted, [])
+    }
+    const bad = await shim(['adopt', '--dsn', ordered, '--stdin', ...how], JSON.stringify({ migrations: migs, order: 'x\n' }))
+    assert.equal(bad.code, 1, bad.stdout)
+    assert.equal(JSON.parse(bad.stdout).error.category, 'migration_order')
+    assert.deepEqual(JSON.parse(bad.stdout).adopted, [])
+  }
   const after = JSON.parse((await shim(['status', '--dsn', ordered, '--dir', dir])).stdout)
   assert.deepEqual(after.migrations.map(m => m.applied), [false, false], JSON.stringify(after))
 
