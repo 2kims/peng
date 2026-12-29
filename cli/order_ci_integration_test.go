@@ -69,6 +69,17 @@ func TestOrderVerifyAndAppend_Postgres(t *testing.T) {
 		t.Fatalf("order file:\n%s", content)
 	}
 
+	// A role outlives the replay's database, so the second one explains it.
+	git("reset", "-q", "--hard", "HEAD~1")
+	write("1001_role", "CREATE ROLE peng_order_test;")
+	mustDispatch(t, ctx, "order", "verify", "--base", "main")
+	err = cli.Dispatch(ctx, []string{"order", "verify", "--base", "main"})
+	if err == nil || !strings.Contains(err.Error(), "Create it only if it is missing") {
+		t.Fatalf("role: %v", err)
+	}
+	write("1001_role", "DO $$ BEGIN\n  CREATE ROLE peng_order_test;\nEXCEPTION WHEN duplicate_object THEN NULL;\nEND $$;")
+	mustDispatch(t, ctx, "order", "verify", "--base", "main")
+
 	// The server's own database is untouched and no scratch one is left.
 	if tableExists(t, pool, "users") {
 		t.Fatal("the replay ran in the database the scratch DSN names")

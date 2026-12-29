@@ -25,6 +25,7 @@ var ExactMessageCategories = map[string]bool{
 	"newer_database":     true,
 	"drift":              true,
 	"atomic_unsupported": true,
+	"migration_order":    true,
 }
 
 // Roots returns the forms of a case or vector root that projection

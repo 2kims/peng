@@ -236,6 +236,85 @@ func TestOrderVerify_Interrupted(t *testing.T) {
 	}
 }
 
+// A branch whose commits are not in version order must work both ways.
+func TestOrderVerify_CommitOrder(t *testing.T) {
+	root, migDir := gitOrderProject(t)
+	runGit(t, root, "checkout", "-q", "-b", "feature")
+	writeSQLiteMigration(t, migDir, "1007", "index_tags", "CREATE INDEX tags_id ON tags (id);\n")
+	commitProject(t, root, "index")
+	writeSQLiteMigration(t, migDir, "1006", "tags", addTags)
+	commitProject(t, root, "tags")
+	_, err := runOrderCmd("verify", "--base", "main")
+	if err == nil || !strings.Contains(err.Error(), "commit them in version order: 1007_index_tags") {
+		t.Fatalf("err = %v", err)
+	}
+	writeSQLiteMigration(t, migDir, "1007", "index_tags", "CREATE TABLE other (id INTEGER);\n")
+	if out, err := runOrderCmd("verify", "--base", "main"); err != nil {
+		t.Fatalf("independent migrations: %v\n%s", err, out)
+	}
+}
+
+// Files that cannot be used stop append like SQL that fails: what arrived
+// before them is still added.
+func TestOrderAppend_BrokenFiles(t *testing.T) {
+	for name, tc := range map[string]struct{ version, err string }{
+		"mispaired down": {"1001", "1001_broken is missing its .down.sql"},
+		"missing down":   {"1001", "1001_broken is missing its .down.sql"},
+		"shared version": {"1000", "1000_broken has the same version as 1000_tags"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, migDir := gitOrderProject(t)
+			writeSQLiteMigration(t, migDir, "1000", "tags", addTags)
+			commitProject(t, root, "tags")
+			writeSQLiteMigration(t, migDir, tc.version, "broken", "CREATE TABLE broken (id INTEGER);\n")
+			if name == "mispaired down" {
+				if err := os.Rename(filepath.Join(migDir, "1001_broken.down.sql"), filepath.Join(migDir, "1001_brokn.down.sql")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name == "missing down" {
+				if err := os.Remove(filepath.Join(migDir, "1001_broken.down.sql")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			commitProject(t, root, "broken")
+			writeSQLiteMigration(t, migDir, "1002", "later", "CREATE TABLE later (id INTEGER);\n")
+			commitProject(t, root, "later")
+			for range 2 { // the second time nothing is left to add
+				out, err := runOrderCmd("append")
+				if err == nil || !strings.Contains(err.Error(), tc.err) || !strings.Contains(err.Error(), "1 migration(s) after it wait") {
+					t.Fatalf("append: %v\n%s", err, out)
+				}
+				got := readOrder(t, migDir)
+				if strings.Count(got, "1000_tags sha256:") != 1 || strings.Contains(got, "broken") || strings.Contains(got, "later") {
+					t.Fatalf("order file:\n%s", got)
+				}
+				commitProjectIfChanged(t, root)
+			}
+		})
+	}
+}
+
+func TestOrderAppend_DownWithoutUp(t *testing.T) {
+	root, migDir := gitOrderProject(t)
+	writeSQLiteMigration(t, migDir, "1000", "tags", addTags)
+	if err := os.WriteFile(filepath.Join(migDir, "1001_x.down.sql"), []byte("SELECT 1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitProject(t, root, "tags")
+	out, err := runOrderCmd("append")
+	if err == nil || !strings.HasSuffix(err.Error(), "1001_x is missing its .up.sql file") || !strings.Contains(out, "Added 1000_tags") {
+		t.Fatalf("append: %v\n%s", err, out)
+	}
+}
+
+func commitProjectIfChanged(t *testing.T, root string) {
+	t.Helper()
+	if runGit(t, root, "status", "--porcelain", ".peng") != "" {
+		commitProject(t, root, "order")
+	}
+}
+
 // The script behind the GitHub Action, against a remote that moves while
 // the first attempt runs.
 func TestOrderAppendScript(t *testing.T) {

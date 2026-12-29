@@ -59,6 +59,8 @@ type Step struct {
 	RequireDir      *bool           `json:"require_dir,omitempty"`
 	Atomic          *bool           `json:"atomic,omitempty"`
 	ExitCode        *bool           `json:"exit_code,omitempty"`
+	Dev             *bool           `json:"dev,omitempty"`
+	RequireOrder    *bool           `json:"require_order,omitempty"`
 	Newer           string          `json:"newer,omitempty"`
 	ChecksumChanged string          `json:"checksum_changed,omitempty"`
 	Expect          json.RawMessage `json:"expect,omitempty"`

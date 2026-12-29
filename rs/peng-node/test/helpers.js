@@ -109,9 +109,9 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 /** The versions in an `applied` list. */
 const versions = list => list.map(m => m.version)
 
-// Starts test/hold-lock.js on `dsn` and waits until it holds the lock: a
-// probe `up` with no migrations and a 1 ms lock timeout fails with `lock`
-// (a zero timeout fails without trying, like an expired Go context). The
+// Starts test/hold-lock.js on `dsn` and waits until it reports that it
+// holds the lock. Probing with a short lock timeout is no proof: on a slow
+// machine it expires before the first try and also fails with `lock`. The
 // holder is killed when the test ends.
 async function holdLock (t, dsn) {
   const child = spawn(process.execPath, [path.join(__dirname, 'hold-lock.js'), dsn], {
@@ -122,15 +122,15 @@ async function holdLock (t, dsn) {
     child.kill('SIGKILL')
     await exited
   })
-  const deadline = Date.now() + 20000
-  for (;;) {
-    const probe = await peng.up({ dsn, migrations: [], lockTimeoutMs: 1 })
-    if (!probe.ok && probe.error.category === 'lock') return child
-    assert.ok(probe.ok, JSON.stringify(probe))
-    assert.equal(child.exitCode, null, 'the lock holder exited early')
-    assert.ok(Date.now() < deadline, 'the lock holder never took the lock')
-    await delay(25)
-  }
+  let timer
+  const out = await Promise.race([
+    new Promise(resolve => child.stdout.once('data', d => resolve(String(d)))),
+    exited.then(() => 'exited early'),
+    new Promise(resolve => { timer = setTimeout(resolve, 20000, 'never took the lock') })
+  ])
+  clearTimeout(timer)
+  assert.equal(out, 'held\n', 'the lock holder: ' + out)
+  return child
 }
 
 module.exports = {

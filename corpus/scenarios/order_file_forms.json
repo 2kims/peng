@@ -1,0 +1,12 @@
+{
+  "id": "order_file_forms",
+  "description": "A byte order mark, CRLF, blank lines, comments, surrounding space and a missing last newline are fine.",
+  "steps": [
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/1005_b.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1005_b.down.sql", "body_b64": "RFJPUCBUQUJMRSBiOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "77u/IyB4DQoNCiAgMTAwNV9iIHNoYTI1NjpjZjNlMmZlODA2NzZiNDRhZTE2M2MyOWFjZTI3ZjBiMTgxYTkwMTJlNGFmMjRjNDA0ODdlNTc4NjYzNzM0MWJhIA0KIwoxMDAwX2Egc2hhMjU2OjU1YjVkYjU3ZGVlNmQ4MWE5ZmRjMWFlZmMwNjI1MGFjNjg2Y2E2MTU4N2JlMDBlZjhhMWY2ZTI1MTBmMWY4MjE="},
+    {"op": "up", "expect": {"ok": true, "applied": [{"version": "1005", "name": "b"}, {"version": "1000", "name": "a"}]}}
+  ]
+}

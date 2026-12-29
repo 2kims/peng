@@ -1,6 +1,6 @@
 # Migration order: design (WIP)
 
-> **Status:** design agreed 2026-12-28. Steps 1 to 3 of the build
+> **Status:** design agreed 2026-12-28. Steps 1 to 4 of the build
 > plan are implemented; the rest is not. Names in later steps are
 > provisional.
 
@@ -126,7 +126,9 @@ append step repeats the replay, so a merge queue is useful, not required.
    full history (`fetch-depth: 0`).
 2. Replay the existing order on a scratch database, then each new one.
 3. Append a line for each success. **Stop at the first failure**, exit
-   non-zero, and leave it and everything after it unordered.
+   non-zero, and leave it and everything after it unordered. A migration
+   with a missing `.down.sql` or a version already in use counts as a
+   failure at its place.
 4. Commit and push. If main moved, fetch and start again. The GitHub
    Action does this step (`peng-order/append.sh`); the command itself only
    writes the file.
@@ -142,12 +144,14 @@ gives it a new place, and so does moving the migrations directory.
 
 `verify` replays a branch's new migrations in version order. That is also
 the order `append` finds after a merge commit or a squash. A rebase merge
-keeps the branch's commits, so there the commit order counts; `append`
-replays again, so a difference that matters fails there.
+keeps the branch's commits, so there the commit order counts: when it
+differs, `verify` replays that order too, and both must work.
 
 Roles and tablespaces belong to the Postgres server, so dropping the
 temporary database leaves them behind. A migration that creates one must
 check that it does not exist yet, or the next replay on that server fails.
+For a role, the error explains this. peng does not drop such roles itself: on a shared
+server it could drop one that somebody else just created.
 
 This relies on main moving only by merging pull requests (merge, squash or
 rebase) and by CI's own push. Fast-forwarding main to a branch that had
@@ -218,10 +222,10 @@ belong in one migration, which runs in one transaction.
 `peng_migrations` does not change. The file holds the order, so the
 database does not need a sequence column.
 
-The Rust engine must follow the same rules. In-memory sources (`--stdin`,
-peng-node, peng-embed) have no directory to read the file from and need a
-way to pass it. That means changes to
-[rust-compat-contract.md](rust-compat-contract.md) and new corpus scenarios.
+The Rust engine follows the same rules: section 5.12 of
+[rust-compat-contract.md](rust-compat-contract.md) and the `order_*` corpus
+scenarios. In-memory sources (`--stdin`, peng-node) get the file's content
+from the caller; peng-embed includes the file.
 
 ## Version collisions (done)
 
@@ -262,12 +266,12 @@ each shared database up to date first.
 3. `order verify` and `order append` (with `--dry-run`) for both dialects,
    and the `peng-order` GitHub Action, which does the commit and push.
    **Done.**
-4. The Rust engine and in-memory sources.
+4. The Rust engine and in-memory sources, with corpus scenarios. **Done.**
 5. `squash`, `adopt`, `peng-lint` and the sqlc schema. (MCP, the server and
    the TUI already use the shared order.)
 6. The shared-tables comment.
 
-Until step 4 ships, the Rust engine would ignore an order file and use
+The Rust engine of earlier releases ignores an order file and uses
 version order. Steps 2 to 5 should therefore ship
 in one release.
 

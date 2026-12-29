@@ -127,12 +127,12 @@ func (r *Runner) RunScenario(ctx context.Context, sc Scenario) (res CaseResult) 
 }
 
 // guardFlags returns the flags of an engine step's opt-in fields, in
-// this order: the switches require_dir, atomic and exit_code (each
-// true), then newer and checksum_changed (error or warn). The scenario
+// this order: the switches require_dir, atomic, exit_code, dev and
+// require_order (each true), then newer and checksum_changed (error or warn). The scenario
 // schema says which op takes which field.
 func guardFlags(st map[string]any) []string {
 	var flags []string
-	for _, f := range [][2]string{{"require_dir", "--require-dir"}, {"atomic", "--atomic"}, {"exit_code", "--exit-code"}} {
+	for _, f := range [][2]string{{"require_dir", "--require-dir"}, {"atomic", "--atomic"}, {"exit_code", "--exit-code"}, {"dev", "--dev"}, {"require_order", "--require-order"}} {
 		if v, _ := st[f[0]].(bool); v {
 			flags = append(flags, f[1])
 		}

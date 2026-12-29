@@ -266,6 +266,18 @@ default branch. So the first night can only be after merge. Each night:
 - 2,000 generated differential sequences;
 - `cargo mutants`.
 
+**Met on 2026-12-14.** Three consecutive scheduled `rust-nightly` runs on
+`main` passed every job: fuzzing and all 8 mutation shards, with no
+missed mutant outside `rs/mutants.allow`.
+
+| Run | Date (UTC) | Commit on `main` |
+|---|---|---|
+| 49007497503 | 2026-12-12 | 984c902 (this PR's merge) |
+| 49141038072 | 2026-12-13 | 02743c5 (#19's merge) |
+| 49367665171 | 2026-12-14 | 02743c5 |
+
+GitHub started each 03:17 UTC run 14 to 16 hours late; none was skipped.
+
 ### R2 review findings
 
 | Finding | Resolution |

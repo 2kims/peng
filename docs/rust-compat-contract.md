@@ -12,11 +12,11 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
 
 ```
 <engine> up            --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--out-of-order error|warn] [--lock-timeout-ms N] [--progress]
-                       [--require-dir] [--newer error|warn] [--checksum-changed error|warn] [--atomic]
-<engine> down          --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--lock-timeout-ms N]
+                       [--require-dir] [--newer error|warn] [--checksum-changed error|warn] [--atomic] [--dev] [--require-order]
+<engine> down          --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--lock-timeout-ms N] [--require-order]
 <engine> adopt         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] (--from-user-version | --through <version>) [--lock-timeout-ms N]
-<engine> status        --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--require-dir]
-<engine> drift         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--exit-code]
+<engine> status        --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--require-dir] [--require-order]
+<engine> drift         --dsn <dsn> (--dir <path> | --stdin) [--base-dir <p>] [--exit-code] [--require-order]
 <engine> validate      --label <label> --file <path>
 <engine> normalize-dsn --dsn <dsn> [--base-dir <p>]
 <engine> version
@@ -30,7 +30,8 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   argument is never taken as their value. `--<switch>=<anything>` is a
   usage error, and so is a switch given twice. In the synopsis above a
   switch is a flag shown without a value (`--stdin`, `--progress`,
-  `--from-user-version`, `--require-dir`, `--atomic`, `--exit-code`); a
+  `--from-user-version`, `--require-dir`, `--atomic`, `--exit-code`,
+  `--dev`, `--require-order`); a
   switch counts only for a command that lists it, and is an unknown flag
   (usage error) elsewhere.
 - `--base-dir` is the directory a relative database path is resolved
@@ -50,7 +51,9 @@ Decisions referenced as D-Rn are in `docs/rust-engine-plan-WIP.md`, section 3.
   "down": "..."}]`. A string body is its UTF-8 bytes; since bodies are
   bytes (5.5), `"up_b64"` / `"down_b64"` (standard base64, padded) may
   stand in for `"up"` / `"down"`, exactly one of each pair. Other keys
-  are refused. Input that cannot be read, is not UTF-8 JSON or has
+  are refused. Instead of the array, an object `{"migrations": [...],
+  "order": "..."}` also gives the content of the migration order file
+  (5.12); `order` may be absent. Input that cannot be read, is not UTF-8 JSON or has
   another shape fails the operation with category `migrations_dir` (as a
   directory that cannot be read), without `path`, exit 1. It is read
   before the database is opened, so nothing is created; `up` still
@@ -172,10 +175,12 @@ Every object has `"schema": 1`, `"command"` (the command name) and
 | `duration_ms` | integer or absent | Present only when applied and non-zero |
 | `checksum_changed` | bool or absent | Present only when true |
 | `out_of_order` | bool or absent | Present only when true |
+| `unordered` | bool or absent | Present only when true: there is an order file and it has no line for this migration (5.12) |
 | `applied_checksum` | string | Recorded checksum; `""` when not applied |
 | `current_checksum` | string | Checksum of the current up file |
 
-Drift `kind` values: `checksum_changed`, `orphaned`, `out_of_order`.
+Drift `kind` values: `checksum_changed`, `orphaned`, `out_of_order`,
+`order_mismatch`.
 
 
 Text that comes from bytes (labels, SQL text in `what`, table and column
@@ -227,6 +232,7 @@ per maximal invalid subsequence. Rust code converts with
 | `newer_database` | `--newer error`: an applied version is above the highest migration (5.3 step 2) | `head` (the highest applied version), `migrations` (array of one `<version>_<name>`, the highest migration; absent when the source holds none) |
 | `drift` | `--checksum-changed error` (5.3 step 2), or `drift --exit-code` found issues | `issues`: array of `{kind, version, name, detail}` as `drift` reports them (5.10) |
 | `atomic_unsupported` | `--atomic` and a pending migration must run outside a transaction (5.3 step 3) | `version`, `name` (the first such pending migration) |
+| `migration_order` | the order file is invalid, missing with `--require-order`, or not followed by the migrations or the database (5.12) | `migrations` (array of `<version>_<name>`, the ones concerned; absent for an invalid or missing file) |
 | `internal` | anything else. **A conforming engine never produces it on the corpus** | — |
 
 `violations` entries: `{table, columns, values, parent, new_rows}`, plus
@@ -250,7 +256,7 @@ error message text without any driver prefix or numeric suffix (for
 `message` is the full error text. For categories `migration_pair`,
 `out_of_order`, `empty_migration`, `validation`, `directive`,
 `missing_files`, `dsn_invalid`, `database_not_found`, `newer_database`,
-`drift` and `atomic_unsupported`, both engines must
+`drift`, `atomic_unsupported` and `migration_order`, both engines must
 produce **byte-identical** messages, including the wrapping prefixes of
 section 6. For `migrations_dir` (whose message ends in the operating
 system's error text), `sql`, `fk_violation`, `lock`, `fk_toggle`,
@@ -496,6 +502,63 @@ order is not its numeric order. Mixed widths that sort correctly (`0002`,
 `10`) are accepted. `--through` compares bytes, as up does: among unpadded
 `1`..`12`, `--through 2` adopts `1`, `10`, `11`, `12` and `2`.
 
+### 5.12 The migration order file
+
+A regular file named `order` in `--dir` (symlinks followed) fixes the order
+in which migrations are applied. Anything else with that name is ignored.
+Without the file, everything above applies unchanged. In-memory and
+embedded sources of the Rust engine carry the file's content with the
+migrations (`--stdin`'s `order`, peng-node's `order`, `OrderedSource`,
+`embed_migrations!`). `<order>` in messages is Go
+`filepath.Join(dir, "order")`, and `the migration order` for such a source;
+`<dir>` is the cleaned directory, or the source's name.
+
+- **Reading.** After collection (5.2). A leading byte order mark is
+  skipped. Lines are split on `\n` and trimmed as Go `strings.TrimSpace`
+  does. A carriage return left inside a line:
+  `<order>:<n>: carriage return inside a line; lines must end with a newline`.
+  Blank lines and lines starting with `#` are ignored. Any other line must
+  match `^(\d+)_([a-zA-Z0-9_]+) sha256:([0-9a-f]{64})$`:
+  ``<order>:<n>: expected `<version>_<name> sha256:<64 hex digits>`, got <line>``
+  (Go `%q`). A version twice: `<order>:<n>: version <v> is already on line <m>`.
+  All are `migration_order`. A file that cannot be read is `migrations_dir`
+  with `path` = `<order>`.
+- **`--require-order`.** Without the file: ``the migration order file <order> is missing, and require_order is set: ship it with the migrations, or run `peng order init` if the project never had one``.
+  In-memory and embedded sources: `the migration order of the <source name> is missing, and …`.
+- **Order.** Migrations with a line come first, in file order, then those
+  without one by version. `status`, `up` and `--atomic` use this order.
+- **Up.** After the guards of 5.3 step 2, instead of the out-of-order
+  check, before anything is applied, the first of these that holds fails
+  Up (prefix `peng/sqlite: `, all `migration_order`):
+  1. A line whose migration is missing or whose up body has another
+     checksum: `the migrations do not match <order>: <v>_<n>: <detail>; …`,
+     in file order. Details: `in the order file, but its files are missing`;
+     `its .up.sql changed after it was added to the order file`; or, when
+     the body matches with `\r\n` replaced by `\n`, the CRLF text of
+     scenario `order_mismatch_crlf`.
+  2. Without `--dev`, a migration without a line, applied or not:
+     ``migration(s) not in <order> yet: <v>_<n>, … — CI adds them when they reach main; on a development database, run `peng up --dev` ``.
+  3. Without `--dev` or `--out-of-order warn`, a line that is not applied
+     although a migration after it is:
+     ``this database did not follow <order>: not applied, although later migrations are: <v>_<n>, … — bring a shared database back to that order by hand; rebuild a development database, or run `peng up --dev` ``.
+- **`--newer`.** The condition is instead that a row without a migration was
+  applied (`applied_at`) at the same time as every row that has one, or
+  later. `head` is the version of the last such row (on equal times the
+  higher version) and the migration named is the last in the order above.
+- **Down.** An applied line without its migration fails:
+  `peng/sqlite: migration <v>_<n> is recorded as applied but its files are missing from <dir>`
+  (`missing_files`). Otherwise the target is the applied migration without a
+  line that was applied last (on equal times the higher version), else the
+  last applied line. An applied row with no migration at all, applied at the
+  same time as the target or later, fails:
+  `peng/sqlite: migration <v> (<name>) is recorded as applied but its files are missing from <dir>`.
+- **Status and drift.** `out_of_order` means rule 3's condition (drift
+  detail `not applied, although a later migration in the order file is`).
+  Lines that do not match (rule 1) are `order_mismatch` issues after all
+  others, in file order.
+- **Adopt** reads the file after the no-op checks and before collecting,
+  with the errors above, and refuses a source that has a valid one (`usage`).
+
 ## 6. Error wrapping summary
 
 | Operation | Wrapping (outermost first) |
@@ -507,7 +570,7 @@ order is not its numeric order. Mixed widths that sort correctly (`0002`,
 | down body | `revert <v>_<n>: …` (same causes, `exec down`, `remove applied row`) |
 | adopt | `acquire lock: …`, `list applied: …`, `read user_version: …`, `ensure tables: …`, `record <v>_<n> as applied: …`, and a failed `BEGIN`/`COMMIT` as `begin tx: …` / `commit: …` (all `bookkeeping`, except `lock` and `cancelled`); refusals (5.11) are not wrapped |
 
-Collection, out-of-order and missing-files errors are not wrapped.
+Collection, out-of-order, order-file and missing-files errors are not wrapped.
 
 ## 7. Vectors over stdio
 

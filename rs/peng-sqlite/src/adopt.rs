@@ -88,6 +88,12 @@ fn run(m: &Migrator, how: Adopt, adopted: &mut Vec<peng_core::MigrationId>) -> R
                 v
             }
         };
+        if crate::order::entries(m)?.is_some() {
+            return Err(usage(
+                "a migration order file is not supported yet; adopt the database before running `peng order init`"
+                    .to_owned(),
+            ));
+        }
         let all = m.source.load()?;
         let target = match &how {
             Adopt::Through(v) => v.as_str(),

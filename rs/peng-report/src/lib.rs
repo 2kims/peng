@@ -163,6 +163,9 @@ pub fn status_entry(s: &MigrationStatus) -> Value {
     if s.out_of_order {
         m.insert("out_of_order".into(), true.into());
     }
+    if s.unordered {
+        m.insert("unordered".into(), true.into());
+    }
     m.insert("applied_checksum".into(), s.applied_checksum.clone().into());
     m.insert("current_checksum".into(), s.current_checksum.clone().into());
     Value::Object(m)

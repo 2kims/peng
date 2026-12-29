@@ -1,0 +1,10 @@
+{
+  "id": "order_mismatch_crlf",
+  "description": "A CRLF checkout of an LF migration has its own message.",
+  "steps": [
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOw0K"},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxMDAwX2Egc2hhMjU2OjU1YjVkYjU3ZGVlNmQ4MWE5ZmRjMWFlZmMwNjI1MGFjNjg2Y2E2MTU4N2JlMDBlZjhhMWY2ZTI1MTBmMWY4MjEK"},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "migrations": ["1000_a"], "message": "peng/sqlite: the migrations do not match m/order: 1000_a: its .up.sql has CRLF line endings, but had LF when it was added to the order file; if Git converts line endings at checkout, add `*.sql -text` to .gitattributes and check the files out again"}}}
+  ]
+}

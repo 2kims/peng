@@ -67,6 +67,7 @@ function normalizeOptions (o) {
     dsn: o.dsn,
     dir: o.dir,
     migrations: o.migrations,
+    order: o.order,
     baseDir: o.baseDir,
     outOfOrder: o.outOfOrder,
     lockTimeoutMs: o.lockTimeoutMs,
@@ -76,7 +77,9 @@ function normalizeOptions (o) {
     requireMigrations: o.requireMigrations,
     newer: o.newer,
     checksumChanged: o.checksumChanged,
-    atomic: o.atomic
+    atomic: o.atomic,
+    dev: o.dev,
+    requireOrder: o.requireOrder
   }
   if (out.onProgress !== undefined && typeof out.onProgress !== 'function') {
     throw new TypeError('options.onProgress must be a function')

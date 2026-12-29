@@ -1,0 +1,19 @@
+{
+  "id": "order_late_rejected",
+  "description": "A line that is not applied although a later one is: refused, unless --dev or --out-of-order warn.",
+  "steps": [
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/1005_b.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1005_b.down.sql", "body_b64": "RFJPUCBUQUJMRSBiOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxMDA1X2Igc2hhMjU2OmNmM2UyZmU4MDY3NmI0NGFlMTYzYzI5YWNlMjdmMGIxODFhOTAxMmU0YWYyNGM0MDQ4N2U1Nzg2NjM3MzQxYmEKMTAwMF9hIHNoYTI1Njo1NWI1ZGI1N2RlZTZkODFhOWZkYzFhZWZjMDYyNTBhYzY4NmNhNjE1ODdiZTAwZWY4YTFmNmUyNTEwZjFmODIxCg=="},
+    {"op": "up", "expect": {"ok": true, "applied": [{"version": "1005", "name": "b"}, {"version": "1000", "name": "a"}]}},
+    {"op": "write", "path": "m/1007_c.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGMgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1007_c.down.sql", "body_b64": "RFJPUCBUQUJMRSBjOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxMDA3X2Mgc2hhMjU2OjczYTkwNTY3N2U1MjA0MmE4MWVkOWIyZDM5NzE2ZjdjMWUyNmMyZTY0ZWRiMWRjOGMxM2QwYWU2OWI0NWEyNWEKMTAwNV9iIHNoYTI1NjpjZjNlMmZlODA2NzZiNDRhZTE2M2MyOWFjZTI3ZjBiMTgxYTkwMTJlNGFmMjRjNDA0ODdlNTc4NjYzNzM0MWJhCjEwMDBfYSBzaGEyNTY6NTViNWRiNTdkZWU2ZDgxYTlmZGMxYWVmYzA2MjUwYWM2ODZjYTYxNTg3YmUwMGVmOGExZjZlMjUxMGYxZjgyMQo="},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "migrations": ["1007_c"], "message": "peng/sqlite: this database did not follow m/order: not applied, although later migrations are: 1007_c — bring a shared database back to that order by hand; rebuild a development database, or run `peng up --dev`"}}},
+    {"op": "status", "expect": {"ok": true, "migrations": [{"version": "1007", "name": "c", "applied": false, "out_of_order": true}, {"version": "1005", "name": "b", "applied": true}, {"version": "1000", "name": "a", "applied": true}]}},
+    {"op": "drift", "expect": {"ok": true, "count": 1, "issues": [{"kind": "out_of_order", "version": "1007", "name": "c"}]}},
+    {"op": "up", "out_of_order": "warn", "expect": {"ok": true, "applied": [{"version": "1007", "name": "c"}]}}
+  ]
+}

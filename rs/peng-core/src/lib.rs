@@ -31,6 +31,7 @@ mod empty;
 mod filename;
 mod fkenc;
 mod gofmt;
+mod order;
 mod source;
 mod timestamp;
 mod validate;
@@ -39,9 +40,13 @@ use std::path::Path;
 
 pub use directive::FkMode;
 pub use error::{Category, Error, Fields, Issue, Violation};
+pub use order::{
+    ORDER_FILE_NAME, OrderEntry, OrderFile, OrderMismatch, order_mismatch_error, order_mismatches,
+    parse_order,
+};
 pub use types::{
     DirSource, Direction, EmbeddedMigration, FileNameMatch, FkValue, MemorySource, Migration,
-    MigrationId, MigrationSource, ParsedDsn, StaticSource, TxLock,
+    MigrationId, MigrationSource, OrderedSource, ParsedDsn, StaticSource, TxLock,
 };
 
 /// Parses a migration file name (contract 5.2). `None` when it does not
@@ -66,6 +71,12 @@ pub fn parse_applied_at(s: &str) -> Result<String, Error> {
 /// loads.
 pub fn collect(dir: &Path) -> Result<Vec<Migration>, Error> {
     source::load_dir(dir)
+}
+
+/// Reads the migration order file in `dir`, if there is one (contract
+/// 5.12): what [`DirSource`] returns.
+pub fn read_order(dir: &Path) -> Result<Option<OrderFile>, Error> {
+    order::read_dir(dir)
 }
 
 /// Whether a migrations directory does not exist (Go `os.Stat` and

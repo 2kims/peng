@@ -160,7 +160,7 @@ func (r *sideRunner) engineArgs(op string, s *Step) []string {
 	for _, sw := range []struct {
 		on   *bool
 		flag string
-	}{{s.RequireDir, "--require-dir"}, {s.Atomic, "--atomic"}, {s.ExitCode, "--exit-code"}} {
+	}{{s.RequireDir, "--require-dir"}, {s.Atomic, "--atomic"}, {s.ExitCode, "--exit-code"}, {s.Dev, "--dev"}, {s.RequireOrder, "--require-order"}} {
 		if sw.on != nil && *sw.on {
 			args = append(args, sw.flag)
 		}

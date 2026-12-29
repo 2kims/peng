@@ -151,7 +151,7 @@ For `squash`, the existing versions are the active files (the ones the squash ar
 
 ## The order file
 
-> Work in progress: `squash`, `adopt`, `peng-lint`'s replay, sqlc's schema order and the Rust engine
+> Work in progress: `squash`, `adopt`, `peng-lint`'s replay and sqlc's schema order
 > do not support the file. Design:
 > [migration-order-design-WIP.md](migration-order-design-WIP.md).
 
@@ -217,7 +217,7 @@ jobs:
 
 For Postgres, add a service container and pass its URL as `scratch-dsn`. `append` pushes a commit to main, so the job must be allowed to push there. A push made with the default `GITHUB_TOKEN` does not start other workflows: deploy from a job that `needs: append`, and check out `needs.append.outputs.sha`.
 
-Main should move only by merging pull requests and by this push. Fast-forwarding main to a branch that had merged main changes the history the order comes from. With rebase merges, keep a branch's migrations in version order across its commits: `verify` checks them in version order, but `append` goes by commit.
+Main should move only by merging pull requests and by this push. Fast-forwarding main to a branch that had merged main changes the history the order comes from. With rebase merges, `append` goes by the order of the branch's commits. When that differs from the version order, `verify` checks both, and both must work.
 
 ## Failure scenarios
 

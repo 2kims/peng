@@ -27,11 +27,11 @@ function fail (command, message, code) {
 }
 
 const COMMANDS = {
-  up: ['dsn', 'dir', 'stdin', 'base-dir', 'out-of-order', 'lock-timeout-ms', 'require-dir', 'newer', 'checksum-changed', 'atomic'],
-  down: ['dsn', 'dir', 'stdin', 'base-dir', 'lock-timeout-ms'],
+  up: ['dsn', 'dir', 'stdin', 'base-dir', 'out-of-order', 'lock-timeout-ms', 'require-dir', 'newer', 'checksum-changed', 'atomic', 'dev', 'require-order'],
+  down: ['dsn', 'dir', 'stdin', 'base-dir', 'lock-timeout-ms', 'require-order'],
   adopt: ['dsn', 'dir', 'stdin', 'base-dir', 'from-user-version', 'through', 'lock-timeout-ms'],
-  status: ['dsn', 'dir', 'stdin', 'base-dir', 'require-dir'],
-  drift: ['dsn', 'dir', 'stdin', 'base-dir', 'exit-code'],
+  status: ['dsn', 'dir', 'stdin', 'base-dir', 'require-dir', 'require-order'],
+  drift: ['dsn', 'dir', 'stdin', 'base-dir', 'exit-code', 'require-order'],
   validate: ['label', 'file'],
   'normalize-dsn': ['dsn', 'base-dir'],
   version: []
@@ -48,7 +48,7 @@ const REQUIRED = {
 }
 // Switch flags take no value (issue #17: --stdin stands in for --dir;
 // adopt's --from-user-version).
-const SWITCHES = ['stdin', 'from-user-version', 'require-dir', 'atomic', 'exit-code']
+const SWITCHES = ['stdin', 'from-user-version', 'require-dir', 'atomic', 'exit-code', 'dev', 'require-order']
 
 function parseFlags (command, args) {
   const allowed = COMMANDS[command]
@@ -119,6 +119,9 @@ function parseFlags (command, args) {
 // opened.
 class StdinError extends Error {}
 
+let stdinList
+let stdinOrder
+
 function stdinMigrations () {
   const bad = message => { throw new StdinError(message) }
   let doc
@@ -137,8 +140,17 @@ function stdinMigrations () {
     ? !lone.test(v)
     : v === null || typeof v !== 'object' || Object.entries(v).every(([k, x]) => wellFormed(k) && wellFormed(x))
   if (!wellFormed(doc)) bad('parse migrations from stdin: lone surrogate in a string escape')
+  if (doc !== null && typeof doc === 'object' && !Array.isArray(doc)) {
+    const unknown = Object.keys(doc).find(k => k !== 'migrations' && k !== 'order')
+    if (unknown !== undefined) bad(`migrations on stdin: unknown field ${JSON.stringify(unknown)}`)
+    if (Object.hasOwn(doc, 'order')) {
+      if (typeof doc.order !== 'string') bad('migrations on stdin: "order" must be a string')
+      stdinOrder = doc.order
+    }
+    doc = Object.hasOwn(doc, 'migrations') ? doc.migrations : null
+  }
   if (!Array.isArray(doc)) {
-    bad('migrations on stdin must be a JSON array of {"version", "name", "up" or "up_b64", "down" or "down_b64"}')
+    bad('migrations on stdin must be a JSON array of {"version", "name", "up" or "up_b64", "down" or "down_b64"}, or an object with such an array as "migrations" and an "order"')
   }
   const FIELDS = ['version', 'name', 'up', 'up_b64', 'down', 'down_b64']
   const B64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
@@ -164,12 +176,13 @@ function stdinMigrations () {
   })
 }
 
-let stdinList
 
 function options (command, flags) {
   const o = { dsn: flags.dsn }
-  if ('stdin' in flags) o.migrations = stdinList
-  else o.dir = flags.dir
+  if ('stdin' in flags) {
+    o.migrations = stdinList
+    if (stdinOrder !== undefined) o.order = stdinOrder
+  } else o.dir = flags.dir
   if ('base-dir' in flags) o.baseDir = flags['base-dir']
   if ('out-of-order' in flags) o.outOfOrder = flags['out-of-order']
   // Issues #13, #9, #10: the up guards, as peng-migrate's flags.
@@ -177,6 +190,8 @@ function options (command, flags) {
   if ('newer' in flags) o.newer = flags.newer
   if ('checksum-changed' in flags) o.checksumChanged = flags['checksum-changed']
   if ('atomic' in flags) o.atomic = true
+  if ('dev' in flags) o.dev = true
+  if ('require-order' in flags) o.requireOrder = true
   if ('lock-timeout-ms' in flags) {
     // parseFlags checked it fits a u64. Above 2^53-1 ms (285,000 years)
     // the wait is unbounded either way, so the add-on gets the largest

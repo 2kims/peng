@@ -1,0 +1,14 @@
+{
+  "id": "order_checksum_changed",
+  "description": "The checksum guard comes before the order file's own check.",
+  "steps": [
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxMDAwX2Egc2hhMjU2OjU1YjVkYjU3ZGVlNmQ4MWE5ZmRjMWFlZmMwNjI1MGFjNjg2Y2E2MTU4N2JlMDBlZjhhMWY2ZTI1MTBmMWY4MjEK"},
+    {"op": "up", "expect": {"ok": true, "applied": [{"version": "1000", "name": "a"}]}},
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEyIChpZCBJTlRFR0VSKTsK"},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "up", "checksum_changed": "error", "expect": {"ok": false, "error": {"category": "drift", "message": "peng/sqlite: applied migration(s) changed since they were applied: 1000_a"}}},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "migrations": ["1000_a"], "message": "peng/sqlite: the migrations do not match m/order: 1000_a: its .up.sql changed after it was added to the order file"}}}
+  ]
+}
