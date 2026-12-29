@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-use crate::Error;
+use crate::{Error, OrderFile};
 
 /// Which body of a migration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,6 +72,11 @@ pub trait MigrationSource: Send + Sync {
     fn dir(&self) -> Option<&Path> {
         None
     }
+    /// The migration order file (contract 5.12); `None` when there is
+    /// none, and migrations are then applied in version order.
+    fn order(&self) -> Result<Option<OrderFile>, Error> {
+        Ok(None)
+    }
 }
 
 /// Migrations read from a directory (contract 5.2).
@@ -87,13 +92,46 @@ pub struct EmbeddedMigration {
     pub down: &'static [u8],
 }
 
-/// Migrations compiled into the binary.
+/// Migrations compiled into the binary, with the content of their order
+/// file if they have one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StaticSource(pub &'static [EmbeddedMigration]);
+pub struct StaticSource(pub &'static [EmbeddedMigration], pub Option<&'static [u8]>);
 
 /// Migrations held in memory (for example passed in from JavaScript).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemorySource(pub Vec<Migration>);
+
+/// Another source with the content of a migration order file, for
+/// migrations that do not come from a directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderedSource<S> {
+    pub source: S,
+    pub order: Vec<u8>,
+}
+
+/// How messages name an order that is not a file.
+fn order_in_memory(source: &impl MigrationSource, content: &[u8]) -> OrderFile {
+    OrderFile {
+        label: "the migration order".to_owned(),
+        dir: source.describe(),
+        content: content.to_vec(),
+    }
+}
+
+impl<S: MigrationSource> MigrationSource for OrderedSource<S> {
+    fn load(&self) -> Result<Vec<Migration>, Error> {
+        self.source.load()
+    }
+    fn describe(&self) -> String {
+        self.source.describe()
+    }
+    fn dir(&self) -> Option<&Path> {
+        self.source.dir()
+    }
+    fn order(&self) -> Result<Option<OrderFile>, Error> {
+        Ok(Some(order_in_memory(&self.source, &self.order)))
+    }
+}
 
 impl MigrationSource for DirSource {
     fn load(&self) -> Result<Vec<Migration>, Error> {
@@ -105,6 +143,9 @@ impl MigrationSource for DirSource {
     fn dir(&self) -> Option<&Path> {
         Some(&self.0)
     }
+    fn order(&self) -> Result<Option<OrderFile>, Error> {
+        crate::order::read_dir(&self.0)
+    }
 }
 
 impl MigrationSource for StaticSource {
@@ -113,6 +154,9 @@ impl MigrationSource for StaticSource {
     }
     fn describe(&self) -> String {
         "embedded migrations".to_owned()
+    }
+    fn order(&self) -> Result<Option<OrderFile>, Error> {
+        Ok(self.1.map(|content| order_in_memory(self, content)))
     }
 }
 

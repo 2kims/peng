@@ -184,7 +184,7 @@ fn str_field<'a>(m: &'a Map<String, Value>, k: &str) -> Result<&'a str, String> 
 }
 
 /// The flags of an engine step's opt-in fields, in this order: switches
-/// `require_dir`, `atomic`, `exit_code` (each `true`), then `newer` and
+/// `require_dir`, `atomic`, `exit_code`, `dev`, `require_order` (each `true`), then `newer` and
 /// `checksum_changed` (`error` or `warn`). Which op takes which field is
 /// checked by [`only_fields`].
 fn guard_flags(m: &Map<String, Value>) -> Result<Vec<String>, String> {
@@ -193,6 +193,8 @@ fn guard_flags(m: &Map<String, Value>) -> Result<Vec<String>, String> {
         ("require_dir", "--require-dir"),
         ("atomic", "--atomic"),
         ("exit_code", "--exit-code"),
+        ("dev", "--dev"),
+        ("require_order", "--require-order"),
     ] {
         match m.get(field) {
             None => {}
@@ -415,11 +417,13 @@ fn parse_step(v: &Value) -> Result<Step, String> {
                         "newer",
                         "checksum_changed",
                         "atomic",
+                        "dev",
+                        "require_order",
                         "expect",
                     ],
-                    "status" => &["require_dir", "expect"],
-                    "drift" => &["exit_code", "expect"],
-                    _ => &["expect"],
+                    "status" => &["require_dir", "require_order", "expect"],
+                    "drift" => &["exit_code", "require_order", "expect"],
+                    _ => &["require_order", "expect"],
                 },
             )?;
             let expect = m

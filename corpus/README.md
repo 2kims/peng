@@ -100,15 +100,16 @@ Steps (`op`):
 | `symlink` | `path`, `target` | create a symlink, parent directories created (unix scenarios only) |
 | `chmod` | `path`, `mode` (octal string) | unix scenarios only |
 | `exec_sql` | `sql_b64` | run SQL on the database out of band, through the runner's own SQLite connection (foreign keys on, no transaction added) |
-| `up` | `out_of_order?` (`error`/`warn`), `require_dir?` (`true`), `newer?` (`error`/`warn`), `checksum_changed?` (`error`/`warn`), `atomic?` (`true`), `expect` | engine command |
-| `down` | `expect` | engine command |
+| `up` | `out_of_order?` (`error`/`warn`), `require_dir?` (`true`), `newer?` (`error`/`warn`), `checksum_changed?` (`error`/`warn`), `atomic?` (`true`), `dev?` (`true`), `require_order?` (`true`), `expect` | engine command |
+| `down` | `require_order?` (`true`), `expect` | engine command |
 | `adopt` | `from_user_version?` (`true`), `through?` (string), `expect` | engine command: `adopt` with `--from-user-version` and/or `--through <through>` as given (neither, to test the usage error) |
-| `status` | `require_dir?` (`true`), `expect` | engine command |
-| `drift` | `exit_code?` (`true`), `expect` | engine command |
+| `status` | `require_dir?` (`true`), `require_order?` (`true`), `expect` | engine command |
+| `drift` | `exit_code?` (`true`), `require_order?` (`true`), `expect` | engine command |
 
 The optional fields of engine steps become flags after
 `--base-dir <case root>`: `out_of_order` gives `--out-of-order <v>`, then
-the switches `--require-dir`, `--atomic`, `--exit-code`, then
+the switches `--require-dir`, `--atomic`, `--exit-code`, `--dev`,
+`--require-order`, then
 `--newer <v>` and `--checksum-changed <v>`, each only when its field is
 present.
 | `concurrent_up` | `n`, `expect_total_applied` | run `up` from `n` processes at once; the sum of `applied` lengths must equal `expect_total_applied` and every process must exit 0 |

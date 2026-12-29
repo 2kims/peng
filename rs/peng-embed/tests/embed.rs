@@ -129,3 +129,15 @@ fn directory_without_migrations_is_empty() {
             .is_empty()
     );
 }
+
+#[test]
+fn the_order_file_is_embedded() {
+    static WITH_ORDER: StaticSource = embed_migrations!("tests/fixtures/with_order");
+    let file = std::fs::read(fixture("with_order").join("order")).unwrap();
+    assert_eq!(WITH_ORDER.1, Some(file.as_slice()));
+    let order = WITH_ORDER.order().unwrap().unwrap();
+    assert_eq!(order.content, file);
+    assert_eq!(order.dir, "embedded migrations");
+    assert_eq!(ORDERED.1, None);
+    assert_eq!(ORDERED.order().unwrap(), None);
+}

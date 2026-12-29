@@ -447,6 +447,17 @@ func errorSiteCases() []siteCase {
 				"message": `peng/sqlite: an atomic up cannot apply 2_b: its "-- peng:foreign_keys off" directive turns foreign keys off outside a transaction`}),
 		},
 		{
+			name: "order-not-in-file", category: CatOrder,
+			run: up(func(p *project) {
+				ok(p)
+				p.write("order", "# empty\n")
+			}),
+			fields: func(p *project) map[string]any {
+				return map[string]any{"migrations": []string{"1_a"},
+					"message": "peng/sqlite: migration(s) not in " + filepath.Join(p.dir, "order") + " yet: 1_a — CI adds them when they reach main; on a development database, run `peng up --dev`"}
+			},
+		},
+		{
 			name: "cancelled-during-body", category: CatCancelled,
 			run: func(t *testing.T, p *project) (map[string]any, string) {
 				p.mig("1", "slow", "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 1000000000) SELECT count(*) FROM c;\n", "SELECT 1;\n")

@@ -12,7 +12,7 @@ SQLite can line up.
 
 ### Added
 
-- **Migration order file** (Go engine; see
+- **Migration order file** (both engines; see
   [docs/migrations.md](docs/migrations.md#the-order-file)).
   `peng order init` writes `.peng/migrations/order`, and `up`, `down`,
   `status`, `drift` and schema snapshots then follow its order instead of
@@ -21,8 +21,18 @@ SQLite can line up.
   on a development database. `peng order verify` checks a branch's new
   migrations on top of the latest main, and `peng order append` adds
   merged migrations to the file in CI; the `peng-order` GitHub Action
-  runs both. Not supported yet: `squash`, `adopt`, `peng-lint`'s replay, sqlc's schema
-  order and the Rust engine.
+  runs both. Apps that embed the Rust engine
+  pass the file along with bundled migrations (`order` in peng-node and
+  `--stdin`; `embed_migrations!` and directories include it). Not
+  supported yet: `squash`, `adopt`, `peng-lint`'s replay and sqlc's
+  schema order.
+
+  Breaking for Rust code that builds a `StaticSource` by hand: it has a
+  second field, the order file's content or `None`. `Options`,
+  `MigrationStatus`, `Category` and `DriftKind` also gained members, which
+  affects struct literals without `..Default::default()` and exhaustive
+  matches (and exhaustive switches over the TypeScript unions). A custom
+  `MigrationSource` that wraps a directory must implement `order()`.
 
 ### Changed
 

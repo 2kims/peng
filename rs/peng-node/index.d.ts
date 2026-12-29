@@ -22,6 +22,20 @@ export interface Options {
   dir?: string
   /** In-memory migrations (for example bundled with the app). */
   migrations?: MigrationInput[]
+  /**
+   * With `migrations`: the content of the project's migration order file
+   * (`.peng/migrations/order`), if it has one. Without it migrations are
+   * applied in version order. `dir` reads the file itself. `adopt` refuses
+   * it for now (`usage`).
+   */
+  order?: string
+  /** A missing migration order is an error (`migration_order`), in `adopt` too. */
+  requireOrder?: boolean
+  /**
+   * `up` on a development database: also apply migrations that are not in
+   * the migration order file yet. Never set it for a shared database.
+   */
+  dev?: boolean
   /** Directory a relative database path resolves against. */
   baseDir?: string
   outOfOrder?: 'error' | 'warn'
@@ -77,7 +91,7 @@ export type Category =
   | 'migration_pair' | 'out_of_order' | 'empty_migration' | 'validation'
   | 'directive' | 'lock' | 'sql' | 'fk_violation' | 'fk_toggle'
   | 'bookkeeping' | 'missing_files' | 'cancelled' | 'newer_database'
-  | 'drift' | 'atomic_unsupported' | 'internal'
+  | 'drift' | 'atomic_unsupported' | 'migration_order' | 'internal'
 
 export interface Violation {
   table: string
@@ -139,6 +153,8 @@ export interface MigrationStatus {
   duration_ms?: number
   checksum_changed?: true
   out_of_order?: true
+  /** Not in the migration order file yet. */
+  unordered?: true
   applied_checksum: string
   current_checksum: string
 }
@@ -146,7 +162,7 @@ export interface MigrationStatus {
 export interface StatusResult extends Envelope<'status'> { migrations?: MigrationStatus[] }
 
 export interface DriftIssue {
-  kind: 'checksum_changed' | 'orphaned' | 'out_of_order'
+  kind: 'checksum_changed' | 'orphaned' | 'out_of_order' | 'order_mismatch'
   version: string
   name: string
   detail: string

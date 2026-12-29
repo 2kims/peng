@@ -145,6 +145,12 @@ pub(crate) fn join_label(dir: &Path, file: &str) -> String {
     join(dir, file).label
 }
 
+/// [`join_label`] with the path to open.
+pub(crate) fn join_path(dir: &Path, file: &str) -> (String, PathBuf) {
+    let p = join(dir, file);
+    (p.label, p.path)
+}
+
 /// A migration being paired: each half is whatever the source needs to
 /// load that body.
 struct Pair<T> {
@@ -298,7 +304,7 @@ pub(crate) fn dir_is_missing(dir: &Path) -> bool {
 /// Go's `errors.Is(err, fs.ErrNotExist)` for an OS error: `ENOENT` on
 /// Unix; `ERROR_FILE_NOT_FOUND`, `ERROR_PATH_NOT_FOUND` and
 /// `ERROR_BAD_NETPATH` on Windows.
-fn is_not_exist(e: &io::Error) -> bool {
+pub(crate) fn is_not_exist(e: &io::Error) -> bool {
     if cfg!(windows) {
         matches!(e.raw_os_error(), Some(2 | 3 | 53))
     } else {

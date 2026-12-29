@@ -1,0 +1,15 @@
+{
+  "id": "order_late_applies_with_dev",
+  "description": "--dev applies a line that is late.",
+  "steps": [
+    {"op": "write", "path": "m/1005_b.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1005_b.down.sql", "body_b64": "RFJPUCBUQUJMRSBiOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxMDA1X2Igc2hhMjU2OmNmM2UyZmU4MDY3NmI0NGFlMTYzYzI5YWNlMjdmMGIxODFhOTAxMmU0YWYyNGM0MDQ4N2U1Nzg2NjM3MzQxYmEK"},
+    {"op": "up", "expect": {"ok": true, "applied": [{"version": "1005", "name": "b"}]}},
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxMDAwX2Egc2hhMjU2OjU1YjVkYjU3ZGVlNmQ4MWE5ZmRjMWFlZmMwNjI1MGFjNjg2Y2E2MTU4N2JlMDBlZjhhMWY2ZTI1MTBmMWY4MjEKMTAwNV9iIHNoYTI1NjpjZjNlMmZlODA2NzZiNDRhZTE2M2MyOWFjZTI3ZjBiMTgxYTkwMTJlNGFmMjRjNDA0ODdlNTc4NjYzNzM0MWJhCg=="},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "migrations": ["1000_a"], "message": "peng/sqlite: this database did not follow m/order: not applied, although later migrations are: 1000_a — bring a shared database back to that order by hand; rebuild a development database, or run `peng up --dev`"}}},
+    {"op": "up", "dev": true, "expect": {"ok": true, "applied": [{"version": "1000", "name": "a"}]}}
+  ]
+}

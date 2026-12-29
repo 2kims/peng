@@ -28,7 +28,7 @@ pub(crate) fn type_error(env: &Env, msg: impl Into<String>) -> napi::Error {
 #[derive(Debug)]
 pub(crate) enum Source {
     Dir(PathBuf),
-    Memory(Vec<Migration>),
+    Memory(Vec<Migration>, Option<String>),
 }
 
 /// The engine inputs one `Options` object carries.
@@ -82,7 +82,7 @@ pub(crate) fn object<'a>(
 
 /// Parses an `Options` object (`index.d.ts`). Every field is type-checked
 /// for every operation; `outOfOrder`, `newer`, `checksumChanged` and
-/// `atomic` only affect `up`, `requireMigrations` `up` and `status`, and
+/// `atomic` and `dev` only affect `up`, `requireMigrations` `up` and `status`, and
 /// `lockTimeoutMs` only `up` and `down` (status and drift take no lock).
 pub(crate) fn options(env: &Env, o: &Object) -> napi::Result<Parsed> {
     let dsn: String = required(env, o, "dsn", "options.dsn must be a string")?;
@@ -93,9 +93,13 @@ pub(crate) fn options(env: &Env, o: &Object) -> napi::Result<Parsed> {
         "migrations",
         "options.migrations must be an array of { version, name, up, down }",
     )?;
+    let order: Option<String> = field(env, o, "order", ORDER_MSG)?;
+    if order.is_some() && dir.is_some() {
+        return Err(type_error(env, ORDER_MSG));
+    }
     let source = match (dir, migrations) {
         (Some(d), None) => Source::Dir(PathBuf::from(d)),
-        (None, Some(list)) => Source::Memory(migration_list(env, &list)?),
+        (None, Some(list)) => Source::Memory(migration_list(env, &list)?, order),
         (Some(_), Some(_)) => {
             return Err(type_error(
                 env,
@@ -152,6 +156,14 @@ pub(crate) fn options(env: &Env, o: &Object) -> napi::Result<Parsed> {
     .unwrap_or(false);
     let atomic =
         field::<bool>(env, o, "atomic", "options.atomic must be a boolean")?.unwrap_or(false);
+    let dev = field::<bool>(env, o, "dev", "options.dev must be a boolean")?.unwrap_or(false);
+    let require_order = field::<bool>(
+        env,
+        o,
+        "requireOrder",
+        "options.requireOrder must be a boolean",
+    )?
+    .unwrap_or(false);
     let lock_timeout = field::<f64>(env, o, "lockTimeoutMs", LOCK_TIMEOUT_MSG)?
         .map(|ms| lock_timeout(ms).ok_or_else(|| type_error(env, LOCK_TIMEOUT_MSG)))
         .transpose()?;
@@ -167,9 +179,13 @@ pub(crate) fn options(env: &Env, o: &Object) -> napi::Result<Parsed> {
             newer,
             checksum_changed,
             atomic,
+            dev,
+            require_order,
         },
     })
 }
+
+const ORDER_MSG: &str = "options.order must be a string, the content of the migration order file, given with migrations (dir has its own file)";
 
 const ADOPT_MSG: &str =
     "adopt options need exactly one of fromUserVersion: true and through: <version>";

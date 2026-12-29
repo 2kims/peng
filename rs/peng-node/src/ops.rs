@@ -13,7 +13,8 @@ use napi::ScopedTask;
 use napi::bindgen_prelude::{Object, Unknown};
 use peng_core::Error;
 use peng_sqlite::{
-    Adopt, AdoptOutcome, DirSource, DownOutcome, MemorySource, Migrator, Options, UpOutcome,
+    Adopt, AdoptOutcome, DirSource, DownOutcome, MemorySource, Migrator, Options, OrderedSource,
+    UpOutcome,
 };
 use serde_json::Value;
 
@@ -131,7 +132,14 @@ fn migrator(input: Parsed) -> Result<Migrator, Error> {
 fn new_migrator(dsn: &str, source: Source, options: Options) -> Result<Migrator, Error> {
     match source {
         Source::Dir(d) => Migrator::new(dsn, DirSource(d), options),
-        Source::Memory(list) => Migrator::new(dsn, MemorySource(list), options),
+        Source::Memory(list, None) => Migrator::new(dsn, MemorySource(list), options),
+        Source::Memory(list, Some(order)) => {
+            let source = OrderedSource {
+                source: MemorySource(list),
+                order: order.into_bytes(),
+            };
+            Migrator::new(dsn, source, options)
+        }
     }
 }
 
@@ -205,7 +213,7 @@ mod tests {
                 command,
                 Parsed {
                     dsn: "   ".into(),
-                    source: Source::Memory(Vec::new()),
+                    source: Source::Memory(Vec::new(), None),
                     options: Options::default(),
                 },
             );

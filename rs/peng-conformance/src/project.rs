@@ -437,6 +437,7 @@ mod tests {
             ("newer_database", true),
             ("drift", true),
             ("atomic_unsupported", true),
+            ("migration_order", true),
         ] {
             let got = project(&json!({"error": {"category": cat, "message": "m"}}), &[]);
             assert_eq!(got["error"].get("message").is_some(), keep, "{cat}");

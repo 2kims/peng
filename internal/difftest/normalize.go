@@ -51,6 +51,7 @@ var exactMessageCategories = map[string]bool{
 	"newer_database":     true,
 	"drift":              true,
 	"atomic_unsupported": true,
+	"migration_order":    true,
 }
 
 // Roots is the list of strings that stand for a case root: the root as

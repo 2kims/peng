@@ -32,6 +32,7 @@
             "newer_database",
             "drift",
             "atomic_unsupported",
+            "migration_order",
             "internal"
           ]
         },
@@ -201,6 +202,9 @@
         "out_of_order": {
           "const": true
         },
+        "unordered": {
+          "const": true
+        },
         "applied_checksum": {
           "type": "string"
         },
@@ -224,7 +228,8 @@
           "enum": [
             "checksum_changed",
             "orphaned",
-            "out_of_order"
+            "out_of_order",
+            "order_mismatch"
           ]
         },
         "version": {
@@ -481,7 +486,8 @@
                 "enum": [
                   "checksum_changed",
                   "orphaned",
-                  "out_of_order"
+                  "out_of_order",
+                  "order_mismatch"
                 ]
               },
               "version": {

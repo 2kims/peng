@@ -467,7 +467,7 @@ static EMBEDDED: [EmbeddedMigration; 3] = [
 
 #[test]
 fn source_static_bytes_are_exact_with_embedded_labels() {
-    let ms = StaticSource(&EMBEDDED).load().expect("load");
+    let ms = StaticSource(&EMBEDDED, None).load().expect("load");
     assert_eq!(
         ids(&ms),
         [
@@ -482,7 +482,10 @@ fn source_static_bytes_are_exact_with_embedded_labels() {
     assert_eq!(&*ms[2].up, b"\xef\xbb\xbfUP 9\r\n");
     assert_eq!(&*ms[1].down, b"");
     assert!(matches!(ms[2].up, Cow::Borrowed(_)));
-    assert_eq!(StaticSource(&EMBEDDED).describe(), "embedded migrations");
+    assert_eq!(
+        StaticSource(&EMBEDDED, None).describe(),
+        "embedded migrations"
+    );
 }
 
 static EMBEDDED_DUP: [EmbeddedMigration; 3] = [
@@ -508,7 +511,9 @@ static EMBEDDED_DUP: [EmbeddedMigration; 3] = [
 
 #[test]
 fn source_static_duplicate_version_is_rejected() {
-    let err = StaticSource(&EMBEDDED_DUP).load().expect_err("duplicate");
+    let err = StaticSource(&EMBEDDED_DUP, None)
+        .load()
+        .expect_err("duplicate");
     pair_error(
         &err,
         "migrations 2_alpha and 2_zeta share version 2 (every migration needs its own version)",

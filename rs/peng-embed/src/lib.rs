@@ -6,8 +6,10 @@
 //! compile time, and a collection error is a `compile_error!` with the same
 //! message; bodies are `include_bytes!` of each file (so editing a file
 //! rebuilds, and bytes are exact); the expansion is
-//! `::peng_core::StaticSource(&[::peng_core::EmbeddedMigration { .. }, ..])`
-//! in version order. No dependencies beyond `proc_macro` and `peng-core`.
+//! `::peng_core::StaticSource(&[::peng_core::EmbeddedMigration { .. }, ..], order)`
+//! in version order, where `order` is the content of the directory's
+//! migration order file (contract 5.12), or `None`. An order file that
+//! cannot be read or does not match the migrations is a compile error. No dependencies beyond `proc_macro` and `peng-core`.
 //!
 //! The argument is one plain string literal (escapes and raw strings
 //! allowed); an absolute path is used as is. Unlike `peng_core::collect`,
@@ -17,8 +19,11 @@
 //! empty `StaticSource`.
 //!
 //! Cargo rebuilds when an embedded file changes, but not when a migration
-//! is added to or removed from the directory: stable Rust gives a
-//! proc-macro no way to track a directory. To rebuild on those too, add a
+//! is added to or removed from the directory, or when the migration order
+//! file first appears: stable Rust gives a proc-macro no way to track a
+//! directory. A build that misses a new order file applies migrations in
+//! version order; `Options::require_order` makes that an error. To rebuild
+//! on all of these, add a
 //! build script to the crate that uses the macro (the path is relative to
 //! its manifest, like the macro's):
 //!
@@ -62,6 +67,15 @@ fn expand(input: TokenStream) -> Result<String, String> {
     }
     let migrations = peng_core::collect(&dir).map_err(|e| e.message)?;
 
+    let order = peng_core::read_order(&dir).map_err(|e| e.message)?;
+    if let Some(o) = &order {
+        let entries = peng_core::parse_order(&o.label, &o.content).map_err(|e| e.message)?;
+        let mismatches = peng_core::order_mismatches(&entries, &migrations);
+        if let Some(e) = peng_core::order_mismatch_error(&o.label, &mismatches) {
+            return Err(e.message);
+        }
+    }
+
     let mut code = String::from("::peng_core::StaticSource(&[");
     for m in &migrations {
         let up = dir.join(format!("{}_{}.up.sql", m.version, m.name));
@@ -77,7 +91,17 @@ fn expand(input: TokenStream) -> Result<String, String> {
             path_lit(&down)?,
         );
     }
-    code.push_str("])");
+    code.push_str("], ");
+    if order.is_some() {
+        let path = path_lit(&dir.join(peng_core::ORDER_FILE_NAME))?;
+        let _ = write!(
+            code,
+            "::core::option::Option::Some(::core::include_bytes!({path}))"
+        );
+    } else {
+        code.push_str("::core::option::Option::None");
+    }
+    code.push(')');
     Ok(code)
 }
 

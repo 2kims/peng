@@ -141,18 +141,18 @@ func success(cmd string, fields map[string]any) result {
 
 // commandFlags lists each command's flags and which are required.
 var commandFlags = map[string]struct{ allowed, required []string }{
-	"up":            {[]string{"dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms", "require-dir", "newer", "checksum-changed", "atomic"}, []string{"dsn", "dir"}},
-	"down":          {[]string{"dsn", "dir", "base-dir", "lock-timeout-ms"}, []string{"dsn", "dir"}},
+	"up":            {[]string{"dsn", "dir", "base-dir", "out-of-order", "lock-timeout-ms", "require-dir", "newer", "checksum-changed", "atomic", "dev", "require-order"}, []string{"dsn", "dir"}},
+	"down":          {[]string{"dsn", "dir", "base-dir", "lock-timeout-ms", "require-order"}, []string{"dsn", "dir"}},
 	"adopt":         {[]string{"dsn", "dir", "base-dir", "from-user-version", "through", "lock-timeout-ms"}, []string{"dsn", "dir"}},
-	"status":        {[]string{"dsn", "dir", "base-dir", "require-dir"}, []string{"dsn", "dir"}},
-	"drift":         {[]string{"dsn", "dir", "base-dir", "exit-code"}, []string{"dsn", "dir"}},
+	"status":        {[]string{"dsn", "dir", "base-dir", "require-dir", "require-order"}, []string{"dsn", "dir"}},
+	"drift":         {[]string{"dsn", "dir", "base-dir", "exit-code", "require-order"}, []string{"dsn", "dir"}},
 	"validate":      {[]string{"label", "file"}, []string{"label", "file"}},
 	"normalize-dsn": {[]string{"dsn", "base-dir"}, []string{"dsn"}},
 	"version":       {nil, nil},
 }
 
 // switchFlags take no value (contract section 1): present means on.
-var switchFlags = map[string]bool{"from-user-version": true, "require-dir": true, "atomic": true, "exit-code": true}
+var switchFlags = map[string]bool{"from-user-version": true, "require-dir": true, "atomic": true, "exit-code": true, "dev": true, "require-order": true}
 
 // parseFlags reads "--name value" and "--name=value" pairs, and switches.
 func parseFlags(cmd string, args []string) (map[string]string, *Error) {
@@ -292,7 +292,8 @@ func provider(flags map[string]string, opts ...sqlite.Option) (*sqlite.Provider,
 	if err != nil {
 		return nil, err
 	}
-	return sqlite.NewProvider(peng.Config{Dialect: peng.DialectSQLite, MigrationsDir: flags["dir"]}, dsn, opts...)
+	_, requireOrder := flags["require-order"]
+	return sqlite.NewProvider(peng.Config{Dialect: peng.DialectSQLite, MigrationsDir: flags["dir"], RequireOrder: requireOrder}, dsn, opts...)
 }
 
 // waitForLock bounds the wait for the cross-process lock: it takes the
@@ -367,7 +368,11 @@ func upCmd(ctx context.Context, flags map[string]string, lockTimeout time.Durati
 	if err := waitForLock(ctx, p, lockTimeout); err != nil {
 		return done(err)
 	}
-	ms, err := p.Up(ctx)
+	apply := p.Up
+	if _, ok := flags["dev"]; ok {
+		apply = p.UpUnordered
+	}
+	ms, err := apply(ctx)
 	for _, m := range ms {
 		applied = append(applied, migrationID{m.Version, m.Name})
 	}
@@ -455,6 +460,7 @@ type statusEntry struct {
 	DurationMs      int64  `json:"duration_ms,omitempty"`
 	ChecksumChanged bool   `json:"checksum_changed,omitempty"`
 	OutOfOrder      bool   `json:"out_of_order,omitempty"`
+	Unordered       bool   `json:"unordered,omitempty"`
 	AppliedChecksum string `json:"applied_checksum"`
 	CurrentChecksum string `json:"current_checksum"`
 }
@@ -477,6 +483,7 @@ func statusCmd(ctx context.Context, flags map[string]string, opts []sqlite.Optio
 			Applied:         s.Applied,
 			ChecksumChanged: s.ChecksumChanged,
 			OutOfOrder:      s.OutOfOrder,
+			Unordered:       s.Unordered,
 			AppliedChecksum: s.AppliedChecksum,
 			CurrentChecksum: s.CurrentChecksum,
 		}

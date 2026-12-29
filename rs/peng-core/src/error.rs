@@ -30,12 +30,13 @@ pub enum Category {
     NewerDatabase,
     Drift,
     AtomicUnsupported,
+    MigrationOrder,
     Internal,
 }
 
 impl Category {
     /// Every category, in contract order.
-    pub const ALL: [Category; 20] = [
+    pub const ALL: [Category; 21] = [
         Category::Usage,
         Category::DsnInvalid,
         Category::DatabaseNotFound,
@@ -55,6 +56,7 @@ impl Category {
         Category::NewerDatabase,
         Category::Drift,
         Category::AtomicUnsupported,
+        Category::MigrationOrder,
         Category::Internal,
     ];
 
@@ -80,6 +82,7 @@ impl Category {
             Category::NewerDatabase => "newer_database",
             Category::Drift => "drift",
             Category::AtomicUnsupported => "atomic_unsupported",
+            Category::MigrationOrder => "migration_order",
             Category::Internal => "internal",
         }
     }
@@ -106,6 +109,7 @@ impl Category {
                 | Category::NewerDatabase
                 | Category::Drift
                 | Category::AtomicUnsupported
+                | Category::MigrationOrder
         )
     }
 }
@@ -137,7 +141,7 @@ pub struct Violation {
 /// the shape of `drift`'s issues, section 2).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Issue {
-    /// `checksum_changed`, `orphaned` or `out_of_order`.
+    /// `checksum_changed`, `orphaned`, `out_of_order` or `order_mismatch`.
     pub kind: String,
     pub version: String,
     pub name: String,
@@ -241,6 +245,7 @@ mod tests {
             Category::NewerDatabase,
             Category::Drift,
             Category::AtomicUnsupported,
+            Category::MigrationOrder,
         ];
         for c in Category::ALL {
             assert_eq!(c.message_is_exact(), exact.contains(&c), "{c}");

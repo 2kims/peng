@@ -1,0 +1,20 @@
+{
+  "id": "order_file_invalid",
+  "description": "A line that is not one, such as a merge conflict marker, fails every command.",
+  "steps": [
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "Iwo8PDw8PDw8IEhFQUQK"},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "message": "m/order:2: expected `<version>_<name> sha256:<64 hex digits>`, got \"<<<<<<< HEAD\""}}},
+    {"op": "status", "expect": {"ok": false, "error": {"category": "migration_order", "message": "m/order:2: expected `<version>_<name> sha256:<64 hex digits>`, got \"<<<<<<< HEAD\""}}},
+    {"op": "drift", "expect": {"ok": false, "error": {"category": "migration_order", "message": "m/order:2: expected `<version>_<name> sha256:<64 hex digits>`, got \"<<<<<<< HEAD\""}}},
+    {"op": "write", "path": "m/order", "body_b64": "IwoxMDAwX0EgU0hBMjU2OjU1QjVEQjU3REVFNkQ4MUE5RkRDMUFFRkMwNjI1MEFDNjg2Q0E2MTU4N0JFMDBFRjhBMUY2RTI1MTBGMUY4MjEK"},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "message": "m/order:2: expected `<version>_<name> sha256:<64 hex digits>`, got \"1000_A SHA256:55B5DB57DEE6D81A9FDC1AEFC06250AC686CA61587BE00EF8A1F6E2510F1F821\""}}},
+    {"op": "write", "path": "m/order", "body_b64": "IwoxMDAwX2EJc2hhMjU2OjU1YjVkYjU3ZGVlNmQ4MWE5ZmRjMWFlZmMwNjI1MGFjNjg2Y2E2MTU4N2JlMDBlZjhhMWY2ZTI1MTBmMWY4MjEK"},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "message": "m/order:2: expected `<version>_<name> sha256:<64 hex digits>`, got \"1000_a\\tsha256:55b5db57dee6d81a9fdc1aefc06250ac686ca61587be00ef8a1f6e2510f1f821\""}}},
+    {"op": "write", "path": "m/order", "body_b64": "IwoxMDAwX2Egc2hhMjU2OjU1YjVkYjU3ZGVlNmQ4MWE5ZmRjMWFlZmMwNjI1MGFjNjg2Y2E2MTU4N2JlMDBlZjhhMWY2ZTI1MTBmMWY4MjEKMTAwMF9iIHNoYTI1NjpjZjNlMmZlODA2NzZiNDRhZTE2M2MyOWFjZTI3ZjBiMTgxYTkwMTJlNGFmMjRjNDA0ODdlNTc4NjYzNzM0MWJhCg=="},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "message": "m/order:3: version 1000 is already on line 2"}}},
+    {"op": "write", "path": "m/order", "body_b64": "IwoxMDAwX2Egc2hhMjU2OjU1YjVkYjU3ZGVlNmQ4MWE5ZmRjMWFlZmMwNjI1MGFjNjg2Y2E2MTU4N2JlMDBlZjhhMWY2ZTI1MTBmMWY4MjENMTAwNV9iIHNoYTI1NjpjZjNlMmZlODA2NzZiNDRhZTE2M2MyOWFjZTI3ZjBiMTgxYTkwMTJlNGFmMjRjNDA0ODdlNTc4NjYzNzM0MWJhCg=="},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "message": "m/order:2: carriage return inside a line; lines must end with a newline"}}}
+  ]
+}

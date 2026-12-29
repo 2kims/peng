@@ -151,7 +151,7 @@ For `squash`, the existing versions are the active files (the ones the squash ar
 
 ## The order file
 
-> Work in progress: `squash`, `adopt`, `peng-lint`'s replay, sqlc's schema order and the Rust engine
+> Work in progress: `squash`, `adopt`, `peng-lint`'s replay and sqlc's schema order
 > do not support the file. Design:
 > [migration-order-design-WIP.md](migration-order-design-WIP.md).
 

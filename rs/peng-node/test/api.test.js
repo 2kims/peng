@@ -368,3 +368,18 @@ test('fk_violation carries existing_rows only under off-strict', async t => {
   assert.match(strict.error.message,
     /ran with foreign keys off-strict and left foreign key violation\(s\): c\(pid\) = \(7\) → p \(existing rows: 0, new rows: 1\); the migration was rolled back$/)
 })
+
+test('order: in-memory migrations follow the migration order', async t => {
+  const dsn = path.join(tmpdir(t), 'db')
+  const sha = m => require('node:crypto').createHash('sha256').update(m.up).digest('hex')
+  const line = m => `${m.version}_${m.name} sha256:${sha(m)}\n`
+  const [a, b] = [simple('1'), simple('2')]
+  const refused = failed(await peng.up({ dsn, migrations: [a, b], order: line(b) }), 'migration_order')
+  assert.deepEqual(refused.error.migrations, ['1_m'])
+  assert.deepEqual(ok(await peng.status({ dsn, migrations: [a, b], order: line(b) })).migrations.map(m => [m.version, m.unordered]), [['2', undefined], ['1', true]])
+  assert.deepEqual(versions(ok(await peng.up({ dsn, migrations: [a, b], order: line(b), dev: true })).applied), ['2', '1'])
+  assert.deepEqual(versions([ok(await peng.down({ dsn, migrations: [a, b], order: line(b) + line(a) })).reverted]), ['1'])
+  failed(await peng.up({ dsn, migrations: [a, b], requireOrder: true }), 'migration_order')
+  await assert.rejects(async () => peng.up({ dsn, dir: 'm', order: '' }), TypeError)
+  await assert.rejects(async () => peng.up({ dsn, migrations: [a], order: 1 }), TypeError)
+})
