@@ -1,6 +1,6 @@
 # Migration order: design (WIP)
 
-> **Status:** design agreed 2026-12-28. Steps 1 to 3 of the build
+> **Status:** design agreed 2026-12-28. Steps 1 to 4 of the build
 > plan are implemented; the rest is not. Names in later steps are
 > provisional.
 
@@ -222,10 +222,10 @@ belong in one migration, which runs in one transaction.
 `peng_migrations` does not change. The file holds the order, so the
 database does not need a sequence column.
 
-The Rust engine must follow the same rules. In-memory sources (`--stdin`,
-peng-node, peng-embed) have no directory to read the file from and need a
-way to pass it. That means changes to
-[rust-compat-contract.md](rust-compat-contract.md) and new corpus scenarios.
+The Rust engine follows the same rules: section 5.12 of
+[rust-compat-contract.md](rust-compat-contract.md) and the `order_*` corpus
+scenarios. In-memory sources (`--stdin`, peng-node) get the file's content
+from the caller; peng-embed includes the file.
 
 ## Version collisions (done)
 
@@ -266,12 +266,12 @@ each shared database up to date first.
 3. `order verify` and `order append` (with `--dry-run`) for both dialects,
    and the `peng-order` GitHub Action, which does the commit and push.
    **Done.**
-4. The Rust engine and in-memory sources.
+4. The Rust engine and in-memory sources, with corpus scenarios. **Done.**
 5. `squash`, `adopt`, `peng-lint` and the sqlc schema. (MCP, the server and
    the TUI already use the shared order.)
 6. The shared-tables comment.
 
-Until step 4 ships, the Rust engine would ignore an order file and use
+The Rust engine of earlier releases ignores an order file and uses
 version order. Steps 2 to 5 should therefore ship
 in one release.
 

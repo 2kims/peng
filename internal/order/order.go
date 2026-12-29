@@ -89,22 +89,39 @@ func Parse(path, content string) ([]Entry, error) {
 		n++
 		line = strings.TrimSpace(line)
 		if strings.Contains(line, "\r") {
-			return nil, fmt.Errorf("%s:%d: carriage return inside a line; lines must end with a newline", path, n)
+			return nil, errorf(nil, "%s:%d: carriage return inside a line; lines must end with a newline", path, n)
 		}
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		m := linePattern.FindStringSubmatch(line)
 		if m == nil {
-			return nil, fmt.Errorf("%s:%d: expected `<version>_<name> sha256:<64 hex digits>`, got %q", path, n, line)
+			return nil, errorf(nil, "%s:%d: expected `<version>_<name> sha256:<64 hex digits>`, got %q", path, n, line)
 		}
 		if first, ok := seen[m[1]]; ok {
-			return nil, fmt.Errorf("%s:%d: version %s is already on line %d", path, n, m[1], first)
+			return nil, errorf(nil, "%s:%d: version %s is already on line %d", path, n, m[1], first)
 		}
 		seen[m[1]] = n
 		entries = append(entries, Entry{Version: m[1], Name: m[2], Checksum: m[3]})
 	}
 	return entries, nil
+}
+
+// Error is a problem with the order file, or with a database or directory
+// that does not match it.
+type Error struct {
+	// Migrations are the migrations concerned, as <version>_<name>.
+	Migrations []string
+	// Missing is set when an applied migration's files are gone.
+	Missing *Entry
+
+	msg string
+}
+
+func (e *Error) Error() string { return e.msg }
+
+func errorf(migrations []string, format string, args ...any) error {
+	return &Error{Migrations: migrations, msg: fmt.Sprintf(format, args...)}
 }
 
 // Set is a migrations directory together with its order file.
@@ -167,7 +184,7 @@ func LoadEntries(cfg peng.Config) (*Set, error) {
 	}
 	if !has {
 		if cfg.RequireOrder {
-			return nil, fmt.Errorf("the migration order file %s is missing, and require_order is set: ship it with the migrations, or run `peng order init` if the project never had one", path)
+			return nil, errorf(nil, "the migration order file %s is missing, and require_order is set: ship it with the migrations, or run `peng order init` if the project never had one", path)
 		}
 		return &Set{path: path}, nil
 	}
@@ -215,10 +232,12 @@ func (s *Set) checkFiles() error {
 		return nil
 	}
 	parts := make([]string, len(issues))
+	names := make([]string, len(issues))
 	for i, x := range issues {
-		parts[i] = fmt.Sprintf("%s_%s: %s", x.Version, x.Name, x.Detail)
+		names[i] = x.Version + "_" + x.Name
+		parts[i] = names[i] + ": " + x.Detail
 	}
-	return fmt.Errorf("the migrations do not match %s: %s", s.path, strings.Join(parts, "; "))
+	return errorf(names, "the migrations do not match %s: %s", s.path, strings.Join(parts, "; "))
 }
 
 // Late returns the versions of the ordered migrations that are not
@@ -262,10 +281,10 @@ func (s *Set) PlanUp(applied []peng.MigrationRecord, allowUnordered, allowLate b
 		}
 	}
 	if len(unordered) > 0 && !allowUnordered {
-		return nil, nil, fmt.Errorf("migration(s) not in %s yet: %s — CI adds them when they reach main; on a development database, run `peng up --dev`", s.path, ids(unordered))
+		return nil, nil, errorf(ids(unordered), "migration(s) not in %s yet: %s — CI adds them when they reach main; on a development database, run `peng up --dev`", s.path, strings.Join(ids(unordered), ", "))
 	}
 	if len(late) > 0 && !allowUnordered && !allowLate {
-		return nil, nil, fmt.Errorf("this database did not follow %s: not applied, although later migrations are: %s — bring a shared database back to that order by hand; rebuild a development database, or run `peng up --dev`", s.path, ids(late))
+		return nil, nil, errorf(ids(late), "this database did not follow %s: not applied, although later migrations are: %s — bring a shared database back to that order by hand; rebuild a development database, or run `peng up --dev`", s.path, strings.Join(ids(late), ", "))
 	}
 	return pending, late, nil
 }
@@ -293,7 +312,7 @@ func (s *Set) DownTarget(applied []peng.MigrationRecord) (*peng.Migration, error
 	}
 	for _, e := range s.Entries {
 		if _, ok := records[e.Version]; ok && !onDisk[e.ID()] {
-			return nil, fmt.Errorf("migration %s is recorded as applied but its files are missing from %s", e.ID(), filepath.Dir(s.path))
+			return nil, &Error{Missing: &e, msg: fmt.Sprintf("migration %s is recorded as applied but its files are missing from %s", e.ID(), filepath.Dir(s.path))}
 		}
 	}
 
@@ -314,7 +333,10 @@ func (s *Set) DownTarget(applied []peng.MigrationRecord) (*peng.Migration, error
 	}
 	for _, r := range applied {
 		if _, ok := unknown[r.Version]; ok && (target == nil || !r.AppliedAt.Before(rec.AppliedAt)) {
-			return nil, fmt.Errorf("migration %s (%s) is recorded as applied but its files are missing from %s", r.Version, r.Name, filepath.Dir(s.path))
+			return nil, &Error{
+				Missing: &Entry{Version: r.Version, Name: r.Name},
+				msg:     fmt.Sprintf("migration %s (%s) is recorded as applied but its files are missing from %s", r.Version, r.Name, filepath.Dir(s.path)),
+			}
 		}
 	}
 	return target, nil
@@ -396,10 +418,10 @@ func versions(applied []peng.MigrationRecord) map[string]bool {
 	return out
 }
 
-func ids(ms []peng.Migration) string {
+func ids(ms []peng.Migration) []string {
 	out := make([]string, len(ms))
 	for i, m := range ms {
 		out[i] = id(m)
 	}
-	return strings.Join(out, ", ")
+	return out
 }

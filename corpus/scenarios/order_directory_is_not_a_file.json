@@ -1,0 +1,13 @@
+{
+  "id": "order_directory_is_not_a_file",
+  "description": "Something else named order is ignored.",
+  "steps": [
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/1005_b.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1005_b.down.sql", "body_b64": "RFJPUCBUQUJMRSBiOwo="},
+    {"op": "mkdir", "path": "m/order"},
+    {"op": "up", "expect": {"ok": true, "applied": [{"version": "1000", "name": "a"}, {"version": "1005", "name": "b"}]}},
+    {"op": "down", "expect": {"ok": true, "reverted": {"version": "1005", "name": "b"}}}
+  ]
+}

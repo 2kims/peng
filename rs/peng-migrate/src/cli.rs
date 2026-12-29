@@ -14,7 +14,7 @@ use peng_core::faults::Fault;
 use peng_core::{Category, Error};
 use peng_sqlite::{
     Adopt, AdoptOutcome, CancelToken, DirSource, DownOutcome, MemorySource, Migrator, Options,
-    OutOfOrder, Policy, UpOutcome,
+    OrderedSource, OutOfOrder, Policy, UpOutcome,
 };
 use serde_json::Value;
 
@@ -47,12 +47,21 @@ const SPECS: &[Spec] = &[
             "newer",
             "checksum-changed",
             "atomic",
+            "dev",
+            "require-order",
         ],
         required: &["dsn", "dir"],
     },
     Spec {
         name: "down",
-        allowed: &["dsn", "dir", "stdin", "base-dir", "lock-timeout-ms"],
+        allowed: &[
+            "dsn",
+            "dir",
+            "stdin",
+            "base-dir",
+            "lock-timeout-ms",
+            "require-order",
+        ],
         required: &["dsn", "dir"],
     },
     Spec {
@@ -69,12 +78,26 @@ const SPECS: &[Spec] = &[
     },
     Spec {
         name: "status",
-        allowed: &["dsn", "dir", "stdin", "base-dir", "require-dir"],
+        allowed: &[
+            "dsn",
+            "dir",
+            "stdin",
+            "base-dir",
+            "require-dir",
+            "require-order",
+        ],
         required: &["dsn", "dir"],
     },
     Spec {
         name: "drift",
-        allowed: &["dsn", "dir", "stdin", "base-dir", "exit-code"],
+        allowed: &[
+            "dsn",
+            "dir",
+            "stdin",
+            "base-dir",
+            "exit-code",
+            "require-order",
+        ],
         required: &["dsn", "dir"],
     },
     Spec {
@@ -104,6 +127,8 @@ const SWITCHES: &[&str] = &[
     "require-dir",
     "atomic",
     "exit-code",
+    "dev",
+    "require-order",
 ];
 
 /// A usage error: the message of a `usage` category error.
@@ -327,6 +352,8 @@ fn options(flags: &Flags, cancel: Option<CancelToken>) -> Result<Options, Usage>
             .map(|v| policy("checksum-changed", v))
             .transpose()?,
         atomic: flags.get("atomic").is_some(),
+        dev: flags.get("dev").is_some(),
+        require_order: flags.get("require-order").is_some(),
     })
 }
 
@@ -335,8 +362,18 @@ fn migrator(flags: &Flags, cancel: Option<CancelToken>) -> Result<Result<Migrato
     if flags.get("stdin").is_some() {
         // Read and parsed before the database is opened: input that is
         // not a migration list fails without touching it.
-        return Ok(crate::stdin::read(opts.cancel.as_ref())
-            .and_then(|list| Migrator::new(flags.required("dsn"), MemorySource(list), opts)));
+        return Ok(
+            crate::stdin::read(opts.cancel.as_ref()).and_then(|(list, order)| {
+                let (dsn, source) = (flags.required("dsn"), MemorySource(list));
+                match order {
+                    Some(o) => {
+                        let order = o.into_bytes();
+                        Migrator::new(dsn, OrderedSource { source, order }, opts)
+                    }
+                    None => Migrator::new(dsn, source, opts),
+                }
+            }),
+        );
     }
     let dir = DirSource(PathBuf::from(flags.required("dir")));
     Ok(Migrator::new(flags.required("dsn"), dir, opts))

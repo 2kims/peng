@@ -14,7 +14,7 @@ use crate::conn::{self, Conn, exec_error, sqlite_error};
 use crate::store::{self, Record};
 use crate::{
     DownOutcome, DriftIssue, DriftKind, DriftReport, MigrationStatus, Migrator, OutOfOrder, Policy,
-    Progress, UpOutcome, fk, lock,
+    Progress, UpOutcome, fk, lock, order,
 };
 
 /// An optional progress observer (contract 1.1); `None` costs nothing.
@@ -30,32 +30,16 @@ pub(crate) fn up(m: &Migrator, observer: Observer<'_>) -> UpOutcome {
     let mut applied = Vec::new();
     let mut warnings = Vec::new();
     let result = with_write_lock(m, observer, |conn, mut observer| {
-        let all = m.source.load()?;
+        let set = order::load(m)?;
         let rows = store::list(&conn.db).map_err(|e| e.wrap("list applied"))?;
-        guards(m, &all, &rows, &mut warnings)?;
+        guards(m, &set, &rows, &mut warnings)?;
+        let all = &set.migrations;
         let done: BTreeSet<&str> = rows.iter().map(|r| r.version.as_str()).collect();
-        let head = rows.iter().map(|r| r.version.as_str()).max().unwrap_or("");
-
-        let ooo: Vec<&Migration> = all
-            .iter()
-            .filter(|x| !done.contains(x.version.as_str()) && x.version.as_str() < head)
-            .collect();
-        if !ooo.is_empty() && m.options.out_of_order == OutOfOrder::Error {
-            let names: Vec<String> = ooo
-                .iter()
-                .map(|x| format!("{}_{}", x.version, x.name))
-                .collect();
-            return Err(Error::new(
-                Category::OutOfOrder,
-                format!(
-                    "peng/sqlite: out-of-order migration(s) rejected (current head: {head}): {} — rebase them to a version > {head}, or construct the Provider with sqlite.WithOutOfOrder(peng.OutOfOrderWarn) to apply anyway",
-                    names.join(", ")
-                ),
-            )
-            .with(|f| {
-                f.head = Some(head.to_owned());
-                f.migrations = names;
-            }));
+        let allow_late = m.options.out_of_order == OutOfOrder::Warn;
+        match &set.order {
+            Some(o) => o.check_up(&set, &rows, m.options.dev, allow_late)?,
+            None if allow_late => {}
+            None => refuse_out_of_order(all, &rows, &done)?,
         }
 
         if m.options.atomic {
@@ -67,7 +51,7 @@ pub(crate) fn up(m: &Migrator, observer: Observer<'_>) -> UpOutcome {
             applied = pending.iter().map(|x| x.id()).collect();
             return Ok(());
         }
-        for x in &all {
+        for x in all {
             if done.contains(x.version.as_str()) {
                 continue;
             }
@@ -102,6 +86,39 @@ pub(crate) fn up(m: &Migrator, observer: Observer<'_>) -> UpOutcome {
     }
 }
 
+/// Without an order file: fails when a pending migration is older than the
+/// head (contract 5.3 step 2).
+fn refuse_out_of_order(
+    all: &[Migration],
+    rows: &[Record],
+    done: &BTreeSet<&str>,
+) -> Result<(), Error> {
+    let head = rows.iter().map(|r| r.version.as_str()).max().unwrap_or("");
+
+    let ooo: Vec<&Migration> = all
+        .iter()
+        .filter(|x| !done.contains(x.version.as_str()) && x.version.as_str() < head)
+        .collect();
+    if !ooo.is_empty() {
+        let names: Vec<String> = ooo
+            .iter()
+            .map(|x| format!("{}_{}", x.version, x.name))
+            .collect();
+        return Err(Error::new(
+            Category::OutOfOrder,
+            format!(
+                "peng/sqlite: out-of-order migration(s) rejected (current head: {head}): {} — rebase them to a version > {head}, or construct the Provider with sqlite.WithOutOfOrder(peng.OutOfOrderWarn) to apply anyway",
+                names.join(", ")
+            ),
+        )
+        .with(|f| {
+            f.head = Some(head.to_owned());
+            f.migrations = names;
+        }));
+    }
+    Ok(())
+}
+
 /// `require_migrations`: fails when the source holds no migrations or its
 /// directory does not exist, before the lock or the database is touched
 /// (Go `checkRequired`).
@@ -131,18 +148,18 @@ fn require_migrations(m: &Migrator) -> Result<(), Error> {
 /// [`Policy::Error`], a warning with [`Policy::Warn`] (Go `checkGuards`).
 fn guards(
     m: &Migrator,
-    all: &[Migration],
+    set: &order::Set,
     rows: &[Record],
     warnings: &mut Vec<Error>,
 ) -> Result<(), Error> {
-    type Check = fn(&[Migration], &[Record]) -> Option<Error>;
+    type Check = fn(&order::Set, &[Record]) -> Option<Error>;
     let checks: [(Option<Policy>, Check); 2] = [
         (m.options.newer, newer_error),
         (m.options.checksum_changed, checksum_error),
     ];
     for (policy, check) in checks {
         let Some(policy) = policy else { continue };
-        if let Some(e) = check(all, rows) {
+        if let Some(e) = check(set, rows) {
             match policy {
                 Policy::Error => return Err(e),
                 Policy::Warn => warnings.push(e),
@@ -152,12 +169,18 @@ fn guards(
     Ok(())
 }
 
-fn newer_error(all: &[Migration], rows: &[Record]) -> Option<Error> {
-    let head = rows.iter().map(|r| r.version.as_str()).max()?;
-    let latest = all.iter().max_by(|a, b| a.version.cmp(&b.version));
-    if latest.is_some_and(|l| head <= l.version.as_str()) {
-        return None;
-    }
+fn newer_error(set: &order::Set, rows: &[Record]) -> Option<Error> {
+    let all = &set.migrations;
+    let (head, latest) = if let Some(o) = &set.order {
+        (o.newer(set, rows)?.version.as_str(), all.last())
+    } else {
+        let head = rows.iter().map(|r| r.version.as_str()).max()?;
+        let latest = all.iter().max_by(|a, b| a.version.cmp(&b.version));
+        if latest.is_some_and(|l| head <= l.version.as_str()) {
+            return None;
+        }
+        (head, latest)
+    };
     let id = latest.map(|l| format!("{}_{}", l.version, l.name));
     Some(
         Error::new(
@@ -174,14 +197,14 @@ fn newer_error(all: &[Migration], rows: &[Record]) -> Option<Error> {
     )
 }
 
-fn checksum_error(all: &[Migration], rows: &[Record]) -> Option<Error> {
+fn checksum_error(set: &order::Set, rows: &[Record]) -> Option<Error> {
     let recorded: BTreeMap<&str, &str> = rows
         .iter()
         .map(|r| (r.version.as_str(), r.checksum.as_str()))
         .collect();
     let mut issues = Vec::new();
     let mut ids = Vec::new();
-    for x in all {
+    for x in &set.migrations {
         let Some(&rec) = recorded.get(x.version.as_str()) else {
             continue;
         };
@@ -312,8 +335,12 @@ pub(crate) fn down(m: &Migrator) -> DownOutcome {
         let Some(last) = rows.last() else {
             return Ok(());
         };
-        let all = m.source.load()?;
-        let Some(target) = all.iter().find(|x| x.version == last.version) else {
+        let set = order::load(m)?;
+        let target = match &set.order {
+            Some(o) => o.down_target(&set, &rows)?,
+            None => set.migrations.iter().find(|x| x.version == last.version),
+        };
+        let Some(target) = target else {
             return Err(Error::new(
                 Category::MissingFiles,
                 format!(
@@ -341,12 +368,14 @@ pub(crate) fn down(m: &Migrator) -> DownOutcome {
 
 pub(crate) fn status(m: &Migrator) -> Result<Vec<MigrationStatus>, Error> {
     require_migrations(m).map_err(|e| settle(m, e))?;
-    status_internal(m).map(|(s, _)| s).map_err(|e| settle(m, e))
+    status_internal(m)
+        .map(|(s, _, _)| s)
+        .map_err(|e| settle(m, e))
 }
 
 pub(crate) fn drift(m: &Migrator) -> Result<DriftReport, Error> {
-    let (statuses, applied) = status_internal(m).map_err(|e| settle(m, e))?;
-    Ok(drift_report(&statuses, &applied))
+    let (statuses, applied, set) = status_internal(m).map_err(|e| settle(m, e))?;
+    Ok(drift_report(&statuses, &applied, &set))
 }
 
 /// Takes the lock (contract 5.8), opens the database creating it, runs
@@ -503,8 +532,8 @@ fn sql_fields(e: Error, x: &Migration, dir: Direction) -> Error {
 
 /// The shared core of Status and Drift: collect first, then read the
 /// applied rows without writing.
-fn status_internal(m: &Migrator) -> Result<(Vec<MigrationStatus>, Vec<Record>), Error> {
-    let all = m.source.load()?;
+fn status_internal(m: &Migrator) -> Result<(Vec<MigrationStatus>, Vec<Record>, order::Set), Error> {
+    let set = order::load(m)?;
     let applied = applied_rows(m)?;
     let head = applied
         .iter()
@@ -513,9 +542,12 @@ fn status_internal(m: &Migrator) -> Result<(Vec<MigrationStatus>, Vec<Record>), 
         .unwrap_or("");
     let by_version: BTreeMap<&str, &Record> =
         applied.iter().map(|r| (r.version.as_str(), r)).collect();
-    let out = all
+    let late = set.late(&applied);
+    let out = set
+        .migrations
         .iter()
-        .map(|x| {
+        .enumerate()
+        .map(|(i, x)| {
             let current = x.up_checksum();
             match by_version.get(x.version.as_str()) {
                 Some(r) => MigrationStatus {
@@ -527,20 +559,25 @@ fn status_internal(m: &Migrator) -> Result<(Vec<MigrationStatus>, Vec<Record>), 
                     // Rows recorded without a checksum are not drift.
                     checksum_changed: !r.checksum.is_empty() && r.checksum != current,
                     out_of_order: false,
+                    unordered: set.unordered(i),
                     applied_checksum: r.checksum.clone(),
                     current_checksum: current,
                 },
                 None => MigrationStatus {
                     version: x.version.clone(),
                     name: x.name.clone(),
-                    out_of_order: x.version.as_str() < head,
+                    out_of_order: match set.order {
+                        Some(_) => late.contains(x.version.as_str()),
+                        None => x.version.as_str() < head,
+                    },
+                    unordered: set.unordered(i),
                     current_checksum: current,
                     ..MigrationStatus::default()
                 },
             }
         })
         .collect();
-    Ok((out, applied))
+    Ok((out, applied, set))
 }
 
 /// The applied rows, read in a read transaction on a connection opened
@@ -561,7 +598,7 @@ fn applied_rows(m: &Migrator) -> Result<Vec<Record>, Error> {
 }
 
 /// Go `buildDriftReport`.
-fn drift_report(statuses: &[MigrationStatus], applied: &[Record]) -> DriftReport {
+fn drift_report(statuses: &[MigrationStatus], applied: &[Record], set: &order::Set) -> DriftReport {
     let mut issues = Vec::new();
     let on_disk: BTreeSet<&str> = statuses.iter().map(|s| s.version.as_str()).collect();
     for s in statuses {
@@ -582,7 +619,11 @@ fn drift_report(statuses: &[MigrationStatus], applied: &[Record]) -> DriftReport
                 kind: DriftKind::OutOfOrder,
                 version: s.version.clone(),
                 name: s.name.clone(),
-                detail: "version older than current head".to_owned(),
+                detail: match set.order {
+                    Some(_) => "not applied, although a later migration in the order file is",
+                    None => "version older than current head",
+                }
+                .to_owned(),
             });
         }
     }
@@ -596,6 +637,12 @@ fn drift_report(statuses: &[MigrationStatus], applied: &[Record]) -> DriftReport
             });
         }
     }
+    issues.extend(set.mismatches().into_iter().map(|x| DriftIssue {
+        kind: DriftKind::OrderMismatch,
+        version: x.id.version,
+        name: x.id.name,
+        detail: x.detail.to_owned(),
+    }));
     DriftReport { issues }
 }
 

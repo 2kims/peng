@@ -1,0 +1,23 @@
+{
+  "id": "order_down",
+  "description": "Down reverts migrations without a line first, the one applied last first, then the last applied line.",
+  "steps": [
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/1005_b.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1005_b.down.sql", "body_b64": "RFJPUCBUQUJMRSBiOwo="},
+    {"op": "write", "path": "m/1007_c.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGMgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1007_c.down.sql", "body_b64": "RFJPUCBUQUJMRSBjOwo="},
+    {"op": "write", "path": "m/1009_d.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGQgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1009_d.down.sql", "body_b64": "RFJPUCBUQUJMRSBkOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxMDA3X2Mgc2hhMjU2OjczYTkwNTY3N2U1MjA0MmE4MWVkOWIyZDM5NzE2ZjdjMWUyNmMyZTY0ZWRiMWRjOGMxM2QwYWU2OWI0NWEyNWEKMTAwMF9hIHNoYTI1Njo1NWI1ZGI1N2RlZTZkODFhOWZkYzFhZWZjMDYyNTBhYzY4NmNhNjE1ODdiZTAwZWY4YTFmNmUyNTEwZjFmODIxCg=="},
+    {"op": "up", "dev": true, "expect": {"ok": true, "applied": [{"version": "1007", "name": "c"}, {"version": "1000", "name": "a"}, {"version": "1005", "name": "b"}, {"version": "1009", "name": "d"}]}},
+    {"op": "exec_sql", "sql_b64": "VVBEQVRFIHBlbmdfbWlncmF0aW9ucyBTRVQgYXBwbGllZF9hdCA9ICcyMDMwLTAxLTAxVDAwOjAwOjAwLjVaJyBXSEVSRSB2ZXJzaW9uID0gJzEwMDUnOw=="},
+    {"op": "exec_sql", "sql_b64": "VVBEQVRFIHBlbmdfbWlncmF0aW9ucyBTRVQgYXBwbGllZF9hdCA9ICcyMDMwLTAxLTAxVDAwOjAwOjAwWicgV0hFUkUgdmVyc2lvbiA9ICcxMDA5Jzs="},
+    {"op": "down", "expect": {"ok": true, "reverted": {"version": "1005", "name": "b"}}},
+    {"op": "down", "expect": {"ok": true, "reverted": {"version": "1009", "name": "d"}}},
+    {"op": "down", "expect": {"ok": true, "reverted": {"version": "1000", "name": "a"}}},
+    {"op": "down", "expect": {"ok": true, "reverted": {"version": "1007", "name": "c"}}},
+    {"op": "down", "expect": {"ok": true, "reverted": null}}
+  ]
+}

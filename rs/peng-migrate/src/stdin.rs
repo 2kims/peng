@@ -1,6 +1,8 @@
 //! `--stdin` (issue #17): migrations as one JSON array on standard input,
 //! the shape of peng-node's `MigrationInput[]`:
-//! `[{"version", "name", "up" | "up_b64", "down" | "down_b64"}]`. String
+//! `[{"version", "name", "up" | "up_b64", "down" | "down_b64"}]`, or an
+//! object `{"migrations": [...], "order": "..."}` with the content of the
+//! migration order file (contract 5.12). String
 //! bodies are their UTF-8 bytes; `*_b64` bodies are standard padded base64
 //! of any bytes (contract 5.5: bodies are bytes). The list then goes
 //! through the in-memory source (`MemorySource`), so ids, pairing, order
@@ -20,12 +22,15 @@ use peng_core::{Category, Error, Migration};
 use peng_sqlite::CancelToken;
 use serde_json::{Map, Value};
 
+/// The migrations, and the content of their order file if given.
+type Input = (Vec<Migration>, Option<String>);
+
 /// Reads standard input to the end and parses it. A stop signal
 /// (`cancel`) ends the wait for input with category `cancelled`: the stop
 /// handler replaces the signals' default action and a blocked read
 /// restarts after one, so the read runs on its own thread, which the
 /// process's exit ends.
-pub(crate) fn read(cancel: Option<&CancelToken>) -> Result<Vec<Migration>, Error> {
+pub(crate) fn read(cancel: Option<&CancelToken>) -> Result<Input, Error> {
     let input = match cancel {
         None => read_all(),
         Some(token) => {
@@ -68,19 +73,32 @@ fn fail(msg: String) -> Error {
     Error::new(Category::MigrationsDir, msg)
 }
 
-/// Parses the JSON array. Ids are not checked here: the in-memory source
+/// Parses the JSON. Ids are not checked here: the in-memory source
 /// checks them when it loads, as for peng-node.
-pub(crate) fn parse(input: &[u8]) -> Result<Vec<Migration>, Error> {
+pub(crate) fn parse(input: &[u8]) -> Result<Input, Error> {
     let doc: Value = serde_json::from_slice(input)
         .map_err(|e| fail(format!("parse migrations from stdin: {e}")))?;
+    let (doc, order) = match doc {
+        Value::Object(mut o) => {
+            if let Some(k) = o.keys().find(|k| *k != "migrations" && *k != "order") {
+                return Err(fail(format!("migrations on stdin: unknown field {k:?}")));
+            }
+            let order = string(&o, "order")
+                .map_err(|msg| fail(format!("migrations on stdin: {msg}")))?
+                .map(str::to_owned);
+            (o.remove("migrations").unwrap_or_default(), order)
+        }
+        doc => (doc, None),
+    };
     let Value::Array(items) = doc else {
         return Err(fail(
             "migrations on stdin must be a JSON array of \
-             {\"version\", \"name\", \"up\" or \"up_b64\", \"down\" or \"down_b64\"}"
+             {\"version\", \"name\", \"up\" or \"up_b64\", \"down\" or \"down_b64\"}, \
+             or an object with such an array as \"migrations\" and an \"order\""
                 .to_owned(),
         ));
     };
-    items
+    let list = items
         .iter()
         .enumerate()
         .map(|(i, item)| {
@@ -91,7 +109,8 @@ pub(crate) fn parse(input: &[u8]) -> Result<Vec<Migration>, Error> {
             };
             migration(o).map_err(|msg| fail(format!("migrations on stdin: [{i}]: {msg}")))
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok((list, order))
 }
 
 const FIELDS: [&str; 6] = ["version", "name", "up", "up_b64", "down", "down_b64"];
@@ -144,7 +163,8 @@ mod tests {
     fn string_and_b64_bodies_are_the_same_bytes() {
         let a =
             parse(b"[{\"version\":\"1\",\"name\":\"a\",\"up\":\"\\u00e9\",\"down_b64\":\"/w==\"}]")
-                .unwrap();
+                .unwrap()
+                .0;
         assert_eq!(a.len(), 1);
         assert_eq!(&*a[0].up, "é".as_bytes());
         assert_eq!(&*a[0].down, b"\xff");
@@ -153,14 +173,33 @@ mod tests {
     }
 
     #[test]
+    fn an_object_carries_the_order() {
+        let (list, order) = parse(br##"{"migrations":[],"order":"# x\n"}"##).unwrap();
+        assert!(list.is_empty());
+        assert_eq!(order.as_deref(), Some("# x\n"));
+        assert_eq!(parse(br#"{"migrations":[]}"#).unwrap().1, None);
+        assert_eq!(parse(b"[]").unwrap().1, None);
+    }
+
+    #[test]
     fn ids_are_left_to_the_source() {
-        let a = parse(br#"[{"version":"x","name":"-","up":"","down":""}]"#).unwrap();
+        let a = parse(br#"[{"version":"x","name":"-","up":"","down":""}]"#)
+            .unwrap()
+            .0;
         assert_eq!((a[0].version.as_str(), a[0].name.as_str()), ("x", "-"));
     }
 
     #[test]
     fn shape_errors_are_migrations_dir() {
-        for bad in [&b"nope"[..], b"{}", b"[null]", br#"[{"version":"1"}]"#] {
+        for bad in [
+            &b"nope"[..],
+            b"{}",
+            b"[null]",
+            br#"[{"version":"1"}]"#,
+            br#"{"order":""}"#,
+            br#"{"migrations":[],"order":1}"#,
+            br#"{"migrations":[],"ordre":""}"#,
+        ] {
             let e = parse(bad).unwrap_err();
             assert_eq!(e.category, Category::MigrationsDir, "{bad:?}");
         }

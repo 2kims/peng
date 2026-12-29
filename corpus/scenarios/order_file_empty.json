@@ -1,0 +1,11 @@
+{
+  "id": "order_file_empty",
+  "description": "An empty order file is an order file.",
+  "steps": [
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/order", "body_b64": ""},
+    {"op": "up", "expect": {"ok": false, "error": {"category": "migration_order", "migrations": ["1000_a"], "message": "peng/sqlite: migration(s) not in m/order yet: 1000_a — CI adds them when they reach main; on a development database, run `peng up --dev`"}}},
+    {"op": "up", "dev": true, "expect": {"ok": true, "applied": [{"version": "1000", "name": "a"}]}}
+  ]
+}

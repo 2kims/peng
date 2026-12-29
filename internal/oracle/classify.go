@@ -13,6 +13,7 @@ import (
 
 	msqlite "modernc.org/sqlite"
 
+	"github.com/2kims/peng/internal/order"
 	"github.com/2kims/peng/sqlite"
 )
 
@@ -37,6 +38,7 @@ const (
 	CatNewerDatabase    = "newer_database"
 	CatDrift            = "drift"
 	CatAtomic           = "atomic_unsupported"
+	CatOrder            = "migration_order"
 	CatInternal         = "internal"
 )
 
@@ -45,7 +47,7 @@ var Categories = []string{
 	CatUsage, CatDSNInvalid, CatDatabaseNotFound, CatMigrationsDir, CatMigrationPair,
 	CatOutOfOrder, CatEmptyMigration, CatValidation, CatDirective, CatLock, CatSQL,
 	CatFKViolation, CatFKToggle, CatBookkeeping, CatMissingFiles, CatCancelled,
-	CatNewerDatabase, CatDrift, CatAtomic, CatInternal,
+	CatNewerDatabase, CatDrift, CatAtomic, CatOrder, CatInternal,
 }
 
 // Error is a classified engine error: the contract's error object
@@ -494,6 +496,8 @@ func classifyTop(e *Error, err error, msg, file string) {
 		newerErr  *sqlite.NewerDatabaseError
 		driftErr  *sqlite.DriftError
 		atomicErr *sqlite.AtomicUnsupportedError
+		orderErr  *order.Error
+		pathErr   *fs.PathError
 	)
 	switch {
 	case errors.As(err, &adoptErr): // adopt_counter.go: refused options or versions
@@ -513,6 +517,17 @@ func classifyTop(e *Error, err error, msg, file string) {
 	case errors.As(err, &atomicErr): // up_guards.go: WithAtomic
 		e.Category = CatAtomic
 		e.Version, e.Name = atomicErr.Version, atomicErr.Name
+	case errors.As(err, &orderErr) && orderErr.Missing != nil: // internal/order: DownTarget
+		e.Category = CatMissingFiles
+		e.Version, e.Name = orderErr.Missing.Version, orderErr.Missing.Name
+	case errors.As(err, &orderErr): // internal/order: the order file and what must match it
+		e.Category = CatOrder
+		e.Migrations = orderErr.Migrations
+	case strings.HasPrefix(msg, "read migration order file: "): // internal/order: LoadEntries
+		e.Category = CatMigrationsDir
+		if errors.As(err, &pathErr) {
+			e.Path = pathErr.Path
+		}
 	case errors.Is(err, sqlite.ErrDatabaseNotFound): // dsn.go:182
 		e.Category = CatDatabaseNotFound
 		if match(reNotFound) {

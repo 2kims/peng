@@ -26,6 +26,7 @@ mod engine;
 mod ffi;
 mod fk;
 mod lock;
+mod order;
 mod store;
 
 use std::fmt;
@@ -36,7 +37,7 @@ use std::time::Duration;
 
 pub use peng_core::{
     Category, DirSource, EmbeddedMigration, Error, Fields, Issue, MemorySource, Migration,
-    MigrationId, MigrationSource, ParsedDsn, StaticSource, TxLock, Violation,
+    MigrationId, MigrationSource, OrderedSource, ParsedDsn, StaticSource, TxLock, Violation,
 };
 
 /// What Up does with pending migrations older than the head (contract 5.3).
@@ -167,6 +168,12 @@ pub struct Options {
     /// Up applies every pending migration in one transaction; nothing is
     /// applied on failure.
     pub atomic: bool,
+    /// Up, on a development database with a migration order file: also
+    /// apply migrations that are not in the file yet, after the others,
+    /// and ones the database should have had before what it already has.
+    pub dev: bool,
+    /// A missing migration order file is an error (`migration_order`).
+    pub require_order: bool,
 }
 
 /// One step of a running [`Migrator::up_with_progress`] (contract 1.1,
@@ -244,6 +251,8 @@ pub struct MigrationStatus {
     pub duration_ms: i64,
     pub checksum_changed: bool,
     pub out_of_order: bool,
+    /// Not in the migration order file yet.
+    pub unordered: bool,
     pub applied_checksum: String,
     pub current_checksum: String,
 }
@@ -254,6 +263,8 @@ pub enum DriftKind {
     ChecksumChanged,
     Orphaned,
     OutOfOrder,
+    /// A line of the migration order file does not match the migrations.
+    OrderMismatch,
 }
 
 impl DriftKind {
@@ -263,6 +274,7 @@ impl DriftKind {
             DriftKind::ChecksumChanged => "checksum_changed",
             DriftKind::Orphaned => "orphaned",
             DriftKind::OutOfOrder => "out_of_order",
+            DriftKind::OrderMismatch => "order_mismatch",
         }
     }
 }

@@ -1,0 +1,19 @@
+{
+  "id": "order_newer_database",
+  "description": "With an order file, newer means the migration applied last is unknown.",
+  "steps": [
+    {"op": "write", "path": "m/1000_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1000_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/1005_b.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGIgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1005_b.down.sql", "body_b64": "RFJPUCBUQUJMRSBiOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxMDA1X2Igc2hhMjU2OmNmM2UyZmU4MDY3NmI0NGFlMTYzYzI5YWNlMjdmMGIxODFhOTAxMmU0YWYyNGM0MDQ4N2U1Nzg2NjM3MzQxYmEKMTAwMF9hIHNoYTI1Njo1NWI1ZGI1N2RlZTZkODFhOWZkYzFhZWZjMDYyNTBhYzY4NmNhNjE1ODdiZTAwZWY4YTFmNmUyNTEwZjFmODIxCg=="},
+    {"op": "up", "expect": {"ok": true, "applied": [{"version": "1005", "name": "b"}, {"version": "1000", "name": "a"}]}},
+    {"op": "exec_sql", "sql_b64": "VVBEQVRFIHBlbmdfbWlncmF0aW9ucyBTRVQgYXBwbGllZF9hdCA9ICcyMDIwLTAxLTAxJyBXSEVSRSB2ZXJzaW9uID0gJzEwMDUnOw=="},
+    {"op": "delete", "path": "m/1000_a.up.sql"},
+    {"op": "delete", "path": "m/1000_a.down.sql"},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxMDA1X2Igc2hhMjU2OmNmM2UyZmU4MDY3NmI0NGFlMTYzYzI5YWNlMjdmMGIxODFhOTAxMmU0YWYyNGM0MDQ4N2U1Nzg2NjM3MzQxYmEK"},
+    {"op": "up", "newer": "error", "expect": {"ok": false, "error": {"category": "newer_database", "message": "peng/sqlite: the database is newer than the migrations: applied version 1000 is above the highest migration, 1005_b", "head": "1000", "migrations": ["1005_b"]}}},
+    {"op": "exec_sql", "sql_b64": "VVBEQVRFIHBlbmdfbWlncmF0aW9ucyBTRVQgYXBwbGllZF9hdCA9ICcyMDE5LTAxLTAxJyBXSEVSRSB2ZXJzaW9uID0gJzEwMDAnOw=="},
+    {"op": "up", "newer": "error", "expect": {"ok": true, "applied": []}}
+  ]
+}

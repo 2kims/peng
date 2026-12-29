@@ -1,0 +1,12 @@
+{
+  "id": "order_adopt_refused",
+  "description": "Adopt does not support an order file yet.",
+  "steps": [
+    {"op": "write", "path": "m/1_a.up.sql", "body_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOwo="},
+    {"op": "write", "path": "m/1_a.down.sql", "body_b64": "RFJPUCBUQUJMRSBhOwo="},
+    {"op": "write", "path": "m/order", "body_b64": "IyBvcmRlcgoxX2Egc2hhMjU2OjU1YjVkYjU3ZGVlNmQ4MWE5ZmRjMWFlZmMwNjI1MGFjNjg2Y2E2MTU4N2JlMDBlZjhhMWY2ZTI1MTBmMWY4MjEK"},
+    {"op": "mkdir", "path": "db"},
+    {"op": "exec_sql", "sql_b64": "Q1JFQVRFIFRBQkxFIGEgKGlkIElOVEVHRVIpOyBQUkFHTUEgdXNlcl92ZXJzaW9uID0gMTs="},
+    {"op": "adopt", "from_user_version": true, "expect": {"ok": false, "exit": 2, "error": {"category": "usage"}}}
+  ]
+}

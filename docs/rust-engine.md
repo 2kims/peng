@@ -164,6 +164,18 @@ const res = await peng.up({ dsn: 'sqlite:' + dbPath, migrations: bundledMigratio
 if (!res.ok) console.error(res.error.category, res.error.message)
 ```
 
+A project with a [migration order file](migrations.md#the-order-file) must bundle it too, or the
+app applies migrations in version order. Pass its content as `order`, and set `requireOrder` so a
+bundle without it fails instead:
+
+```js
+await peng.up({ dsn, migrations: bundledMigrations, order: bundledOrder, requireOrder: true })
+```
+
+`dir` and `embed_migrations!` pick the file up themselves (`--require-order` and
+`Options::require_order` are the same check), and `--stdin` takes
+`{"migrations": [...], "order": "..."}`.
+
 Every function resolves with the same JSON the CLI prints; a failed
 migration resolves with `ok: false` rather than rejecting. `up`, `down`
 and `adopt` accept an `AbortSignal`.
