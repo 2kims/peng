@@ -218,6 +218,9 @@ func replayPlan(ctx context.Context, cfg *fileConfig, plan *order.Plan, scratchD
 	default:
 		return 0, fmt.Errorf("%s: unsupported dialect %q", defaultConfigPath, cfg.Dialect)
 	}
+	if err != nil && ctx.Err() != nil {
+		return n, fmt.Errorf("the replay was interrupted: %w", ctx.Err())
+	}
 	if err != nil {
 		err = &replayError{text: strings.ReplaceAll(err.Error(), migDir, cfg.MigrationsDir), err: err}
 	}

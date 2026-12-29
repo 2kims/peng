@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func runGit(t *testing.T, dir string, args ...string) string {
@@ -217,6 +218,21 @@ func TestOrderVerify_DropWaiting(t *testing.T) {
 	}
 	if _, err := runOrderCmd("verify", "--base", "main"); err == nil || !strings.Contains(err.Error(), "1001_index_tags, which is already on main, fails") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// An interrupted replay does not blame a migration, and cleans up.
+func TestOrderVerify_Interrupted(t *testing.T) {
+	root, migDir := gitOrderProject(t)
+	writeSQLiteMigration(t, migDir, "1000", "slow", "CREATE TABLE t AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < 2000000000) SELECT max(x) AS m FROM c;\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	err := runOrderTo(ctx, &bytes.Buffer{}, []string{"verify", "--base", "main"})
+	if err == nil || !strings.Contains(err.Error(), "interrupted") || strings.Contains(err.Error(), "1000_slow") {
+		t.Fatalf("err = %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(root, "tmp", "peng-order-*")); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
 	}
 }
 
