@@ -10,6 +10,10 @@ SQLite can line up.
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-31
+
+Bundled SQLite: 3.54.1, unchanged (Go engine: modernc.org/sqlite v1.64.0; Rust engine: rusqlite 0.43 bundled).
+
 ### Added
 
 - `peng-migrate adopt --stdin` reads the migrations from standard input, as
@@ -728,7 +732,8 @@ docs under `docs/`.
 - No drift detection (no comparison between declared schema and
   live DB).
 
-[Unreleased]: https://github.com/2kims/peng/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/2kims/peng/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/2kims/peng/releases/tag/v0.4.0
 [0.3.0]: https://github.com/2kims/peng/releases/tag/v0.3.0
 [0.2.1]: https://github.com/2kims/peng/releases/tag/v0.2.1
 [0.2.0]: https://github.com/2kims/peng/releases/tag/v0.2.0
