@@ -2,7 +2,7 @@
 
 A Postgres and SQLite migration + seed tool, with sqlc generating the type-safe glue and an MCP server so LLMs can drive the whole thing.
 
-**Status:** v0.2.1 (Postgres). SQLite support is unreleased; see [docs/sqlite.md](docs/sqlite.md).
+**Status:** v0.4.0 (Postgres and SQLite). For SQLite, see [docs/sqlite.md](docs/sqlite.md).
 
 ## Why
 
